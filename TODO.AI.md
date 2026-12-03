@@ -32,10 +32,11 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 ## 4. Complete the browser and API experience
 
-- [ ] Finish all product pages and route behavior, including about/help,
-  preferences, source notices, robust search, accessibility, and mobile layout.
-- [ ] Complete all required locales and translation parity across web pages,
-  API errors, server CLI, and client CLI.
+- [ ] Implement remaining required server pages and settings behavior,
+  including preferences, privacy, terms, and contact where `AI.md` requires
+  them; finish search and entry behavior.
+- [ ] Complete translation parity for server CLI and client CLI, then audit
+  all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
   GraphQL behavior to match the complete route inventory.
 
