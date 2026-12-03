@@ -1,0 +1,127 @@
+## Project description
+
+A Go-based, self-hosted replacement for the `dictd` dictionary server and a broad, browser-accessible lexical reference service. It serves DICT clients over TCP and provides a complete web interface for dictionary and thesaurus lookups. The bundled reference collection is embedded in the application binary so the service works without installing separate databases or relying on an external lookup service.
+
+## Project variables
+
+project_name: dict
+project_org: apimgr
+internal_name: dict
+internal_org: apimgr
+maintainer_name: apimgr
+
+## Business logic
+
+### Product scope & non-goals
+
+- Replace `dictd` for native clients with an interoperable DICT service conforming to RFC 2229, including its definition, matching, and database discovery features.
+- Provide a browser interface for searching, reading, and browsing entries and sources in the bundled reference collection.
+- Provide a self-hosted alternative for dictionary, translation dictionary, thesaurus, and other lexical reference lookups. The intended collection includes monolingual dictionaries, bilingual dictionaries, wordnets and synonym networks, synonyms and related-word references, specialized glossaries, acronyms, word lists, and spell-checking lexicons where suitable redistributable sources exist.
+- Maximize the useful bundled reference collection across dictionaries, translation lists, thesauri, wordnets, terminology, and spelling lexicons by including every exact source file whose provenance and redistribution terms can be verified and satisfied. Bundle each source in the application binary unchanged and read-only; no runtime lookup service or separately installed dictionary files are required.
+- The web interface and other user-facing project strings support at least every language required by `AI.md`: English (`en`), Spanish (`es`), French (`fr`), Arabic (`ar`), German (`de`), and Italian (`it`). Dictionary content language coverage is separate: prioritize reference data in these languages and useful language pairs, then add other well-sourced languages as available. A UI translation does not imply that dictionary content exists in that language.
+- Do not modify bundled source data, accept user edits to bundled dictionaries, or depend on third-party lookup services at runtime. Do not include a source whose specific redistribution rights or provenance cannot be established.
+
+### Roles & permissions
+
+- Dictionary visitors can use public, read-only lookups through the DICT service, REST API, and browser interface.
+- Operators deploy and configure the self-hosted service. Bundled source contents remain read-only; operator configuration does not edit or relicense them.
+
+### Data model & sensitivity
+
+- A reference source has a stable database identity, language coverage, content type, publisher or author, edition, source, license, and required attribution.
+- A reference entry belongs to a source and contains the source's original lexical content, such as headwords, definitions, translations, pronunciations, synonyms, relations, and other fields supplied by that source.
+- Bundled reference content and its license metadata are public. Lookup terms and match queries may reveal sensitive interests and are treated as user-supplied, non-public input.
+
+### Trust boundaries & external services
+
+- DICT commands, HTTP requests, search terms, matching expressions, and all text read from a bundled corpus are untrusted input. Corpus text is content, never executable markup or code.
+- Source publishers and maintainers are external upstreams. A source is trusted for redistribution only to the extent that its exact file, provenance, and license have been verified; the text itself remains untrusted for rendering and query processing.
+- No external dictionary, translation, thesaurus, or other lookup service is required at runtime. If an upstream source becomes unavailable or its rights cannot be verified, that source is omitted from the collection; the remaining bundled sources continue to work offline.
+
+### Threat model & abuse cases
+
+| Asset or abuse case | Required product behavior |
+|---------------------|---------------------------|
+| Integrity of reference files and source license conditions | Keep source files unchanged and read-only; preserve source identity and notices; omit files whose redistribution rights are uncertain. |
+| Malformed DICT commands, expensive matching expressions, oversized requests, or slow clients | Reject invalid requests safely and bound query work, response size, and connection resource use. |
+| Scraping or request floods that threaten service availability | Apply the abuse controls required by `AI.md` while keeping ordinary public lookup available. |
+| Corpus text containing markup, control characters, or hostile payloads | Treat all source entries as data and safely encode them in rendered pages and API responses. |
+| Lookup terms exposing a visitor's interests | Do not send query terms to an external lookup provider; handle request data under the privacy requirements in `AI.md`. |
+| Attempts to upload, edit, or relicense bundled dictionary content | Provide no user-facing source-editing behavior; retain source data as read-only assets. |
+
+### Security decisions & exceptions
+
+- Intentional third-party data embedding is required to make the service self-hosted and useful offline. Only unchanged source files with verified redistribution rights are included, and each source retains its own license and attribution.
+- The product has no runtime dependency on an external content or lookup provider. Unavailable or uncleared sources are omitted rather than fetched or substituted at runtime.
+
+### API routes
+
+All project-defined HTTP API routes are public, read-only lexical lookup operations. Responses are JSON and identify the source database for returned entries.
+
+| Method | Path | Auth | Purpose | Request / response summary |
+|--------|------|------|---------|----------------------------|
+| `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | Optional language and content-type filters; returns each database identity, languages, content type, source, license, and attribution. |
+| `GET` | `/api/{api_version}/lookup` | Public | Find definitions and lexical entries | Requires `term`; accepts optional `database`; returns matching entries with source identity and attribution. |
+| `GET` | `/api/{api_version}/match` | Public | Find headwords using a DICT matching strategy | Requires `term`; accepts optional `database` and `strategy`; returns matching headwords grouped by source database. |
+| `GET` | `/api/{api_version}/entry` | Public | Retrieve an exact entry from a selected source | Requires `database` and `headword`; returns the original entry content and source/license metadata, or a not-found result. |
+
+### Page routes
+
+| Path | Method | Description |
+|------|--------|-------------|
+| `/search` | `GET` | Search bundled sources by term, with optional database and matching-strategy filters, and display results. |
+| `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
+| `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
+
+### Researched reference data and terms
+
+This inventory covers known DICT database families and additional lexical resources researched for the product; it is not a blanket license for every edition, mirror, conversion, or file in those catalogs. Each row identifies a source family or named edition, while release inclusion requires checking the exact upstream file, its notices, and any components with separate rights. “Candidate” means terms reviewed for redistribution in principle, not that a particular downloaded snapshot has already passed that release-level check.
+
+| Source / edition | Content and language reach | Reviewed terms and status |
+|------------------|----------------------------|---------------------------|
+| Princeton WordNet 3.0 (`wn`) | English lexical database: definitions, synonym sets, semantic relations | Candidate. Princeton permits use, copying, modification, and distribution. Preserve complete copyright notice, license statements, and disclaimer on every copy; do not imply Princeton endorsement. [License](https://wordnet.princeton.edu/license-and-commercial-use) |
+| Open English WordNet | Maintained English WordNet derived from Princeton WordNet | Candidate. OEWN states CC BY 4.0; its distributed database also carries the Princeton WordNet license notice for the underlying WordNet material. Retain both applicable notices and attribute the OEWN community. [Project license](https://github.com/globalwordnet/english-wordnet/blob/main/LICENSE.md), [database license notice](https://github.com/globalwordnet/english-wordnet/blob/main/WNDB_License.txt) |
+| Moby Thesaurus II (Project Gutenberg 3202) | English synonyms and related words | Candidate. Grady Ward's grant places this work in the public domain. Preserve provenance and use the exact reviewed edition, not a third-party re-edit. [Edition and rights note](https://www.gutenberg.org/ebooks/3202) |
+| Jargon File 4.4.7 | English computing and hacker terminology | Candidate. Maintainer identifies the file as public domain and free to use, share, or modify; version/source citation is requested as good practice. Use the exact upstream release. [Maintainer's preface](https://www.catb.org/jargon/html/online-preface.html) |
+| Easton's Bible Dictionary (1897) | English biblical reference | Candidate, exact transcription dependent. CrossWire identifies its module as public domain. Use a verified text-only public-domain transcription; this does not clear later markup, editorial additions, or images. [CrossWire rights record](https://crosswire.org/sword/modules/ModInfo.jsp?modName=Easton) |
+| GCIDE (`gcide`) | English dictionary based on Webster's 1913 dictionary with later contributions | Candidate under GPL-2-or-later. Preserve the actual GCIDE notices and license; distribute corresponding source data as required. Its data license remains distinct from the MIT code license. [Debian copyright record](https://sources.debian.org/copyright/license/dict-gcide/0.48-5/) |
+| FreeDict dictionaries | Multilingual and bilingual dictionaries | Individually eligible, not blanket-cleared. Every dictionary has its own license in its TEI header; most are GPL-licensed. Select only exact files whose terms permit the planned redistribution and carry each source/license notice. [FreeDict licensing guidance](https://freedict.org/documentation/) |
+| Open Multilingual Wordnet (OMW) / Global Wordnet resources | WordNet-style lexical networks across many languages, including resources relevant to `ar`, `de`, `es`, `fr`, and `it` | Individually eligible, not blanket-cleared. OMW is an index/collection of independently licensed wordnets. Review the specific lexicon's source, version, license, provenance, and attribution before selecting it. [OMW](https://omwn.org/), [Global Wordnet resource list](https://globalwordnet.github.io/resources/wordnets-in-the-world) |
+| Wiktionary text dumps | Broad multilingual dictionary entries, translations, and lexical data | Conditional candidate. Original text is generally dual-licensed CC BY-SA 4.0 and GFDL, subject to page-specific exclusions and third-party content. Retain attribution/history and both license notices; do not include excluded material. Keep the dump unchanged so no adaptation is created. [Copyright terms](https://en.wiktionary.org/wiki/Wiktionary:Copyrights), [CC BY-SA terms](https://creativecommons.org/licenses/by-sa/4.0/legalcode.en) |
+| FOLDOC | English computing dictionary and glossary | Candidate under GFDL 1.1 or later; the source states there are no invariant sections or cover texts. Keep its license and credit the title, Denis Howe, and canonical source. [FOLDOC terms](https://foldoc.org/Free%2BOn-line%2BDictionary), [GFDL](https://foldoc.org/GNU%2BFree%2BDocumentation%2BLicense) |
+| V.E.R.A. (`vera`) | Computing acronyms and expansions | Candidate under GFDL 1.1 or later, with no invariant sections or cover texts. Retain the full license and acknowledgments in the exact GNU edition; verify the source acknowledgments for the selected snapshot. [Source and license](https://sources.debian.org/src/vera/1.17-3/vera.texi) |
+| BEOLINGUS German-English | German-English translations | Candidate under the GNU General Public License, as TU Chemnitz states for its downloadable text translation list. Confirm the exact download's license version and notices; the former hosted service ended in 2024, while the list remains maintained. [TU Chemnitz terms and status](https://dict.tu-chemnitz.de/index.html.en) |
+| `dict-elements` | English reference entries for chemical elements | Candidate; Debian's package copyright record marks the compiled data public domain and identifies Jay F. Kominek as compiler, with later updates by Thorsten Alteholz. Preserve compiler/source credit and verify the exact source file's notices. [Debian copyright record](https://metadata.ftp-master.debian.org/changelogs//main/d/dict-elements/dict-elements_20240910094116-1_copyright) |
+| The Devil's Dictionary (Ambrose Bierce; DICT `devil`) | English satirical dictionary | Candidate for the exact 1911 text. The DICT source identifies its text as public domain; exclude later editorial or added material without separate clearance. [DICT source notice](https://sources.debian.org/src/dict-devil/1.0-13.1/devils.txt), [Project Gutenberg record](https://www.gutenberg.org/ebooks/972) |
+| Hitchcock's Bible Names Dictionary (1874; text from 1869 work) | English reference for biblical proper names | Candidate for the CCEL electronic text, whose source page explicitly identifies Brad Haugaard's transcription as public domain. Do not assume rights for unrelated editions or added markup. [CCEL text and rights](https://www.ccel.org/h/hitchcock/bible_names/title.html) |
+| Bouvier's Law Dictionary, sixth edition (1856) | English legal terminology | Candidate for an exact text transcribed from this public-domain edition. The work's age and public-domain scan are documented, but any modern transcription/editorial contribution must be checked separately. [1856 edition record](https://books.google.com/books?id=mIszAQAAMAAJ), [edition scan record](https://commons.wikimedia.org/wiki/File%3AA_Law_Dictionary-_Adapted_to_the_Constitution_and_Laws_of_the_United_States_..._%28IA_alawdictionarya01bouvgoog%29.pdf) |
+| CC-CEDICT | Simplified and traditional Chinese-English entries with pinyin | Candidate under CC BY-SA 4.0. Preserve attribution, license link, and source notices. ShareAlike applies if an adaptation is distributed; the embedded source file remains unchanged. [Official download and license](https://cc-cedict.org/editor/editor.php?handler=Download), [license terms](https://creativecommons.org/licenses/by-sa/4.0/legalcode.en) |
+| CIA World Factbook text edition (archived edition only) | English country and territory reference facts, geographic and political names | Conditional public-domain candidate. CIA's site policy makes unmarked site information public domain, requests source citation, and requires permission for separately copyrighted material. The Factbook was discontinued on February 4, 2026, so use a verified archived text edition, exclude separately copyrighted components, and retain attribution without implying CIA endorsement. [CIA site policies](https://www.cia.gov/site-policies/), [CIA discontinuation notice](https://www.cia.gov/stories/story/spotlighting-the-world-factbook-as-we-bid-a-fond-farewell/) |
+| U.S. Census Gazetteer files (including 1990 edition) | U.S. place, county, and geographic-name reference data | Candidate for the exact federal data files, which are U.S. government information; cite the Census Bureau and do not bundle third-party additions. Check the selected release's metadata and notices. [1990 Gazetteer downloads](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.1990.html), [Census data citation guidance](https://www.census.gov/about/policies/citation.html) |
+| Apertium monolingual and bilingual language data | Large set of monolingual lexicons and translation pairs across many languages | Candidate by exact language repository/release. Apertium language-data repositories publish dictionaries and related linguistic data under GPL terms, commonly GPL-3.0-or-later; check each repository's license and source notices and include eligible original data files unchanged. [English data repository](https://github.com/apertium/apertium-eng), [Apertium data and language-pair model](https://github.com/apertium/apertium), [language data guidance](https://wiki.apertium.org/wiki/Using_linguistic_resources) |
+| EDRDG JMdict / EDICT | Japanese-English and Japanese-multilingual dictionary entries | Candidate under CC BY-SA 4.0 for the files covered by EDRDG's license page. Some JMdict non-English translation components have separate copyrights held by their compilers; include only components with clear applicable permission. Keep the file-level notices and source unchanged. [EDRDG data license and covered files](https://www.edrdg.org/edrdg/licence.html), [JMdict project](https://www.edrdg.org/jmdict/j_jmdict.html) |
+| OpenThesaurus | German synonyms and associations | Candidate under either CC BY-SA 4.0 or the GNU LGPL, at the data user's choice. Use the upstream download, retain the selected license and required source link, and preserve the data unchanged. [Official download and terms](https://www.openthesaurus.de/about/download) |
+| UNESCO Thesaurus | Multidisciplinary subject terms and related concepts in Arabic, English, French, Russian, and Spanish | Candidate under CC BY-SA 3.0 IGO. UNESCO provides downloadable RDF/XML and Turtle formats; retain UNESCO attribution and license notice. This is a terminology/thesaurus resource, not a general-purpose definitions dictionary. [UNESCO vocabulary, languages, downloads, and license](https://vocabularies.unesco.org/unesco/en/) |
+| Wikidata Lexemes | Structured lexical entries, forms, and senses across many languages | Candidate under CC0 for structured data in the Lexeme namespace. Include structured data only; exclude copyrighted prose from other namespaces and check source/provenance fields for material with restrictions. [Wikidata copyright policy](https://www.wikidata.org/wiki/Wikidata:Copyright), [lexicographical data model](https://www.wikidata.org/wiki/Wikidata:Lexicographical_data/Documentation) |
+| LibreOffice dictionary data | Many language spelling dictionaries, thesauri, and related language resources | Broad candidate set, licensed per language/resource rather than under the repository's one top-level license. The official license inventory documents GPL, LGPL, MPL, CC BY-SA, and other terms, with notices, authors, and provenance varying by file. Include every exact unchanged data file whose own entry permits redistribution and retain its notices. [Official license inventory](https://api.libreoffice.org/share/readme/LICENSE.html), [official dictionary repositories](https://github.com/LibreOffice/dictionaries) |
+| GNU Aspell language dictionaries | Spelling word lists for many languages | Candidate by exact language archive; GNU distributes an official multilingual dictionary catalog, but each archive's copyright and data terms must be followed. Include the original dictionary files and their notices unchanged. [Official GNU Aspell dictionary catalog](https://ftp.gnu.org/gnu/aspell/dict/), [English Speller Dictionaries project](https://wordlist.aspell.net/dicts/) |
+| Webster's Revised Unabridged Dictionary (1913) | English general dictionary | Candidate for an exact 1913 edition text in the public domain in the United States. Preserve the chosen source edition and its provenance; do not substitute later copyrighted Webster editions or editorial additions. [Project Gutenberg edition](https://www.gutenberg.org/ebooks/29765) |
+| Roget's Thesaurus of English Words and Phrases (1852 edition) | English synonym and concept thesaurus | Candidate for the exact 1852 edition text. Project Gutenberg identifies this edition as public domain in the United States; preserve the edition and its provenance, and do not use the separate 1911 transcription whose publisher disclaims a determination of public-domain status. [1852 edition record](https://www.gutenberg.org/ebooks/10681), [1911 transcription rights caveat](https://www.gutenberg.org/ebooks/22) |
+
+### Sources on hold pending rights evidence
+
+- Mueller English-Russian dictionary release 7 is available in repackaged distributions that report GPL terms, but the underlying book and later additions have separate and incompletely established rights. Do not bundle until the original rights holder's redistribution permission or a license covering the exact full data is verified.
+- Hunspell dictionaries outside the named LibreOffice inventory and GNU Aspell archives, and other spelling word lists, vary by language and upstream. Do not infer a data license from the Hunspell engine, a repository-level license, or a downstream package. Review each exact word list and its provenance.
+- Any additional FreeDict dictionary, OMW wordnet, Wiktionary page/content component, or legacy DICT database not named above remains on hold until its exact file-level terms and provenance are checked.
+- Do not bundle commercial dictionary or thesaurus data, scraped website content, data of unknown provenance, or a dataset whose terms do not permit binary redistribution.
+
+### Collection and attribution requirements
+
+- Every bundled source has a clear identity, language coverage, content type, publisher or author, edition, canonical source, license, and required attribution.
+- The embedded dataset files stay byte-for-byte unchanged and read-only. No conversion, normalization, annotation, correction, translation, or merged derivative is included under the source dataset's unchanged-file status. A transformed dataset requires separate rights and explicit review first.
+- GPL- and GFDL-licensed datasets are eligible on the same basis as public-domain and permissively licensed datasets; the project does not prefer public-domain sources solely because of license type. Their own license terms apply to those unchanged data files, including any required notices or source availability, while the project code retains its MIT license as a separate work.
+- The collection aims to include all eligible FreeDict dictionaries, Apertium language resources, and per-file LibreOffice/Aspell language dictionaries, not only a small representative sample. A catalog or family license is not blanket clearance: each selected file must have its own license and provenance recorded.
+- `LICENSE.md` identifies MIT as the license for project code and lists each bundled dataset's own license and required attribution. Dataset files are not relicensed under MIT. The built-in about information also presents dataset attribution.
+- Distribution keeps each dataset's identity and license clear to recipients and does not use the project code license or product terms to restrict rights granted for the data. Required corresponding source files and license texts accompany distribution where the source license requires them.
+- Attribution does not replace permission. A source is included only when the exact upstream terms allow redistribution in the binary and every applicable notice, source-availability, attribution, and license condition can be met.
+- The collection provides useful offline dictionary, translation, thesaurus, synonym-network, glossary, acronym, and spelling-reference coverage, prioritizing content in `en`, `es`, `fr`, `ar`, `de`, and `it` and useful language pairs. UI language support does not imply data availability in that language.
