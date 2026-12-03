@@ -51,6 +51,10 @@ maintainer_name: apimgr
 
 ### Security decisions & exceptions
 
+- This product uses third-party corpus content, not owner-directed original
+  content. Each source file is independently verified and remains under its
+  own terms; bundled records are mapped to their source in separate catalog
+  metadata because the upstream files must remain unchanged.
 - Intentional third-party data embedding is required to make the service self-hosted and useful offline. Only unchanged source files with verified redistribution rights are included, and each source retains its own license and attribution.
 - The product has no runtime dependency on an external content or lookup provider. Unavailable or uncleared sources are omitted rather than fetched or substituted at runtime.
 
@@ -61,9 +65,9 @@ All project-defined HTTP API routes are public, read-only lexical lookup operati
 | Method | Path | Auth | Purpose | Request / response summary |
 |--------|------|------|---------|----------------------------|
 | `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | Optional language and content-type filters; returns each database identity, languages, content type, source, license, and attribution. |
-| `GET` | `/api/{api_version}/lookup` | Public | Find definitions and lexical entries | Requires `term`; accepts optional `database`; returns matching entries with source identity and attribution. |
-| `GET` | `/api/{api_version}/match` | Public | Find headwords using a DICT matching strategy | Requires `term`; accepts optional `database` and `strategy`; returns matching headwords grouped by source database. |
-| `GET` | `/api/{api_version}/entry` | Public | Retrieve an exact entry from a selected source | Requires `database` and `headword`; returns the original entry content and source/license metadata, or a not-found result. |
+| `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | Requires `term`; accepts optional `database`; returns matching entries with source identity and attribution. |
+| `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | Requires `term`; accepts optional `database` and `strategy`; returns matching headwords grouped by source database. |
+| `GET` | `/api/{api_version}/entries` | Public | Retrieve an exact entry from a selected source | Requires `database` and `headword`; returns the original entry content and source/license metadata, or a not-found result. |
 
 ### Page routes
 
