@@ -28,8 +28,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   read-only mounts and Windows ACLs. The loader now handles ordered merging,
   duplicate/null/type diagnostics, in-tree drop-in symlinks, first-run
   `server.yml`, and listener precedence.
-- [ ] Complete required server flags, platform config/data/log/PID paths,
-  first-run setup, service install/control, daemon mode, signals, and status.
+- [ ] Complete remaining server flags and workflows: mode/baseurl, service
+  install/control, daemon mode, first-run setup, and maintenance/update
+  commands. Unix PID creation/stale detection/identity checks/cleanup, container
+  and Windows PID skips, directory flags and precedence, and the local
+  HTTP/DICT status probe are implemented; finish PID ownership/platform status
+  details and the full signal-handler behavior.
 - [ ] Complete security, logging, health, limits, cache/database defaults,
   maintenance behavior, and operator documentation required by `AI.md`.
 - [ ] Complete provider CI/test/release workflows after all implementation
