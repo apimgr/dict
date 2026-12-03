@@ -21,11 +21,13 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 ## 3. Complete the mandatory server baseline
 
-- [ ] Complete file-backed configuration per `AI.md`: schema validation with
-  file/line/key diagnostics, safe in-tree drop-in symlinks, last-good reload,
-  hot reload, area-file migration, and full secure-permission handling. The
-  initial YAML loader, merge order, first-run `server.yml`, and listener
-  precedence are implemented.
+- [ ] Complete file-backed configuration per `AI.md`: validate every
+  spec-defined key (the current loader validates keys with declared defaults),
+  retain last-good files on reload, hot reload configuration and assets,
+  migrate legacy/area settings, and finish private-permission behavior for
+  read-only mounts and Windows ACLs. The loader now handles ordered merging,
+  duplicate/null/type diagnostics, in-tree drop-in symlinks, first-run
+  `server.yml`, and listener precedence.
 - [ ] Complete required server flags, platform config/data/log/PID paths,
   first-run setup, service install/control, daemon mode, signals, and status.
 - [ ] Complete security, logging, health, limits, cache/database defaults,
