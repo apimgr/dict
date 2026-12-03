@@ -1,37 +1,54 @@
 # Implementation Tasks
 
-Tasks follow `PLAN.AI.md` dependency order. All items are unfinished.
+Tasks follow `PLAN.AI.md` dependency order. Completed source catalog, core
+lookup, HTTP/DICT listener baseline, initial web pages, source attributions,
+and the first test/lint/build gates are not listed as unfinished work.
 
-## 1. Resolve product and protocol contracts
+## 1. Complete product and protocol contracts
 
-- [ ] Reconcile `IDEA.md` route inventories with current `AI.md` route rules.
-- [ ] Implement RFC 2229 DICT listener command, framing, response, and
-  pipelining behavior from `SPEC.md`.
+- [ ] Audit every `IDEA.md` route against `AI.md`; complete missing routes,
+  request/response schemas, localized errors, and OpenAPI/GraphQL parity.
+- [ ] Finish RFC 2229 interoperability coverage for required commands,
+  response codes, `OPTION MIME`, line limits, and malformed input.
 
-## 2. Clear and catalog distributable sources
+## 2. Expand the verified lexical corpus
 
-- [ ] Verify exact files, provenance, redistribution terms, notices, and
-  source-availability duties for each selected dataset.
-- [ ] Bundle all verified eligible source files unchanged and add source
-  metadata and notices.
+- [ ] Research additional dictionary, thesaurus, and reference datasets;
+  include only exact editions with verified redistribution terms, required
+  notices, and source-availability duties.
+- [ ] Add each eligible source unchanged with complete file-level metadata,
+  license attribution, source archive access, and built-in attribution.
 
-## 3. Establish the Go application baseline
+## 3. Complete the mandatory server baseline
 
-- [ ] Implement the applicable mandatory server, configuration, security,
-  health, logging, service, API, WebUI, i18n, build, container, and CI baseline
-  from `AI.md`.
+- [ ] Implement file-backed `server.yml`, ordered `yaml.d/` and `secrets.yml`
+  loading, validation, permissions, defaults, and hot reload per `AI.md`.
+- [ ] Complete required server flags, platform config/data/log/PID paths,
+  first-run setup, service install/control, daemon mode, signals, and status.
+- [ ] Complete security, logging, health, limits, cache/database defaults,
+  maintenance behavior, and operator documentation required by `AI.md`.
+- [ ] Complete provider CI/test/release workflows after all implementation
+  gates and workflow requirements are satisfied.
 
-## 4. Implement lexical lookup
+## 4. Complete the browser and API experience
 
-- [ ] Implement source catalog, `DEFINE`/`MATCH` adapters, and the project
-  versioned HTTP API over the embedded sources.
+- [ ] Finish all product pages and route behavior, including about/help,
+  preferences, source notices, robust search, accessibility, and mobile layout.
+- [ ] Complete all required locales and translation parity across web pages,
+  API errors, server CLI, and client CLI.
+- [ ] Finish API schemas, error contracts, OpenAPI documentation, and
+  GraphQL behavior to match the complete route inventory.
 
-## 5. Deliver the browser experience
+## 5. Complete the client application
 
-- [ ] Implement dictionary browsing, lookup, matching, entry pages,
-  attribution, responsive layout, accessibility, and required locales.
+- [ ] Implement the required first-run setup and interactive TUI/GUI behavior,
+  server selection, configuration, and complete CLI command/flag contract.
+- [ ] Implement required update and service-management workflows for each
+  supported operating system.
 
-## 6. Complete release readiness
+## 6. Finish release readiness
 
-- [ ] Complete `LICENSE.md`, README, operational documentation, security
-  review, tests, lint, builds, packaging, and applicable final checks.
+- [ ] Complete operational/security documentation, dependency and embedded
+  asset attribution review, packaging, and release checks.
+- [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant
+  provider workflow validation after the remaining implementation is complete.

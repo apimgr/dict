@@ -16,6 +16,7 @@ maintainer_name: apimgr
 
 - Replace `dictd` for native clients with an interoperable DICT service conforming to RFC 2229, including its definition, matching, and database discovery features.
 - Provide a browser interface for searching, reading, and browsing entries and sources in the bundled reference collection.
+- Let visitors review each source's provenance and license and obtain the original source archive and notices needed to exercise the source's redistribution rights.
 - Provide a self-hosted alternative for dictionary, translation dictionary, thesaurus, and other lexical reference lookups. The intended collection includes monolingual dictionaries, bilingual dictionaries, wordnets and synonym networks, synonyms and related-word references, specialized glossaries, acronyms, word lists, and spell-checking lexicons where suitable redistributable sources exist.
 - Maximize the useful bundled reference collection across dictionaries, translation lists, thesauri, wordnets, terminology, and spelling lexicons by including every exact source file whose provenance and redistribution terms can be verified and satisfied. Bundle each source in the application binary unchanged and read-only; no runtime lookup service or separately installed dictionary files are required.
 - The web interface and other user-facing project strings support at least every language required by `AI.md`: English (`en`), Spanish (`es`), French (`fr`), Arabic (`ar`), German (`de`), and Italian (`it`). Dictionary content language coverage is separate: prioritize reference data in these languages and useful language pairs, then add other well-sourced languages as available. A UI translation does not imply that dictionary content exists in that language.
@@ -62,12 +63,13 @@ maintainer_name: apimgr
 
 All project-defined HTTP API routes are public, read-only lexical lookup operations. Responses are JSON and identify the source database for returned entries.
 
-| Method | Path | Auth | Purpose | Request / response summary |
-|--------|------|------|---------|----------------------------|
-| `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | Optional language and content-type filters; returns each database identity, languages, content type, source, license, and attribution. |
-| `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | Requires `term`; accepts optional `database`; returns matching entries with source identity and attribution. |
-| `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | Requires `term`; accepts optional `database` and `strategy`; returns matching headwords grouped by source database. |
-| `GET` | `/api/{api_version}/entries` | Public | Retrieve an exact entry from a selected source | Requires `database` and `headword`; returns the original entry content and source/license metadata, or a not-found result. |
+| Method | Path | Auth | Purpose | GraphQL field | Request / response summary |
+|--------|------|------|---------|---------------|----------------------------|
+| `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | `dictionaries` | Accepts optional `language` and `content_type` strings; returns database identities, languages, content types, sources, licenses, and attribution. |
+| `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | `definitions` | Requires a `term` string and accepts an optional `database` string; returns matching entries with source identity and attribution. |
+| `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | `matches` | Requires a `term` string and accepts optional `database` and `strategy` strings; returns matching headwords grouped by source database. |
+| `GET` | `/api/{api_version}/entries` | Public | Retrieve an exact entry from a selected source | `entries` | Requires `database` and `headword` strings; returns the original entry content and source/license metadata, or a not-found result. |
+| `GET` | `/api/{api_version}/sources/{source}/archive` | Public | Download the original source archive and notices for one reference source | `- (Binary)` | Requires a source key; returns the exact upstream source archive as `application/x-xz` with its original filename. |
 
 ### Page routes
 
@@ -76,6 +78,7 @@ All project-defined HTTP API routes are public, read-only lexical lookup operati
 | `/search` | `GET` | Search bundled sources by term, with optional database and matching-strategy filters, and display results. |
 | `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
 | `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
+| `/dictionaries/{database}/source` | `GET` | Review the selected source's provenance, license, and attribution, and download its original source archive. |
 
 ### Researched reference data and terms
 
@@ -121,6 +124,8 @@ This inventory covers known DICT database families and additional lexical resour
 
 ### Collection and attribution requirements
 
+- The embedded FreeDict collection contains 40 individually reviewed editions: `afr-eng` 0.2.2, `ara-eng` 0.6.3, `cat-eng` 2026.11.26, `deu-fra` 2026.11.26, `deu-ita` 0.2.1, `deu-spa` 2026.11.26, `eng-ara` 0.6.3, `eng-ces` 0.1.3, `eng-cym` 0.2.3, `eng-fin` 2026.11.26, `eng-fra` 0.1.6, `eng-gle` 0.3.2, `eng-hin` 1.6, `eng-ita` 2026.11.26, `eng-jpn` 2026.11.26, `eng-nld` 0.2, `eng-por` 0.3, `eng-rus` 2026.11.26, `eng-spa` 2026.11.26, `eng-swe` 2026.11.26, `eng-tur` 0.3, `eng-zho` 2026.11.26, `fra-deu` 2026.11.26, `fra-eng` 0.4.1, `fra-ita` 2026.11.26, `fra-spa` 2026.11.26, `fra-zho` 2026.11.26, `ita-deu` 0.2.1, `ita-eng` 2026.11.26, `ita-fra` 2026.11.26, `ita-spa` 2025.11.23, `jpn-eng` 0.1, `por-eng` 0.2, `rus-eng` 2026.11.26, `spa-cat` 2026.11.26, `spa-deu` 0.1, `spa-eng` 0.3.1, `spa-fra` 2026.11.26, `spa-ita` 2026.11.26, `swe-eng` 0.2.
+- `deu-eng` and `eng-deu` Ding editions are excluded because their source and conversion history includes combined GPL/AGPL terms requiring further review. No other FreeDict edition is included by implication.
 - Every bundled source has a clear identity, language coverage, content type, publisher or author, edition, canonical source, license, and required attribution.
 - The embedded dataset files stay byte-for-byte unchanged and read-only. No conversion, normalization, annotation, correction, translation, or merged derivative is included under the source dataset's unchanged-file status. A transformed dataset requires separate rights and explicit review first.
 - GPL- and GFDL-licensed datasets are eligible on the same basis as public-domain and permissively licensed datasets; the project does not prefer public-domain sources solely because of license type. Their own license terms apply to those unchanged data files, including any required notices or source availability, while the project code retains its MIT license as a separate work.
