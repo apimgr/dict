@@ -318,6 +318,19 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 - `// See AI.md for details`
 - `# Based on AI.md`
 
+## ⚠️ CRITICAL: Always Work From the Newest Spec Files ⚠️
+
+**`AI.md`, `IDEA.md` and `SPEC.md` (and `TODO.AI.md`, `TODO.md` and `PLAN.AI.md`) can change while a session is open:** the user edits them, a `git pull` or merge brings new versions, the template is copied over `AI.md`, another tool or session writes them. Whatever was read earlier in the session, or remembered after the context was compacted or cleared, is a cache and may be stale. The assistant never works from that cache without checking it. When the copy in memory and the file on disk disagree, the file on disk wins.
+
+| Step | Rule |
+|------|------|
+| **Fingerprint when reading** | Every time one of these files (or a PART of it) is read, note its fingerprint: its size and modification time (`stat -c '%s %Y' {file}`) and, in a git repository, the last commit that touched it (`git log -1 --format=%h -- {file}`) |
+| **Check before acting** | Compare the fingerprints, and run `git status --porcelain -- AI.md IDEA.md SPEC.md`, at each of these moments: before starting each new user request, before starting to implement a PART or a TODO item, after any `git pull`, checkout, merge or `git stash pop`, after the context is compacted or cleared, and before writing a commit message. This is a status check, not a re-read: it costs one short command |
+| **Re-read only what changed** | A changed, new or missing file counts as changed (a newly created `SPEC.md` or `IDEA.md` can override what was assumed). Read the difference (`git diff` against the version that was read, or the headings that moved) and then only the affected PARTs or sections, never the whole file. A fingerprint that was never recorded counts as changed |
+| **Say what changed** | State in one line which file changed and which part of the work in progress it affects, update the task list or plan to match, then continue. A change that contradicts work already done is fixed before more work is built on it |
+| **If it cannot be checked** | When the files cannot be read or the fingerprint command fails, say so and do not guess from memory |
+| **What this never allows** | Re-reading the whole specification after every edit, or editing `AI.md` in a project (it stays a read-only copy of the template): the check above is the only recurring cost |
+
 ## ⚠️ CRITICAL: Keep Documentation in Sync ⚠️
 
 **All documentation MUST match actual code at all times.**
@@ -977,6 +990,10 @@ src/                        # Go source code (REQUIRED)
 src/main.go                 # Server application entry point
 src/config/                 # Configuration package
 src/server/                 # HTTP server package
+src/mode/                   # Run modes (REQUIRED)
+src/signal/                 # Signal handling (REQUIRED)
+src/svcmgr/                 # OS service management (REQUIRED)
+src/service/                # Project business logic (CONDITIONAL: only when the project has business logic)
 src/client/                 # client (REQUIRED - all projects)
 deps/                       # OPTIONAL - committed, project-specific support
                              # files not part of build/release output (e.g.
@@ -1387,7 +1404,7 @@ paths:
 | CGO enabled? | NEVER (CGO_ENABLED=0 always) | PART 7 |
 | Premium features? | NEVER (all features free) | PART 1 |
 | External cron? | NEVER (built-in scheduler) | PART 18 |
-| Client-side rendering? | NEVER (server-side Go templates) | PART 16 |
+| Client-side rendering? | NEVER (server-side Go templates; the vendored API explorers are the one exception) | PART 16 |
 
 ## TERMINOLOGY
 | Term | Meaning |
@@ -1415,7 +1432,7 @@ For complete details, see AI.md PART 0, 1
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
 ## CRITICAL - NEVER DO
-- ❌ Client-side rendering (React, Vue, Angular, etc.)
+- ❌ Client-side rendering (React, Vue, Angular, etc.) (the one exception is the vendored API explorers, Swagger UI and GraphiQL, under "Interactive API documentation pages")
 - ❌ Require JavaScript for core functionality
 - ❌ Client-side routing (SPA)
 - ❌ Business logic in JavaScript
@@ -3034,6 +3051,7 @@ Purpose: {inferred from code/config}
 
 ## Before Starting Work
 
+0. **Check that the spec files are current** - fingerprint check of `AI.md`, `IDEA.md` and `SPEC.md`, and re-read only what changed ("Always Work From the Newest Spec Files")
 1. **Read the AI.md PART(s) relevant to the first task** - do not load the entire file speculatively
 2. **Check TODO.AI.md and TODO.md** - read both if present; see pending tasks and their priority
 3. **Verify understanding** - if ANYTHING is unclear, ASK first
@@ -4848,7 +4866,9 @@ func gUBE(e string) (*U, error) {
 | `src/service/` | Business logic | `user_service.go`, `auth_service.go` |
 | `src/mode/` | Run modes | `mode.go`, `production.go`, `development.go` |
 | `src/signal/` | Signal handling | `signal.go`, `signal_unix.go`, `signal_windows.go` |
+| `src/svcmgr/` | OS service management | `svcmgr.go`, `svcmgr_unix.go`, `svcmgr_windows.go` |
 
+**Package rule.** The directory tree above fixes the top-level layout and the entry points; the rows of this table are the packages the template's own parts require (`config`, `server`, `mode`, `signal`, `svcmgr`, plus `paths`, `ssl`, `scheduler` and `admin` where their parts are built), and a project has each package its features need. The rule "if it is not in SPEC, do not add it" applies to top-level directories, never to packages under `src/`: a project adds its own domain packages beside these as its business logic requires. `src/service/` holds the project's business logic and is CONDITIONAL, created only when the project has business logic that is not placed in feature packages of its own (a project with neither has no such directory); the OS service manager (install, uninstall, start, stop, PART 7) is the separate `src/svcmgr/` package, so the two never share a name.
 ---
 
 ### Required Documentation Files
@@ -7954,7 +7974,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | `NO_COLOR` | Disable ANSI color output when set and non-empty (see PART 8) |
 | `TERM` | Terminal type; `TERM=dumb` disables ANSI color and terminal-control sequences and forces CLI mode (see PART 7); `--color=yes` may enable ANSI color on a terminal only |
 | `DOMAIN` | FQDN override (highest priority for hostname resolution) |
-| `PORT` | Listen port, read at EVERY startup (same format as `--port`): precedence is the `--port` flag, then `PORT`, then the early config peek of `server.port`, then the context default. In a container this is the one listener override |
+| `PORT` | Listen port, read at EVERY startup (same format as `--port`): precedence is the `--port` flag, then `PORT`, then the early config peek of `server.port`, then the context default. In a container this is the one listener override: one value that is a single port or the dual `{http},{https}` form |
 | `LISTEN` | Listen address, read at EVERY startup: precedence is the `--address` flag, then `LISTEN`, then the early config peek of `server.address`, then `[::]` |
 | `MODE` | `production` (default; shortcut `prod`) · `development` (shortcuts `dev`, `devel`) · `debug` (explicit opt-in only — see MODE vs DEBUG in PART 6) |
 | `DEBUG` | Truthy value turns the debug flag on (`--debug` wins; precedence and the `/debug/*` endpoints are defined in PART 6 → Debug Flag). Independent of `MODE`: `MODE=debug` only defaults the flag on |
@@ -8042,7 +8062,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | **Reload** | The file watcher watches `server.yml`, `yaml.d/`, `secrets.yml` and `assets/`. A change, add or remove re-merges everything; an invalid value resets that key to its default and an unparseable file keeps its last good copy ("Validation") |
 | **Generated values** | The server writes generated values (the saved random port) to `server.yml` and the secrets to `secrets.yml`. It writes area files only for the automatic migration, the admin panel, the setup flow, the CLI and the database sync. If two files set the same key, the later one wins and the startup log says which file did |
 | **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `yaml.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a drop-in that is group or world writable and cannot be fixed is refused: it is ignored and the error is logged. When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that is not group or world writable is used as it is with ONE warning per start naming the path; a group or world writable file that cannot be fixed is refused (a drop-in is ignored as above, an unusable `server.yml` or `secrets.yml` stops startup with a clear error) |
-| **Early read** | The pre-bind port peek reads only `server.port`, `server.address`, `server.daemonize` and `server.pidfile` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `server.logs.audit.group` is the sole separate pre-drop read, in system mode only and solely for audit-log permissions (PART 8 startup step 8d2); it never affects binding or authorizes reading any other setting. User mode loads it with the rest of configuration, but ignores a nonempty value and logs one warning; it does not change user-mode permissions. The peek uses the merged `server.yml`/drop-in view, and changing a bind setting still requires restart (PART 12) |
+| **Early read** | The pre-bind port peek reads only `server.port`, `server.address`, `server.daemonize` and `server.pidfile` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `server.logs.audit.group` and `server.logs.audit.filename` are the only separate pre-drop reads, in system mode only and solely for audit-log permissions (PART 8 startup step 8d2); it never affects binding or authorizes reading any other setting. User mode loads them with the rest of configuration, ignores a nonempty group with one warning and does not change user-mode permissions. The peek uses the merged `server.yml`/drop-in view, and changing a bind setting still requires restart (PART 12) |
 | **Backup** | `{config_dir}/yaml.d/` and `{config_dir}/secrets.yml` are included in backups whenever they exist (PART 21 → "Backup Contents") |
 - **Visibility:** the startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level); secret values are never logged.
 
@@ -8140,7 +8160,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.token`, `server.security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to `server.db` and nowhere else; a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
 | **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). The automatic migration moves it to `secrets.yml` at the next start ("Area Files and Automatic Migration"), where it wins over any other file. A value may also be an environment reference such as `${DB_PASSWORD}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same migration write, so it is never left as plaintext in `server.yml` or a drop-in. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start |
 | **Migration** | At start, if `server.token` or `server.security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
-| **Early read** | The bind-selection peek (PART 8 startup, step 8e) never opens `secrets.yml`: it reads only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The sole separate system-mode pre-drop read is `server.logs.audit.group` from `yaml.d/logs.yml` for audit-log permissions (PART 8 step 8d2); user mode loads it with the rest of configuration but ignores a nonempty value, logs one warning, and keeps user-mode permissions |
+| **Early read** | The bind-selection peek (PART 8 startup, step 8e) never opens `secrets.yml`: it reads only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The only separate system-mode pre-drop reads are `server.logs.audit.group` and `server.logs.audit.filename` from `yaml.d/logs.yml` for audit-log permissions (PART 8 step 8d2); user mode loads them with the rest of configuration, ignores a nonempty group with one warning, and keeps user-mode permissions |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
 | **Reload** | The file watcher watches it with `server.yml`, `yaml.d/` and `assets/`; a change re-merges everything and an invalid result keeps the last good config |
 | **Backup** | Included in every backup whenever it exists (PART 21 → "Backup Contents"), so a restore brings back the encryption key and every other secret. `server.token` is the one exception: it is blanked in the backup copy, the key stays with an empty value (PART 11), and a restore keeps the target host's own token, or generates one (generated before serving and printed exactly once in the successful restore command output when it has none; subsequent output follows normal first-start redaction rules) |
@@ -8989,7 +9009,7 @@ server:
   # System user/group: fixed to the service identity ({internal_name}); no config key selects another
 
   # PID file: true (default) = create and check it at start (PART 8 steps 11-12); false = none outside containers.
-  # Read by the early config peek; ignored in containers, which never use a PID file
+  # Read by the early config peek; ignored in containers and on Windows, which never use a PID file
   pidfile: true
 
   # Daemonize on start (detach from terminal)
@@ -9955,7 +9975,7 @@ server:
 | `enabled` | Default `true` |
 | Freshness | There is no per-source age field. Every blocklist source (built-in and extra) shares one fixed `max_age` of 72 hours: three missed daily `blocklist_update` runs. Update attempts for each source are throttled to one per hour; `force` bypasses only this interval, never validation or atomic replacement. Past `max_age` the `blocklist_{id}` check reports `degraded` (never `error`) and the last good copy stays in use; a source that never loaded also reports `degraded`, because blocklists fail open |
 | Size limit | A download is rejected above 64 MiB as transferred (the compressed size when the server sends gzip) or above 256 MiB after decompression (checked while streaming, so a decompression bomb stops early). `force` bypasses only the hourly throttle, never this limit. An oversized download is handled like a corrupt file: the previous copy stays and `last_error` is `too_large` |
-| Line format | One entry per line. Blank lines and lines starting with `#` or `;` are ignored; anything after the first whitespace or `;` on a line is ignored. A line that does not parse as the source's `type` is skipped and counted; a file with no valid entry is rejected |
+| Line format | One entry per line. Blank lines and lines starting with `#` or `;` are ignored. By `format`: `plain` and `cidr` (and `auto` when it detects those layouts): the entry is the first whitespace-separated field, and everything after the first whitespace, `#` or `;` is ignored (an address or CIDR for `type: ip`, a hostname for `type: domain`). `hosts` (`type: ip` only, the `/etc/hosts` layout): the first field is the address (IPv4 or IPv6, no prefix) and every later field up to a `#` comment is a hostname that is ignored, so `203.0.113.7 bad.example.com alt.example.com` yields the one address `203.0.113.7`; a line with no hostname field is still accepted, and loopback, unspecified and private addresses are dropped by the same overlap rule as the built-in source (skipped and counted, never blocked). A line that does not parse in the declared layout is skipped and counted; a file with no valid entry is rejected |
 | Built-in | The source `firehol_level1` (type `ip`) is a constant: it is always active, is never written to `server.yml`, and `extra_sources` cannot remove or disable it. URL: `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset`. Format: a plain-text `.netset` file: lines starting with `#` are comments, every other line is one IPv4 address or CIDR and nothing else (the list has no IPv6 entries). It is a firewall list for internet-facing hosts and also contains bogon ranges (`0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`): for every downloaded IP source the loader drops each entry that overlaps loopback, private, link-local, CGNAT or the always-trusted set (PART 12 → "Trusted Proxies") and counts it as skipped, so a blocklist can never lock out localhost or the LAN. The first-run download and every daily update follow "Atomic update": the previous file stays in use when a download fails or validates empty. There is no built-in domain source |
 | Domain match targets | A `domain` source is matched against exactly these values, never the request `Host` (that is this server's own name) and never a reverse DNS lookup of the client: (1) the host of the `Origin` header, else of the `Referer` header; (2) the domain of an email address the request submits (the contact and security forms); (3) the host of every URL the request asks the server to fetch or store (webhook targets, link destinations, any `url` field). A match on any target rejects the request with `403 FORBIDDEN` before the handler runs and counts against `blocklist_{id}` |
 | Domain normalization | Before matching and when loading: trim, lowercase, convert to ASCII (IDNA A-labels), drop a trailing dot, a port and userinfo, and ignore a request value that is an IP literal (the IP lists cover those). An entry `example.com` matches that name only; `*.example.com` matches every subdomain at a label boundary but not `example.com` itself, so list both to cover both. A wildcard over a public suffix (`*.com`, `*.co.uk`) is skipped and counted at load |
@@ -10506,6 +10526,7 @@ func PrintStartupBanner(cfg BannerConfig) {
 | Client | `{project_name}-cli` | `{project_name}-cli/{version}` |
 
 **ALL binaries can be renamed by users. Must show ACTUAL binary name in:**
+- PID identity checks ("Process identity"): the process behind a PID file is compared with the running executable's own name, so a renamed server is still recognized as itself
 - `--help` and `--version` output
 - Error messages showing "run X --help"
 - Any user-facing documentation/instructions
@@ -10621,7 +10642,7 @@ The client binary applies the same pre-scan to its own command flags (PART 32). 
 | **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, or unknown child command after a recognized parent command) prints the one-line problem and a usage hint to stderr and exits `2`. In a CLI that supports bare search terms, a recognized command takes precedence; an unmatched first word is search input, and `-- <term>` explicitly searches for a term that matches a command name |
 | **Color only on a terminal** | ANSI color and emoji are never written to a pipe or file. On a terminal, `--color=no` always disables ANSI; otherwise `--color=yes` is the only override for `TERM=dumb` and `NO_COLOR`. Config may override `NO_COLOR` but never `TERM=dumb`; emojis are always off for `TERM=dumb`, and explicit `output.emoji` may override `NO_COLOR` on other terminals |
 | **Logging is separate** | Log files, console log lines and their levels follow the logging PART; this section governs what a command prints as its own output. A fatal startup failure is printed to stderr before the process exits AND logged |
-| **`--status`** | Always write the status report to stdout. Healthy exits `0`; degraded or unhealthy exits `1` and also writes a concise reason to stderr. A failed health query exits non-zero with its error on stderr. The update field follows “Persisted Update Check Result” and never makes a network request |
+| **`--status`** | Always write the status report to stdout. Healthy exits `0`; degraded or unhealthy exits `1` and also writes a concise reason to stderr. A failed health query exits non-zero with its error on stderr. The update field follows “Persisted Update Check Result” and never makes a release-service request (`--status` itself only queries the local health endpoint, and on Windows the Service Control Manager) |
 
 ### Exit Codes
 
@@ -10938,7 +10959,7 @@ func EnsurePIDFile(path string, isRoot bool) error {
 
 **Two PID files, never one:** the server's OWN PID file is `/var/run/{internal_org}/{internal_name}/{internal_name}.pid` (steps 11-12 of the startup). A service manager that needs a PID file of its own (OpenRC `pidfile` with `command_background=true`, FreeBSD `daemon -P`, SysV `start-stop-daemon --make-pidfile`) uses a DIFFERENT path, `/var/run/{internal_org}-{internal_name}.pid`; sharing the path makes the server read the supervisor's PID as its own and exit "already running".
 
-**Containers and Windows: no PID file.** On Windows the Service Control Manager tracks the process, so the PID file steps are skipped there too (`--status` on Windows asks the Service Control Manager for the service state and the health endpoint for health; when the SCM query itself fails (access denied, RPC error, service not installed) the report is still written, with the service state shown as `unknown` plus the failure class, and the exit code follows the health result alone). When `isContainer()` is true, skip PID file creation and checking entirely (the `pidfile: true` config default is ignored). Outside containers `server.pidfile: false` skips the PID file steps (11 and 12) entirely, so a second instance is then not detected by PID. The container runtime supervises the process, and PIDs are namespace-local - a PID file on a mounted volume read from the host or another container points at the wrong process or produces a false "already running".
+**Containers and Windows: no PID file.** On Windows the Service Control Manager tracks the process, so the PID file steps are skipped there too (`--status` on Windows asks the Service Control Manager for the service state and the health endpoint for health; when the SCM query itself fails (access denied, RPC error, service not installed) the report is still written, with the service state shown as `unknown` plus the failure class, and the exit code follows the health result alone). When `isContainer()` is true, skip PID file creation and checking entirely (the `pidfile: true` config default is ignored, exactly as it is on Windows, where the setting has no effect). On Unix outside containers `server.pidfile: false` skips the PID file steps (11 and 12) entirely, so a second instance is then not detected by PID. The container runtime supervises the process, and PIDs are namespace-local - a PID file on a mounted volume read from the host or another container points at the wrong process or produces a false "already running".
 
 ```go
 // CheckPIDFile checks if PID file exists and if the process is still running
@@ -10979,6 +11000,17 @@ func CheckPIDFile(pidPath string) (bool, int, error) {
 
 // Process checking is platform-dependent - see pid_unix.go and pid_windows.go
 
+// ownExeName is the base name of the running executable as installed. Users may rename any binary, so every identity check
+// compares against this value and never against the literal {project_name}; the -cli binary still differs because it is a
+// different file with its own name.
+func ownExeName() string {
+    exe, err := os.Executable()
+    if err != nil {
+        return "{project_name}"
+    }
+    return filepath.Base(exe)
+}
+
 // --- pid_unix.go ---
 //go:build !windows
 // +build !windows
@@ -11006,8 +11038,9 @@ func isOurProcess(pid int) bool {
         // On macOS/BSD, use ps command
         return isOurProcessDarwin(pid)
     }
-    // Exact match - substring matching would also match {project_name}-cli
-    return filepath.Base(exePath) == "{project_name}"
+    // Exact match against this binary's own (possibly renamed) name - substring matching would also match the -cli binary;
+    // after an in-place upgrade the kernel reports the replaced file as "<path> (deleted)"
+    return filepath.Base(strings.TrimSuffix(exePath, " (deleted)")) == ownExeName()
 }
 
 // isOurProcessDarwin checks process on macOS/BSD
@@ -11017,8 +11050,8 @@ func isOurProcessDarwin(pid int) bool {
     if err != nil {
         return false
     }
-    // Exact match - substring matching would also match {project_name}-cli
-    return strings.TrimSpace(string(output)) == "{project_name}"
+    // Exact match against this binary's own (possibly renamed) name - substring matching would also match the -cli binary
+    return filepath.Base(strings.TrimSpace(string(output))) == ownExeName()
 }
 
 // --- pid_windows.go ---
@@ -11060,9 +11093,9 @@ func isOurProcess(pid int) bool {
         return false
     }
     exePath := windows.UTF16ToString(buf[:size])
-    // Exact match (case-insensitive) - substring matching would also match {project_name}-cli.exe
+    // Exact match (case-insensitive) against this binary's own (possibly renamed) name - substring matching would also match the -cli binary
     base := filepath.Base(exePath)
-    return strings.EqualFold(base, "{project_name}.exe") || strings.EqualFold(base, "{project_name}")
+    return strings.EqualFold(base, ownExeName())
 }
 
 // WritePIDFile writes current process PID to file
@@ -11229,8 +11262,8 @@ PHASE 5: Server startup (actual server start)
       └─ /var/run/{internal_org}/{internal_name}/ (the per-service PID directory, owned by {internal_name}:{internal_name})
    c. Set ownership: chown -R {internal_name}:{internal_name} on every dir above EXCEPT {backup_dir}. {backup_dir} gets only the directory itself chowned, never recursively: it is often a NAS or another mount holding many archives, where a recursive chown is slow and fails under root squash. A chown refused on {backup_dir} is a WARN, not a startup failure; step 8j decides whether the service user can use it
    d. Set permissions: 0755 general dirs; 0700 dirs and 0600 files on every private path with everything below it (PART 8 → "Directory Validation Rules": security/, ssl/, tor/ INCLUDING tor/site/, i2p/, server.yml, yaml.d/)
-   d2. For system-mode audit permissions only, read just `server.logs.audit.group` from the merged `yaml.d/logs.yml` configuration while still root. This is a narrow early-peek exception; do not parse or validate any other logging or configuration key. A missing or malformed value is treated as unset and reported by the normal full load; an unknown group logs one warning and is treated as unset.
-   d3. When the group is valid, set `{log_dir}` to group ownership and mode `2750` before dropping privileges. Create `audit.log` with that group and mode `0640` (the setgid directory supplies the group); do not recursively change unrelated log files. With no valid group in system mode, keep `{log_dir}` at general-directory mode `0755` and create `audit.log` at `0600`. In user mode, ignore a nonempty group setting, log one warning, and keep `{log_dir}` at `0700` and `audit.log` at `0600`.
+   d2. For system-mode audit permissions only, read just `server.logs.audit.group` and `server.logs.audit.filename` from the merged `yaml.d/logs.yml` configuration while still root. This is a narrow early-peek exception; do not parse or validate any other logging or configuration key. `filename` is accepted only as a plain file name (1-64 characters of letters, digits, `.`, `_` and `-`, starting with a letter or digit, never a path); any other value is treated as the default `audit.log` and reported by the normal full load. A missing or malformed group is treated as unset and reported by the normal full load; an unknown group logs one warning and is treated as unset.
+   d3. When the group is valid, set `{log_dir}` to group ownership and mode `2750` before dropping privileges. Create the audit file (`audit.log` unless `filename` names another) with that group and mode `0640` (the setgid directory supplies the group); do not recursively change unrelated log files. With no valid group in system mode, keep `{log_dir}` at general-directory mode `0755` and create the audit file at `0600`. In user mode, ignore a nonempty group setting, log one warning, and keep `{log_dir}` at `0700` and the audit file at `0600`.
    e. Determine ports (see PART 15 for full port rules):
       ├─ Format 1: --port {port} (single port)
       │   ├─ HTTP by default
@@ -11240,7 +11273,7 @@ PHASE 5: Server startup (actual server start)
       │   ├─ First port = HTTP
       │   └─ Second port = HTTPS
       ├─ No --port? → check PORT env var (same format)
-      ├─ No env var? → EARLY CONFIG PEEK: read ONLY `server.port`, `server.address`, `server.daemonize` and `server.pidfile` (plus every raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`, with the `{PROTO}_PORT` override) from the merged view of {config_dir}/server.yml and the ordered {config_dir}/yaml.d/* drop-ins (same file selection, order and replace-whole-value rule as PART 5 → "Drop-in Config Directory"; read-only, as root, after the step 8d permission fix; no other bind-selection key is read or validated here; the separate system-mode permission-only read of `server.logs.audit.group` occurs at step 8d2 and does not affect binding, and a file that does not parse is skipped for these three keys, its error is reported by the full load at step 13)
+      ├─ No env var? → EARLY CONFIG PEEK: read ONLY `server.port`, `server.address`, `server.daemonize` and `server.pidfile` (plus every raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`, with the `{PROTO}_PORT` override) from the merged view of {config_dir}/server.yml and the ordered {config_dir}/yaml.d/* drop-ins (same file selection, order and replace-whole-value rule as PART 5 → "Drop-in Config Directory"; read-only, as root, after the step 8d permission fix; no other bind-selection key is read or validated here; the separate system-mode permission-only read of `server.logs.audit.group` and `server.logs.audit.filename` occurs at step 8d2 and does not affect binding, and a file that does not parse is skipped for these three keys, its error is reported by the full load at step 13)
       └─ No file, or no `server.port` in it? → the default for the context: port `80` in an application container (it starts as root, so step 8f binds it before the drop), otherwise a random port in 64000-64999 (a system container or any host; single, HTTP); step 13 writes it to the new config
       Listen address (resolved in the same early step): `--address` flag > `LISTEN` env > the early peek of `server.address` > default `[::]` (IPv4 `0.0.0.0` fallback when the kernel has no IPv6, logged once as a warning). `[::]` and `::` are both accepted for `--address`, `LISTEN` and `server.address`; the brackets are stripped before the value is parsed as an IP. Privileged sockets are bound to THIS address and never to a broader one; step 13 never rebinds (`server.address` needs a restart, PART 12)
    e2. Daemonize (manual start only; never for `--service start` or in a container, see "Daemonization"): when `--daemon` was given, or the early peek found `server.daemonize: true`, re-execute now (marker `_DAEMON_CHILD=1`) and exit the parent with 0. This happens BEFORE any privileged socket is bound, so the child repeats steps 6-8e (all idempotent) and binds the ports itself; a bound socket never has to cross the re-execute.
@@ -11538,7 +11571,7 @@ func isContainer() bool {
     switch parentName {
     case "tini", "dumb-init", "s6-svscan", "runsv", "runsvdir", "catatonit":
         return true
-    case "{project_name}":
+    case ownExeName():
         // Parent is our own binary - likely container entrypoint
         return true
     }
@@ -11779,7 +11812,7 @@ func Daemonize() error {
 | Config reload | File watcher (auto) | File watcher (auto) |
 | SIGTERM/SIGINT | Full support | os.Interrupt only |
 | SIGUSR1/SIGUSR2 | Supported | Not supported |
-| PID file | /var/run or XDG | AppData or program dir |
+| PID file | /var/run or XDG | None (the Service Control Manager tracks the process) |
 | Service manager | systemd/launchd/runit | Windows SCM |
 
 **Startup with --daemon (Unix only):**
@@ -11809,8 +11842,10 @@ myapp is running (PID 12345)
 
 | Exit Code | Meaning | When |
 |-----------|---------|------|
-| `0` | Healthy | Server running and responding |
-| `1` | Unhealthy | Server not running, not responding, or error |
+| `0` | Healthy | The health endpoint answers healthy (the PID or service line is informational: a stale or absent PID never changes the exit code) |
+| `1` | Degraded or unhealthy | The health endpoint does not answer ("not running" here means exactly this: a refused or timed-out health query, never the PID or service state), reports degraded or unhealthy, or the health query failed |
+
+**--status per platform:** health is always asked of the health endpoint, and the exit code follows the health result alone. On Unix outside a container the PID file adds the process line (`running (PID n)`, or not running when the PID is stale or absent, which never turns a healthy answer into exit `1`); a container has no PID file, so health alone decides; on Windows the Service Control Manager state is shown next to the health result, and a failed SCM query shows `unknown` without changing the exit code (see "Containers and Windows: no PID file").
 
 **Used for Docker/compose healthcheck:**
 ```yaml
@@ -12317,7 +12352,6 @@ See **PART 10: DATABASE** for full database configuration.
 | Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` |
 | Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` |
 
-**MSSQL equivalents:** timestamps `DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())`, auto-increment `IDENTITY(1,1)`, upsert `MERGE … WHEN MATCHED THEN UPDATE WHEN NOT MATCHED THEN INSERT`, boolean `BIT`.
 
 **Automatic Detection:**
 
@@ -12676,7 +12710,7 @@ The `server_state.owner_cookie_legacy_window` row stores `value` as JSON: `{"sta
 
 | Rule | Detail |
 |------|--------|
-| Management requires the primary | Token management (reveal, rotate, restore, create/rename/expiry/revoke linked, revoke the primary) is allowed only with the primary token (owner cookie, or primary Bearer on the API mirror). A linked token on any of these returns `403` — a leaked automation token can never mint, read, or extend other tokens. Primary issuance (`POST .../tokens/primary`, "Issue on request") is not management: it needs no token, and a caller presenting ANY valid token, a linked one included, gets `409 CONFLICT`, never `403` |
+| Management requires the primary | Token management (reveal, rotate, restore, create/rename/expiry/revoke linked, revoke the primary) is allowed only with the primary token (owner cookie, or primary Bearer on the API mirror). A linked token on any of these returns `403` — a leaked automation token can never mint, read, or extend other tokens. Primary issuance (`POST /api/{api_version}/server/preferences/tokens/primary`, "Issue on request") is not management: it needs no token, and a caller presenting ANY valid token, a linked one included, gets `409 CONFLICT`, never `403` |
 | Issue on request | `POST /server/preferences/token/create` (web) and `POST /api/{api_version}/server/preferences/tokens/primary` (API) need no token: they create a new owner and its primary token, deliver it per route: the web route sets the owner cookie and the one-use view cookie (naming `primary`) and answers `303` to the tokens page, which shows the token once ("Token delivery"), while the API route returns it as `owner_token` in the JSON body with `201`. Both use the `strict` limiter, write `token.created` with `details.source` set to `issue`, and answer `409 CONFLICT` when the caller already presents a valid token (one caller never gets a second primary) |
 | Independent rotation | Rotating the primary replaces only the primary token: linked tokens keep working with their own values. Rotating a linked token replaces only that token: the primary and the other linked tokens are untouched |
 | Linked = full owner access otherwise | Within its scope (`read` or `read-write`), a linked token can do everything the primary can to the owner's resources through the API and MCP, except token management |
@@ -12734,12 +12768,12 @@ The `server_state.owner_cookie_legacy_window` row stores `value` as JSON: `{"sta
 
 | Operation | Request body | Success | Errors |
 |-----------|--------------|---------|--------|
-| List `GET .../tokens` | none | `200`, `data`: `{ "primary": <token object, kind "primary">, "linked": [<token object>], "max_linked": 25 }` (masked values only) | `401` |
-| Create `POST .../tokens` | `{ "name": "ci", "scope": "read-write", "expires": "never" }` or `{ "name": "ci", "scope": "read", "expires_on": "2027-01-31" }`; `scope` is `read` or `read-write` (default `read-write`; `global` is never accepted for a linked token and answers `400`), it is returned as `scope` on every token object (the primary token reports `"global"`) and it cannot be changed afterwards: revoke the token and create a new one; `expires` is one of `never`, `7d`, `30d`, `90d`, `1y` (default `never`), `expires_on` is a date; sending both is `400` | `201`, `data`: the token object plus `"linked_token": "own_..."` (the raw value, the field name is fixed like `owner_token`) | `400 VALIDATION_FAILED`, `409 CONFLICT` (name already used by this owner, or `server.tokens.max_linked` reached), `401`, `403` |
-| Reveal `POST .../tokens/{id}/reveal` | none | `200`, `data`: the token object plus `linked_token` | `404 NOT_FOUND`, `401`, `403` |
-| Rotate `POST .../tokens/{id}/rotate` | none | `200`, `data`: the token object (same `id`, `name` and `expires_at`) plus the new `linked_token` | `404 NOT_FOUND`, `401`, `403` |
-| Update `PATCH .../tokens/{id}` | any of `name`, `expires`, `expires_on` (same rules as create) | `200`, `data`: the token object, no raw value | `400 VALIDATION_FAILED`, `409 CONFLICT`, `404 NOT_FOUND`, `401`, `403` |
-| Revoke `DELETE .../tokens/{id}` | none | `200`, `data`: `{ "id": "<uuid>", "status": "revoked" }` | `404 NOT_FOUND`, `401`, `403` |
+| List `GET /api/{api_version}/server/preferences/tokens` | none | `200`, `data`: `{ "primary": <token object, kind "primary">, "linked": [<token object>], "max_linked": 25 }` (masked values only) | `401` |
+| Create `POST /api/{api_version}/server/preferences/tokens` | `{ "name": "ci", "scope": "read-write", "expires": "never" }` or `{ "name": "ci", "scope": "read", "expires_on": "2027-01-31" }`; `scope` is `read` or `read-write` (default `read-write`; `global` is never accepted for a linked token and answers `400`), it is returned as `scope` on every token object (the primary token reports `"global"`) and it cannot be changed afterwards: revoke the token and create a new one; `expires` is one of `never`, `7d`, `30d`, `90d`, `1y` (default `never`), `expires_on` is a date; sending both is `400` | `201`, `data`: the token object plus `"linked_token": "own_..."` (the raw value, the field name is fixed like `owner_token`) | `400 VALIDATION_FAILED`, `409 CONFLICT` (name already used by this owner, or `server.tokens.max_linked` reached), `401`, `403` |
+| Reveal `POST /api/{api_version}/server/preferences/tokens/{id}/reveal` | none | `200`, `data`: the token object plus `linked_token` | `404 NOT_FOUND`, `401`, `403` |
+| Rotate `POST /api/{api_version}/server/preferences/tokens/{id}/rotate` | none | `200`, `data`: the token object (same `id`, `name` and `expires_at`) plus the new `linked_token` | `404 NOT_FOUND`, `401`, `403` |
+| Update `PATCH /api/{api_version}/server/preferences/tokens/{id}` | any of `name`, `expires`, `expires_on` (same rules as create) | `200`, `data`: the token object, no raw value | `400 VALIDATION_FAILED`, `409 CONFLICT`, `404 NOT_FOUND`, `401`, `403` |
+| Revoke `DELETE /api/{api_version}/server/preferences/tokens/{id}` | none | `200`, `data`: `{ "id": "<uuid>", "status": "revoked" }` | `404 NOT_FOUND`, `401`, `403` |
 
 **Expiry semantics (one rule for the page and the API).** `7d`, `30d`, `90d` and `1y` run from the moment of creation or change, to the second. A chosen date (`expires_on`, `YYYY-MM-DD`) is a UTC date: the token stays valid through that whole day and is rejected from `00:00:00 UTC` of the next day, and `expires_at` is stored and returned as that instant. The date must be today or later in UTC; a past date is `400`. The tokens page shows every expiry in UTC and labels it so.
 
@@ -12799,7 +12833,7 @@ PHONE (<768)              TABLET (768-1023)             DESKTOP (>=1024)
 
 **Behavior rules:** every state-changing action is an explicit `POST` form with its own CSRF token; the page `GET` is read-only and never issues, rotates, or extends tokens. The create form submits only on an explicit button activation, and the handler uses Post/Redirect/Get so refreshing the result cannot repeat issuance. After any action the `303` redirect returns to `#token-{id}` (or `#primary`) so the page does not jump; Reveal re-renders only that card with the full value in `.copy-value` plus a Copy button and the note "Shown once, on this page load"; a toast confirms Rotate, Create, Rename and Revoke; the masked value uses `.copy-value`, never wraps and never widens the page (see "Layout Integrity & Polish Contract").
 
-**Token delivery (the `303` stays, and the token never travels in a URL).** Every action that shows a raw token (New token, Rotate, Create linked token, Reveal) keeps the `303`. The POST handler sets a one-use view cookie `{project_name}_token_view` (`HttpOnly`, `Secure` (omitted on an I2P request), `SameSite=Strict`, `Path=/server/preferences/tokens`, `Max-Age=60`) whose value names the card (`primary` or the token id), never the token, and redirects to that card's anchor. The next `GET` of the page reads the cookie, clears it (`Max-Age=0`), decrypts that ONE card's value from `token_enc` and renders it in `.copy-value` with Copy and the note "Shown once, on this page load", with `Cache-Control: no-store`. A reload or any later visit shows the masked value; a cookie that is missing or names a token the caller does not own adds nothing; a list or page load never decrypts anything by itself. The API mirrors have no redirect: they return the token in the JSON response body. **One-use is enforced server-side:** the view cookie value is `{card}.{nonce}.{expiry}` signed with `cookie_signing_key`; the consuming `GET` first inserts the nonce into the `token_view_nonces` table of `server.db` (`nonce TEXT PRIMARY KEY`, `expires_at INTEGER`), and only the request whose insert succeeds renders the token, so concurrent requests, a process restart and other instances sharing the database all produce exactly one reveal and every other request shows the masked value. The `token_cleanup` task deletes rows past `expires_at`.
+**Token delivery (the `303` stays, and the token never travels in a URL).** Every action that shows a raw token (New token, Rotate, Create linked token, Reveal, and the first resource-creation `POST`, whose view cookie takes the `Path` of the page it redirects to: "Token Fields") keeps the `303`. The POST handler sets a one-use view cookie `{project_name}_token_view` (`HttpOnly`, `Secure` (omitted on an I2P request), `SameSite=Strict`, `Path=/server/preferences/tokens`, `Max-Age=60`) whose value names the card (`primary` or the token id), never the token, and redirects to that card's anchor. The next `GET` of the page reads the cookie, clears it (`Max-Age=0`), decrypts that ONE card's value from `token_enc` and renders it in `.copy-value` with Copy and the note "Shown once, on this page load", with `Cache-Control: no-store`. A reload or any later visit shows the masked value; a cookie that is missing or names a token the caller does not own adds nothing; a list or page load never decrypts anything by itself. The API mirrors have no redirect: they return the token in the JSON response body. **One-use is enforced server-side:** the view cookie value is `{card}.{nonce}.{expiry}` signed with `cookie_signing_key`; the consuming `GET` first inserts the nonce into the `token_view_nonces` table of `server.db` (`nonce TEXT PRIMARY KEY`, `expires_at INTEGER`), and only the request whose insert succeeds renders the token, so concurrent requests, a process restart and other instances sharing the database all produce exactly one reveal and every other request shows the masked value. The `token_cleanup` task deletes rows past `expires_at`.
 
 **Config (`server.yml`):**
 ```yaml
@@ -14327,7 +14361,7 @@ the stale client and evicts its caches in one response.
 |------|--------|
 | **Build-stamp cookie** | Every successful top-level HTML document response (the same cases as "Top-level documents only" below) sets `{project_name}_build={asset_stamp}` (`Path=/`, `Max-Age=31536000`, `Secure` (omitted on an I2P request: the overlay cookie rule of PART 8 wins), `SameSite=Lax`, NOT HttpOnly-sensitive — the stamp is public). Essential cookie — no consent required. |
 | **Mismatch → purge** | If an HTML request carries a `{project_name}_build` cookie whose value ≠ the running stamp, the response adds `Clear-Site-Data: "cache", "storage"` — evicts the HTTP cache, all Cache API caches, and unregisters service workers in one shot. |
-| **`"cookies"` is FORBIDDEN here** | It would destroy the `owner_token` cookie and every cookie-stored preference (theme, language, consent). The token-revocation `Clear-Site-Data` keeps `"cookies"`; the version purge never includes it. |
+| **`"cookies"` is FORBIDDEN here** | It would destroy the `owner_token` cookie and every cookie-stored preference (theme, language, consent). No `Clear-Site-Data` response ever includes `"cookies"`: a revocation response removes its own cookie with an explicit `Set-Cookie` (`Max-Age=0`, same attributes). |
 | **Naturally one-shot** | The same response re-sets the cookie to the new stamp, so the next request matches and no purge loop is possible. First-ever visit (no cookie) never purges. |
 | **Safe by design** | `"storage"` wipes localStorage/IndexedDB — safe because only noncredential client state is stored there; the HttpOnly `owner_token` cookie is unaffected. |
 
@@ -14998,7 +15032,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 | SQL injection | Strict input validation by type/format | Parameterized queries ONLY — never `fmt.Sprintf` SQL with user input | Never execute request-supplied SQL; dynamic identifiers must come from code-defined allowlists. Parameter values are data even when they contain SQL-looking text, so do not use keyword scanning as an injection defense | Database user has minimum privileges (no DROP, no DDL in app role) |
 | XSS | Reject control chars / null bytes at input | n/a | HTML-escape on render (templates auto-escape; raw output requires explicit `template.HTML` cast and review) | CSP script-src `'self'` blocks injected scripts — inline and cross-origin (PART 11 → CSP) |
 | Enumeration (account existence, valid IDs, valid tokens) | Rate limit per IP + per identifier + global | Constant-time comparison for tokens / passwords | Identical response shape and timing for "not found" vs "no access" | n/a |
-| Timing oracles | n/a | `subtle.ConstantTimeCompare` for all secret comparisons | Identical response time for success/fail by adding artificial sleep when faster than threshold | n/a |
+| Timing oracles | n/a | `subtle.ConstantTimeCompare` for all secret comparisons | Identical response time for success/fail: every covered response is padded to the 100 ms floor of "Response-time floor" | n/a |
 | Credential stuffing | Rate limit per IP + per token-prefix + global | Constant-time SHA-256 comparison (no "fast path" for invalid prefixes) | Generic "invalid token" message | A token is never auto-revoked by failed attempts (anyone can submit a fabricated credential carrying another owner's prefix); failures only throttle, through the prefix and global budgets of `server.rate_limit.auth_failures`, and an owner revokes a token deliberately |
 | Path traversal | Validate paths, reject `..` / null bytes | `filepath.Clean()` + base-dir confinement | n/a | OS-level read perms restrict reachable files |
 | Token / credential leakage | n/a | Never `slog.Info("token=", t)` — log token ID hash only | Sanitization layer strips known sensitive query params from URL fields in reports / logs / error contexts (see PART 11 → "Reporting API (Modern + Legacy)") | TLS in transit (PART 15) |
@@ -15012,9 +15046,11 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 |------|-------------|
 | **Constant-time comparison** | Use `crypto/subtle.ConstantTimeCompare` for ALL token, password-hash, HMAC, signature, and credential comparisons. Never compare with `==`, `bytes.Equal`, or `strings.EqualFold` — they leak timing. Applies whether the inbound value is a token, an API key, a webhook signature, or a TOTP code. |
 | **Identical auth error messages** | Every authentication failure MUST return the SAME message regardless of root cause. "Wrong password", "no such user", "account locked", "token expired", and "token revoked" all return the same generic message (e.g., `"Invalid credentials"`) and the same HTTP status. The underlying reason is logged server-side but NEVER surfaced to the client — surfacing it enables user enumeration. |
-| **Identical auth response timing** | Pad failed-auth response time to a fixed floor (≥100ms) so attackers cannot distinguish "user exists, wrong password" (slow bcrypt path) from "no such user" (fast early-return) by latency. |
+| **Identical auth response timing** | Pad every covered response to the fixed 100 ms floor of "Response-time floor" so attackers cannot distinguish "user exists, wrong password" (slow bcrypt path) from "no such user" (fast early-return) by latency. |
 | **Opaque resource IDs** | Resource IDs exposed in URLs, JSON bodies, or logs MUST be opaque — UUID v4 (random) or UUID v7 (time-ordered for indexable workloads). NEVER expose sequential integer primary keys (`/users/1`, `/users/2`, ...) in any public-facing surface; they enable trivial enumeration and IDOR. Internal DB primary keys may remain `BIGSERIAL` for performance, but all external identifiers go through an opaque ID column, except in a table whose schema in this specification defines `id` itself as the UUID (`owners`, `api_tokens`): there `id` is the one public identifier and no integer key exists. |
 | **No credential echo** | Never include a submitted password, raw token, or full-token hash in an error response, log, or audit event. For token correlation only, `token_prefix_sha256[:8]` is the explicitly permitted truncated hash of the stored token prefix; treat it as a pseudonymous identifier, never as a credential or authentication input. |
+
+**Response-time floor.** Covered endpoints: login (every method that checks a password, token or code), password forgot and reset, username forgot, account activation and invite-token checks, email verification, registration, and any other endpoint whose answer would differ by whether an account or resource exists. A covered response is measured from the moment the request was read, on a monotonic clock, and delayed (a sleep, never a busy wait) until at least 100 ms have elapsed; a response already slower than 100 ms is never delayed further, and the floor is a constant, not a setting. The expensive work is NOT skipped for a missing account: a login for an unknown identifier verifies the submitted password against a fixed dummy Argon2id hash with the same parameters, so the slow path runs either way and the floor only absorbs the remainder. A rate-limited request (`429`) is not padded. Testable bound: against an idle server, 200 alternating requests of each outcome (known and unknown account, correct and wrong credential, valid and invalid token) must each have a median latency of at least 100 ms, and the medians of any two outcomes must differ by at most 25 ms; this test belongs to the security test suite.
 
 ### Output Sanitization Pipeline
 
@@ -15398,6 +15434,56 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 | `X-DNS-Prefetch-Control` | Browser feature, not security | Omitted by default (browser default applies). Operators wanting privacy-strict can set `web.headers.dns_prefetch_control: "off"`. |
 | `Public-Key-Pins` (HPKP) | Deprecated (RFC 7469 effectively dead — Chrome removed enforcement 2018) | NEVER emit. Pinning is a footgun (lockout risk). Use Certificate Transparency monitoring instead. |
 | `Feature-Policy` | Renamed to `Permissions-Policy` (W3C 2020) | NOT emitted. Permissions-Policy supersedes; older browsers fall through harmlessly. |
+
+## Third-Party Services
+
+**A third-party service is allowed when the application's purpose needs it, and only then.** A location app may show a map from OpenStreetMap; a paste service, a search page or an API reference may not, whatever is convenient. The purpose is the test, and it is decided in IDEA.md, never by the AI while coding.
+
+| Rule | Detail |
+|------|--------|
+| **Declared first** | Every third-party service is declared in IDEA.md `## Business logic` → `### Trust boundaries & external services` with: name, the purpose that needs it, the data that leaves the server or the browser (never credentials, account identifiers or more of the client address than the call needs), the policy URL and the failure mode. A service that is not declared there is not added, and one whose purpose the application does not have is refused |
+| **Code is never third-party** | Scripts, stylesheets, fonts and icons are served from `'self'` (`script-src 'self'` never changes). A service supplies data or media only: map tiles, geocoding results, routing results, an embedded video. A map or media library is a pinned release vendored under `static/vendor/{tool}/`, loaded only by the page that uses it, exactly like the Swagger and GraphiQL libraries ("Vendor files") |
+| **Server-side by default** | A call the server can make is made by the server: geocoding, routing, search and data APIs are server-side calls with the outbound-URL policy of "Remote URL Fetching" (a configured host, never a request-supplied URL), a timeout, a response cache, the provider's rate limit and an identifying `User-Agent`; the browser never contacts them (`connect-src` stays `'self'`). Only media the browser must load itself (map tiles, a video frame) may be contacted by the browser, and then through the rules below |
+| **Disclosed** | Every enabled service is listed in `server.privacy.third_party.services` automatically (name, purpose, `data_sent`, `policy_url`) and therefore on `/server/privacy`; the admin list cannot remove an entry for a service that is enabled. A service that gets the visitor's address from the browser says so in `data_sent` |
+| **Narrow CSP** | An enabled service that the browser contacts adds its host, by name, to the one directive it needs (`img-src` for tiles, `frame-src` for an embed) and only on the pages that use it (the default `img-src` already allows `https:`; an operator who tightens it keeps the named hosts): never `script-src` or `connect-src` |
+| **Failure is quiet** | When a service is down, slow or refused, the feature degrades to a text fallback (coordinates and a link, the address as text) and the page still renders; a service never blocks the page and never fails a request that did not need it |
+| **Tor and I2P** | A request that arrives over Tor or I2P never makes the browser contact a clearnet host ("Third-party clearnet embeds"): a map is shown only through the tile proxy below, otherwise the map is replaced by its text fallback |
+| **Terms of use** | The provider's usage policy is part of the contract: the attribution the license requires is always visible, bulk download and prefetching are never done, an identifying `User-Agent` and a `Referer` are sent where the policy asks for them, and a provider that forbids the use is not used. The public OpenStreetMap servers are for modest use; an application with real map traffic points `tile_url` at its own or a commercial tile server |
+
+**Service classes and how each is allowed:**
+
+| Class | Examples | Allowed when | How |
+|-------|----------|--------------|-----|
+| **Map tiles** | OpenStreetMap, OpenTopoMap, a self-hosted tile server, a commercial provider | The application shows a location, an area, a route or a place | Tiles are images: the host is added to `img-src` on the map page only. The library (Leaflet or MapLibre GL) is vendored. The attribution control is always rendered with the license text (for OpenStreetMap: "© OpenStreetMap contributors" linking to its copyright page). With `proxy: true` the server fetches the tiles and serves them from `/server/maps/tiles/{z}/{x}/{y}` (same origin, cached, bounded to valid tile coordinates, the configured host only; registered like every route with `x-mounted-when: server.third_party.maps.proxy`), so no browser contacts the provider and no visitor address reaches it |
+| **Geocoding and routing** | Nominatim, Photon, OSRM, Valhalla | The application searches addresses or places or computes routes | Server-side only. The query is sent without client identifiers; results are cached; the provider's limit is enforced in a queue (the public Nominatim allows at most one request per second); an unavailable provider answers `503` with `Retry-After` |
+| **Embedded media** | A video player frame, a social post | IDEA.md says the content is part of the product | A link or a poster image first; the frame loads only after the visitor's click, from a named `frame-src` host, with a restrictive `sandbox`, and never over Tor or I2P |
+| **Data and enrichment APIs** | Weather, exchange rates, an IP or ASN dataset | The application's purpose is that data | Server-side only, cached, with the key in `secrets.yml` and never in a page, a log or a URL the browser sees |
+| **Identity, payment, mail, push** | OIDC, SAML, a payment provider, SMTP, a push service | Defined by their own parts (authentication, billing, notifications) | Those parts govern them; this section adds only the declaration and disclosure rules above |
+| **Analytics and ads** | Any tracker | Never by default | Only through `server.tracking` and the consent rules of PART 11, after the visitor accepts |
+
+**Configuration (a map as the model; every service has the same shape under `server.third_party.{id}`):**
+
+```yaml
+server:
+  third_party:
+    maps:
+      # The project's source sets the default: true only when IDEA.md declares a map, otherwise the key has no effect
+      enabled: false
+      # openstreetmap or custom
+      provider: openstreetmap
+      tile_url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+      attribution: "© OpenStreetMap contributors"
+      # true: the server fetches tiles and no browser contacts the provider (required for Tor and I2P visitors)
+      proxy: false
+      geocoder_url: "https://nominatim.openstreetmap.org"
+```
+
+| Key | Rule |
+|-----|------|
+| `enabled` | A service that IDEA.md does not declare cannot be enabled: the key is rejected with `422` on save and an unknown `{id}` is ignored with one warning at load |
+| `tile_url`, `geocoder_url` | `https://` only, a fixed host, no credentials or fragment; `{z}`, `{x}` and `{y}` are the only placeholders; the host is the one added to the CSP and to the privacy page |
+| `attribution` | Plain text, never empty, always rendered; the provider's required wording is the default |
+| `proxy` | Default `false`; `true` is forced for a Tor or I2P request that shows a map |
 
 ## Content Security Policy
 
@@ -16004,7 +16090,7 @@ The steps below run on the `confirm` call; the first call only returns the revie
 1. Server re-validates the `security_id` server-side (form value can be tampered with).
 2. Allocates a `tracking_id` — `sec_` prefix + 16 random hex chars. Stored in the `security_reports` table (see "Security Report Storage & Operator Workflow").
 3. **Encryption at rest:** the report body is encrypted with the project's PGP key if one exists; otherwise AES-256-GCM with `server.security.encryption_key` (the spec's canonical at-rest AES key — see PART 11 → "Cryptographic Keys"). Plaintext is NEVER persisted to disk.
-4. **Maintainer notification:** PGP-encrypted email to the configured operator contact (the `security` role — `server.contact.security.email`, see PART 12 → "Contact Configuration"); falls back to AES-encrypted attachment + warning if no PGP key is configured. Without working SMTP the notification is skipped: the report is still stored and the form still succeeds, and the maintainer takes the same encrypted message with `--maintenance security export TRACKING_ID --output FILE`. A webhook summary (PART 12) that was handed to the webhook transport also fulfills this step: it never carries the report body or a contact, so it does not replace the encrypted message, which the maintainer still takes with `export`; a failed webhook never fails the form, and `notified` in `security.report_received` is `true` when the email or the webhook summary was handed to its transport and `false` when neither was.
+4. **Maintainer notification:** PGP-encrypted email to the configured operator contact (the `security` role — `server.contact.security.email`, see PART 12 → "Contact Configuration"); falls back to AES-encrypted attachment + warning if no PGP key is configured. Without working SMTP the notification is skipped: the report is still stored and the form still succeeds, and the maintainer takes the same encrypted message with `--maintenance security export TRACKING_ID --output FILE`. A webhook summary (PART 12) that was handed to the webhook transport also fulfills this step: it never carries the report body or a contact, so it does not replace the encrypted message, which the maintainer still takes with `export`; a failed webhook never fails the form, and `notified` in `security.report_received` is `true` exactly when at least one of these was handed to its transport: the encrypted report email to the `security` address, the summary-only email to the `admin` address that replaces it when the `security` recipient is explicitly empty (PART 12 → "Per-Role Behavior"), or a webhook summary; it is `false` when none was. There is no per-admin copy and no admin personal key: one recipient, one encryption (the project PGP key, else the AES attachment with a warning when no PGP key exists).
 5. **Researcher acknowledgment:** render the `security_report_ack` template with `{tracking_id}` and `{status_url}`, then email it to the researcher's submitted address. `{status_url}` is the absolute URL for `/server/security/report/{tracking_id}` carrying the one-shot status token; it works once per UTC day and never reveals report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
 6. **Response to the form POST:** canonical success body — `{"ok": true, "data": {"tracking_id": "sec_..."}}` — with a clear message rendered server-side: "We received your report. Your tracking ID is {tracking_id}." The sentence "A confirmation email is on its way" is added only when step 5 handed the acknowledgment to the mail transport; when step 5 was skipped or failed the message says nothing about email, so the response never promises a message that was not sent. The `tracking_id` in the response is the submitter's one guaranteed record.
 7. **Logging:** one entry to `security.log` as `security.report_received` — `tracking_id`, `notified` (`true` or `false`), severity, sanitized affected-component, NO researcher PII, NO vulnerability content. Maintainers see full content only through the encrypted message, by email or, without SMTP, from `security export` (no web tracker — there is no admin web UI).
@@ -16124,7 +16210,7 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 | **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
 | **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. A keyserver that `keyservers.state` already lists for this fingerprint is skipped. |
 | **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
-| **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry includes the operator's OS user name, the operator IP (the literal `local` for a CLI run, which has no remote address) and the reason text the operator must type.** |
+| **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after operator token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry (`actor.type: operator`) includes the operator's OS user name and the reason text the operator must type, and has no `actor.ip`: a CLI run has no network peer, so no address is recorded or invented, and an environment variable such as `SSH_CONNECTION` is user-controlled and never trusted as evidence.** |
 | **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Same sensitive-operation gate. Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override). |
 | **Delete** | `--maintenance pgp delete` | Sensitive-operation flow with typed confirmation (the operator types the exact phrase `DELETE PGP KEY`). Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become un-decryptable (retention still purges them on schedule) — operator warned and must type confirmation. |
 
@@ -16431,7 +16517,7 @@ server:
 | Event | Description | Logged Data |
 |-------|-------------|-------------|
 | `config.file_changed` | A watched configuration file changed and passed validation/reload | Changed keys (NOT values), source `config_file`; actor is system because the process cannot identify the local editor |
-| `config.reload_rejected` | A watched configuration edit failed parsing or schema validation | `rejected_keys` (NOT values; empty when a parse error prevents identifying keys), source `config_file`; actor is system, no ID/IP; record parse-error line/column when available, never raw file content; last-known-good settings remain active and the file is not overwritten |
+| `config.reload_rejected` | A watched configuration edit was rejected as a whole during hot reload: it cannot be parsed, or a key has the wrong container type (a bad scalar value is not a rejection: it takes its default with one warning) | `rejected_keys` (NOT values; empty when a parse error prevents identifying keys), source `config_file`; actor is system, no ID/IP; record parse-error line/column when available, never raw file content; last-known-good settings remain active and the file is not overwritten |
 | `config.smtp_updated` | SMTP settings changed | Actor and IP, only when the change came from an interactive source (web, API, MCP or CLI): a file edit is `config.file_changed` and carries no IP (NOT credentials) |
 | `config.ssl_updated` | SSL certificate changed | Subject, expiry |
 | `config.ssl_expired` | SSL certificate expired | Domain |
@@ -16455,7 +16541,7 @@ server:
 | `security.browser_report` | Non-CSP browser report received | IP, route name, media type, report count; no raw body or report URL |
 | `security.security_id_invalid` | Invalid/expired security.txt id used | IP, user-agent, SHA-256 prefix of the supplied id (never the raw id) |
 | `security.report_received` | Security vulnerability report received | tracking_id, severity, sanitized affected-component |
-| `security.private_key_exported` | PGP private key exported | Operator IP, reason |
+| `security.private_key_exported` | PGP private key exported | Operator OS user name, reason (no `actor.ip`: the export is a local CLI run) |
 | `security.csrf_failure` | CSRF token validation failed | IP, endpoint, reason |
 | `security.audit_chain_broken` | Audit log hash chain failed verification | File name, line number or `reason` (`anchor_mismatch`, `anchor_missing`); never entry content |
 
@@ -16652,12 +16738,12 @@ server:
 
 **File Permissions:**
 ```
-audit.log: 0640 with a valid system-mode group; otherwise 0600
+{filename} (default audit.log): 0640 with a valid system-mode group; otherwise 0600
 Owner: application user
 Group: `server.logs.audit.group` (system mode only; empty by default)
 ```
 
-Group read works only when the group can traverse the log directory. In system mode with a valid `server.logs.audit.group`, `{log_dir}` is `2750` with that group and `audit.log` is `0640`. If the key is unset, malformed, or names an unknown group, `{log_dir}` remains `0755` and `audit.log` is `0600`; an unknown group logs one warning. In user mode, a nonempty group setting is ignored with one warning, `{log_dir}` remains `0700`, and `audit.log` is `0600`.
+Group read works only when the group can traverse the log directory. In system mode with a valid `server.logs.audit.group`, `{log_dir}` is `2750` with that group and the audit file is `0640`. If the key is unset, malformed, or names an unknown group, `{log_dir}` remains `0755` and the audit file is `0600`; an unknown group logs one warning. In user mode, a nonempty group setting is ignored with one warning, `{log_dir}` remains `0700`, and the audit file is `0600`.
 
 ## Audit Log Retention
 
@@ -16919,6 +17005,9 @@ In this project `--maintenance data delete` (see "Data Subject Commands") applie
 |-------|--------|-------------|
 | `/server/privacy` | GET | Privacy policy |
 | `/server/dpo` | GET | Data Protection Officer contact (GDPR) |
+| `/server/consent` | POST | The cookie-consent banner choice (CSRF-protected form; field `choice`: `accept`, `decline` or `save`); sets the `cookie_consent` cookie and answers `303` back to the originating page |
+| `/server/ccpa` | POST | The CCPA "Do Not Sell" opt-out form on the privacy page (CSRF-protected; rendered only when `server.privacy.data.sold` is `true`); sets the `ccpa_opt_out` cookie and redirects back |
+| `/server/announcements/dismiss` | POST | Dismiss an announcement banner (CSRF-protected form; field `id`); appends the id to the `dismissed_announcements` cookie and redirects back |
 
 **DPO contact source:** `server.contact.dpo.email` (with optional `server.contact.dpo.name`), part of the Contact Configuration tree (PART 12). When `dpo.email` is empty the page shows `server.contact.general.email`; when that is empty too it renders only a link to `/server/security` (the form is never linked from this page). It never invents an address and never shows the admin address. The JSON mirror is `GET /api/{api_version}/server/dpo` (`name`, `email`, `privacy_url`) and follows the same fallback chain for `email`; when no address resolves it still answers `200` with `email` = `""` (and `name` = `""` when unset), never `404`; `privacy_url` is always present: an absolute URL, the request's resolved base URL (PART 8 → "Resolution Order", never a cached value) + `/server/privacy`, so on an onion or I2P request it carries that address, or `null` only when no origin resolves at all (the `{fqdn}` order including its machine-hostname fallbacks yields nothing), because an origin is never invented; the HTML page itself links with the root-relative path `/server/privacy`. The HTML page shows the DPO name when set, the address as a `mailto:` link when one resolves, always links to `/server/privacy`, and links to `/server/security` (never `/server/contact`) when no address resolves.
 
@@ -16989,7 +17078,9 @@ The application does **not** implement database-level encryption. This is intent
 | **Request Flood** | Requests from one IP exceed 10x the configured endpoint-class limit within the configured window, counting even responses already rejected with 429 | Medium | Temporarily block the IP for `block_duration`, alert |
 | **API Abuse** | Requests associated with one valid token exceed 10x that token's configured endpoint-class limit within 60 seconds, counting rejected requests; this is token-scoped and can trigger behind a shared IP without triggering Request Flood | Medium | Throttle that token, alert; never block the shared IP solely for this signal |
 | **Database Anomaly** | The active database driver's scheduled integrity/foreign-key check fails, or a required database invariant fails during a transaction | Critical | Reject the affected write and enter maintenance for the affected database; do not classify SQL-looking parameter values as query anomalies |
-| **Invalid Config Change** | A watched config edit fails parsing or schema validation during hot reload; file-only config has no authenticated editor identity, so valid edits are not classified as tampering | Critical | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched, log `config.reload_rejected` and alert |
+| **Invalid Config Change** | A watched config edit cannot be parsed, or a key has the wrong container type, during hot reload (a bad scalar value is not this event: it takes its default with one warning); file-only config has no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
+
+**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite and libSQL: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); (3) the post-migration schema check fails: a table or column of the schema is missing, or the stored schema version is not the version the running binary expects. Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
 
 **Detection Configuration:**
 
@@ -18272,7 +18363,7 @@ server:
 | `data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_if_sold`), the CCPA opt-out and the Data Usage text |
 | `data.stored_on_server`, `data.sharing`, `retention.*`, `cookies.*.description`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention, Cookie Policy and Third Parties sections of `/server/privacy` |
 
-**Privacy settings schema contract.** The YAML tree above is the one complete `server.privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others, plus the single scalar `server.privacy.hash_report_ips` (boolean, default `true`; see its row in the security-report rules). Persistence: the tree lives in `{config_dir}/yaml.d/privacy.yml` (file mode `0600`), written atomically (temporary file in the same directory, then rename). Validation, applied identically at load and on every save: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `description`, `description_suffix_*` and `data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy.text` at most 80; `consent.policy.version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy.url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case (warn once, use the default); a bad value on a save is rejected with `400 VALIDATION_FAILED` naming the key, and nothing is written. A save takes effect without a restart and is audited as `config.updated` (changed keys, never text values).
+**Privacy settings schema contract.** The YAML tree above is the one complete `server.privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others, plus the single scalar `server.privacy.hash_report_ips` (boolean, default `true`): when `true`, the client IP written to the entry of a browser-report log event (`security.csp_violation` and `security.browser_report`, PART 11) is replaced by a hash made with a daily-rotating salt, so one address correlates only within a day; `false` writes the raw address; the raw address otherwise lives only in the memory-only rate-limit state and is never persisted. Persistence: the tree lives in `{config_dir}/yaml.d/privacy.yml` (file mode `0600`), written atomically (temporary file in the same directory, then rename). Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `description`, `description_suffix_*` and `data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy.text` at most 80; `consent.policy.version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy.url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case ("Invalid → default"): that key takes its default with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -19885,6 +19976,8 @@ Before adding ANY route, verify:
 | `/api/{api_version}/posts` | `/api/{api_version}/post` |
 | `/api/{api_version}/posts/{id}/comments` | `/api/{api_version}/post/{id}/comments` |
 
+**A singleton is not a collection.** The plural rule covers resources of which there can be many. A resource that exists once per parent, and a wizard step, keeps its noun as the route inventories define it: `profile`, `settings`, `preferences`, the steps under `setup`, and the single token of a profile or of a guest owner. Every collection stays plural, and a token that can be issued many times is a collection (`tokens`).
+
 ### Route Scopes
 
 | Scope | Web Route | API Route | ID Required | Description |
@@ -20209,6 +20302,27 @@ tail -c 2 file.txt | od -An -tx1
 | `/**` (frontend) | Beautiful formatted (HTML2TextConverter) | Full page with headers, navigation, formatting |
 
 ```go
+// acceptsExplicit reports whether the Accept header names exactly this media type with a quality greater than 0.
+// The header is split on commas and each range is parsed with mime.ParseMediaType, so the type is compared exactly and
+// case-insensitively ("application/jsonp" and "application/json-seq" never match "application/json"), `q=0` means
+// "not acceptable" and never matches, and other parameters (charset, profile) are ignored. The wildcards `*/*` and
+// `text/*` are never an explicit choice.
+func acceptsExplicit(accept, mediaType string) bool {
+    for _, part := range strings.Split(accept, ",") {
+        mt, params, err := mime.ParseMediaType(strings.TrimSpace(part))
+        if err != nil || mt != mediaType {
+            continue
+        }
+        if q, ok := params["q"]; ok {
+            if v, err := strconv.ParseFloat(q, 64); err != nil || v <= 0 {
+                continue
+            }
+        }
+        return true
+    }
+    return false
+}
+
 // getAPIResponseFormat determines format for /api/** routes
 // Returns raw data as plain text - no HTML conversion needed
 func getAPIResponseFormat(r *http.Request) string {
@@ -20219,12 +20333,12 @@ func getAPIResponseFormat(r *http.Request) string {
 
     // 2. Explicit JSON request beats non-interactive client detection
     accept := r.Header.Get("Accept")
-    if strings.Contains(accept, "application/json") {
+    if acceptsExplicit(accept, "application/json") {
         return "json"
     }
 
     // 3. Explicit plain-text request
-    if strings.Contains(accept, "text/plain") {
+    if acceptsExplicit(accept, "text/plain") {
         return "text"
     }
 
@@ -20292,7 +20406,7 @@ func getAPIResponseFormat(r *http.Request) string {
 | **4** | Non-interactive client detected (HTTP tools: curl, wget, httpie, empty UA) | `curl /api/{api_version}/joke` with no explicit `Accept` | Plain text |
 | **5** | Default (browsers, API clients) | `/api/{api_version}/joke` | JSON |
 
-**What counts as an explicit `Accept`.** On `/api/**` only `application/json` and `text/plain` are explicit choices. Any other `Accept` (`*/*`, `text/html`, or an unsupported type) is not an explicit choice: priorities 4 and 5 decide, so a text browser sending `Accept: text/html` gets plain text, a graphical browser gets JSON, and a negotiable API route never answers `406`.
+**What counts as an explicit `Accept`.** On `/api/**` only `application/json` and `text/plain` are explicit choices. Any other `Accept` (`*/*`, `text/html`, or an unsupported type) is not an explicit choice: priorities 4 and 5 decide, so a text browser sending `Accept: text/html` gets plain text, a graphical browser gets JSON, and a negotiable API route never answers `406`. Matching is exact and parsed, never a substring test: each comma-separated media range is compared by its full type and subtype, case-insensitively (`application/jsonp` and `application/json-seq` are not `application/json`), a range with `q=0` is "not acceptable" and counts as absent, and other parameters such as `charset` are ignored; the order and the q-values of acceptable ranges do not rank them, because the priorities of this table already do.
 
 **A route declared `Binary` is outside this table.** It always answers with its binary body and `Content-Type`; no text or JSON form exists for a success, and only its error responses are negotiated as above.
 
@@ -20333,11 +20447,11 @@ func detectResponseFormat(r *http.Request) string {
     // Frontend routes: explicit Accept header wins (application/json, then text/html, then text/plain)
     accept := r.Header.Get("Accept")
     switch {
-    case strings.Contains(accept, "application/json"):
+    case acceptsExplicit(accept, "application/json"):
         return "application/json"
-    case strings.Contains(accept, "text/html"):
+    case acceptsExplicit(accept, "text/html"):
         return "text/html"
-    case strings.Contains(accept, "text/plain"):
+    case acceptsExplicit(accept, "text/plain"):
         return "text/plain"
     }
 
@@ -20409,7 +20523,7 @@ When an HTTP tool (curl, wget, httpie) is detected, the server MUST:
 - All functionality must work without JavaScript:
   - Forms submit via standard POST (not AJAX/fetch)
   - Navigation via `<a href>` links (not JS click handlers)
-  - No client-side rendering (React, Vue, etc.)
+  - No client-side rendering (React, Vue, etc.) (the one exception is the vendored API explorers, Swagger UI and GraphiQL, under "Interactive API documentation pages")
   - Server-side rendered content only
   - `<noscript>` content is NOT sufficient - serve completely different HTML
 
@@ -21096,7 +21210,7 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
    - Default to dark if no preference set
 
 2. **Theme Switching:**
-   - Provide theme toggle in UI (light/dark/auto)
+   - Provide the theme control in the UI: one cycle button in the header (the server-computed next mode, dark → light → auto → dark) and the three named choices (light, dark, auto) on the Preferences page
    - Store preference in the `theme` cookie (server-readable)
    - Apply theme class to root element (`theme-light`, `theme-dark`)
    - NO page reload required
@@ -21525,7 +21639,7 @@ Before proceeding, confirm you understand:
 | TLS-ALPN-01 | TLS-based challenge (requires port 443) |
 | DNS-01 | DNS TXT record challenge (wildcard certs, no port requirements) |
 
-**Challenge listeners:** the server never opens a socket of its own for a challenge. HTTP-01 is answered on the server's HTTP listener and TLS-ALPN-01 on its HTTPS listener, so both are bound by the startup steps that determine and bind the server's ports (the early read covers only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`). The CA reaches them on ports 80 and 443, so the usual setup is `server.port: "80,443"` (the privileged ports are bound while root, before the drop), or a reverse proxy or port mapping that forwards 80 and 443 to the listener; on any other arrangement use DNS-01.
+**Challenge listeners:** the server never opens a socket of its own for a challenge. HTTP-01 is answered on the server's HTTP listener and TLS-ALPN-01 on its HTTPS listener, so both are bound by the startup steps that determine and bind the server's ports (the early read covers only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`). The CA reaches them on ports 80 and 443, so the usual setup is `server.port: "80,443"` (the dual form of PART 5: `server.port`, `PORT` and `--port` hold one port or `{http},{https}`, giving the server one HTTP listener and one HTTPS listener; the privileged ports are bound while root, before the drop), or a reverse proxy or port mapping that forwards 80 and 443 to the listener; on any other arrangement use DNS-01.
 
 ### DNS-01 Provider Configuration
 
@@ -22853,13 +22967,13 @@ func detectClientType(r *http.Request) string {
     // 1. Explicit Accept header preference (JSON first, matching the frontend priority table)
     accept := r.Header.Get("Accept")
 
-    if strings.Contains(accept, "application/json") {
+    if acceptsExplicit(accept, "application/json") {
         return "json"
     }
-    if strings.Contains(accept, "text/html") {
+    if acceptsExplicit(accept, "text/html") {
         return "html"
     }
-    if strings.Contains(accept, "text/plain") {
+    if acceptsExplicit(accept, "text/plain") {
         return "text"
     }
 
@@ -23204,23 +23318,23 @@ body {
   min-height: 100dvh;
 }
 
-main {
+#main-content {
   flex: 1;
 }
 
-footer {
+.site-footer {
   text-align: center;
   padding: 1rem;
   font-size: 0.875rem;
 }
 
 /* Tight row spacing - rows are consecutive <p> elements, never <br /> spacers */
-footer p {
+.site-footer p {
   margin: 0.25rem 0;
 }
 
 @media (min-width: 768px) {
-  footer {
+  .site-footer {
     padding: 1.5rem;
   }
 }
@@ -23980,7 +24094,8 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 
 | Feature component | Classes (block and elements) | Defined in |
 |-------------------|------------------------------|------------|
-| Cookie banner | `.cookie-banner` (fixed at the bottom edge: `inset-inline: 0`, `inset-block-end: 0`, `z-index: var(--z-banner)`; one of the allowed fixed elements), `.cookie-banner-content`, `.cookie-message`, `.cookie-buttons`, `.policy-link`, `.btn-accept`, `.btn-decline` | Cookie banner section |
+| Banner dock | `.banner-dock` (the ONE bottom banner region: fixed at the bottom edge with `inset-inline: 0`, `inset-block-end: 0`, `z-index: var(--z-banner)`; one of the allowed fixed elements; holds the consent banner and the update banner, stacked in flow, never overlapping) | Cookie banner section |
+| Cookie banner | `.cookie-banner` (in flow inside `.banner-dock`, never `position: fixed` itself), `.cookie-banner-content`, `.cookie-message`, `.cookie-buttons`, `.policy-link`, `.btn-accept`, `.btn-decline` | Cookie banner section |
 | Navigation drawer | `.nav-panel`, `.nav-toggle`, `.nav-overlay`, `.nav-checkbox` | Navigation section |
 | Status | `.status`, `.status-ok`, `.status-info`, `.status-warning`, `.status-error`, `.status-neutral`, `.status-banner`, `.status-text`, `.spinner` | Status and health sections |
 | Code and copy | `.code-block`, `.copy-btn`, `.copy-icon`, `.copy-text`, `.copy-value`, `.long-string`, `.onion-address`, `.i2p-address`, `.monospace-data`, `.ip-address`, `.api-token`, `.hash` | Code block section |
@@ -24853,10 +24968,10 @@ function showToast(message, type = 'info') {
 | **Placement** | Immediately after the two skip links (the first children of `<body>`), before `<header>` and `<main>` — rendered server-side in the base template, so there is no layout shift and no JS dependency |
 | **Types** | `info`, `warning`, `error`, `success` |
 | **ARIA** | `role="status"` for `info` and `success`; `role="alert"` for `warning` and `error` |
-| **Dismissal** | X button (only when `dismissible: true`) — a tiny `<form method="post" action="/announcements/dismiss">`; the server appends the announcement `id` to the `dismissed_announcements` cookie (comma-separated ids) and redirects back, so dismissal works with zero JS. On `/server/preferences` an announcement renders WITHOUT the dismiss form, because that page has exactly one `POST` form ("Page layout and buttons"); it can be dismissed on any other page. The cookie is keyed on the announcement `id`, so changing the `id` reshows the banner for everyone |
+| **Dismissal** | X button (only when `dismissible: true`) — a tiny `<form method="post" action="/server/announcements/dismiss">`; the server appends the announcement `id` to the `dismissed_announcements` cookie (comma-separated ids) and redirects back, so dismissal works with zero JS. On `/server/preferences` an announcement renders WITHOUT the dismiss form, because that page has exactly one `POST` form ("Page layout and buttons"); it can be dismissed on any other page. The cookie is keyed on the announcement `id`, so changing the `id` reshows the banner for everyone |
 | **Storage** | `dismissed_announcements` cookie — server-readable, so the server skips rendering dismissed announcements entirely; no flash of a dismissed banner and no JS dependency |
 | **Expiry** | Per-announcement `start`/`end` (ISO 8601, UTC); outside the window = banner not rendered |
-| **Stacking** | Multiple active announcements stack in config order; cookie consent and the PWA update banner share this one slot (the banner region right after the skip links), ordered: cookie consent → announcements → PWA update |
+| **Stacking** | Multiple active announcements stack in config order; announcements are in-flow banners at the top, right after the skip links; the cookie consent banner and the update banner of an installed app share the bottom `.banner-dock` instead, consent first, then the update banner ("Banner dock") |
 
 **HTML Structure:**
 ```html
@@ -24865,7 +24980,7 @@ function showToast(message, type = 'info') {
     <span class="site-banner-icon" aria-hidden="true">⚠</span>
     <span class="site-banner-text">Scheduled maintenance: 2026-07-06 02:00–04:00 UTC</span>
     <!-- Dismissal works with zero JS - the server appends the id to the cookie and redirects back -->
-    <form method="post" action="/announcements/dismiss" class="site-banner-dismiss">
+    <form method="post" action="/server/announcements/dismiss" class="site-banner-dismiss">
       <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
       <input type="hidden" name="id" value="maintenance-2025-01">
       <input type="hidden" name="return_to" value="{{ .CurrentPath }}">
@@ -24879,7 +24994,7 @@ function showToast(message, type = 'info') {
 </body>
 ```
 
-The server only renders banners whose `id` is absent from the `dismissed_announcements` cookie; `POST /announcements/dismiss` appends the submitted `id` to that cookie and redirects back to `return_to` (same-site relative paths only, as with `/consent`).
+The server only renders banners whose `id` is absent from the `dismissed_announcements` cookie; `POST /server/announcements/dismiss` appends the submitted `id` to that cookie and redirects back to `return_to` (same-site relative paths only, as with `/server/consent`).
 
 **CSS:**
 ```css
@@ -24915,7 +25030,7 @@ The server only renders banners whose `id` is absent from the `dismissed_announc
 
 **Dismissal JavaScript (enhancement only — the form POST works without it):**
 ```javascript
-// No-reload enhancement — the POST /announcements/dismiss fallback always works.
+// No-reload enhancement — the POST /server/announcements/dismiss fallback always works.
 // Dismissal is keyed on the announcement id — changing the id resets dismissals.
 document.querySelectorAll(".site-banner .site-banner-dismiss").forEach((form) => {
   form.addEventListener("submit", (e) => {
@@ -25001,26 +25116,17 @@ func nextTheme(current string) string {
 There is no client-side init and no `matchMedia` script. The only JS is an optional instant-preview enhancement (a block of the external `static/js/app.js`) — it does not intercept or replace the submit, so the cookie is always set server-side on every click, with or without JS:
 
 ```javascript
-// static/js/app.js (the theme-toggle block of the one app file) — instant-preview enhancement only; the real POST still
-// happens on submit. Recomputes the next mode from the LIVE <html> class on
-// every click rather than trusting the form's hidden value (rendered once at
-// page load, and stale after the first JS-driven switch) - this is what keeps
-// repeated clicks cycling instead of sticking after the first one.
-// `auto` = the `theme-auto` class, whose CSS follows prefers-color-scheme.
-const THEME_CYCLE = ['dark', 'light', 'auto'];
-
-function currentTheme() {
-  if (document.documentElement.classList.contains('theme-dark')) return 'dark';
-  if (document.documentElement.classList.contains('theme-light')) return 'light';
-  return 'auto';
-}
+// Instant-preview enhancement only (a block of the external static/js/app.js) - the real POST still happens on submit.
+// The form's hidden `theme` value is the server-computed next mode (nextTheme()), so the preview applies exactly the
+// value the server is about to store and never recomputes a cycle of its own. The submit reloads the page, so the
+// value is never stale. `auto` = the `theme-auto` class, whose CSS follows prefers-color-scheme.
+const THEMES = ['dark', 'light', 'auto'];
 
 document.querySelectorAll('.theme-toggle-form').forEach((form) => {
   form.addEventListener('submit', () => {
-    // Does NOT call preventDefault() - the form still submits normally so the
-    // server sets the cookie and re-renders with the correct next target.
-    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(currentTheme()) + 1) % THEME_CYCLE.length];
-    document.documentElement.className = `theme-${next}`;
+    // Does NOT call preventDefault() - the form still submits normally so the server persists the value and re-renders.
+    const next = form.elements.theme.value;
+    if (THEMES.includes(next)) document.documentElement.className = `theme-${next}`;
   });
 });
 ```
@@ -25306,7 +25412,7 @@ if ('serviceWorker' in navigator) {
         newWorker.addEventListener('statechange', () => {
           if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
             // New version available
-            showUpdateNotification();
+            showUpdateNotification(registration);
           }
         });
       });
@@ -25326,7 +25432,7 @@ if ('serviceWorker' in navigator) {
 | **Reconnect with backoff** | Every long-lived client connection (EventSource, WebSocket, polling loop) reconnects with exponential backoff (1 s -> 30 s) + jitter; every `fetch` has an `AbortController` timeout (30 s) |
 | **Restart window** | While the server is down or starting, the client shows a non-blocking "reconnecting" banner (not a frozen page) and retries; `503` + `Retry-After` is honored |
 | **New build detected** | Every API/SSE response carries the build stamp in `X-Build` (public value). When it differs from the stamp the page was rendered with, the client finishes the current action, then does ONE `location.reload()` (guarded by the `{project_name}_recovered` flag) - never mid-form-edit: if a form is dirty, show an "Update available - reload" button instead |
-| **Service worker handover** | First install: the worker activates by itself and `clients.claim()` runs in `activate`. Update (a controller already exists): the new worker WAITS, the page shows the update prompt, and only after the user accepts it the page posts `SKIP_WAITING`, the worker calls `skipWaiting()`, and the page reloads once on `controllerchange`, never repeatedly. The `controllerchange` listener is registered once at page load (not inside the click handler) and reloads only after the user accepted the update; if no worker is waiting, or no takeover arrives within 5 s, the page reloads anyway, so "Update Now" never hangs |
+| **Service worker handover** | First install: the worker activates by itself and `clients.claim()` runs in `activate`. Update (a controller already exists): the new worker WAITS, an installed app shows the update prompt in the bottom banner dock, and only after the user accepts it the page posts `SKIP_WAITING` (an ordinary browser tab shows nothing: the page posts `SKIP_WAITING` itself and the `X-Build` rule does the one guarded reload), the worker calls `skipWaiting()`, and the page reloads once on `controllerchange`, never repeatedly. The `controllerchange` listener is registered once at page load (not inside the click handler) and reloads only after the user accepted the update; if no worker is waiting, or no takeover arrives within 5 s, the page reloads anyway, so "Update Now" never hangs |
 
 ### Service Worker Lifecycle
 
@@ -25549,22 +25655,39 @@ setInterval(() => {
 **Notify user when new version is available:**
 
 ```javascript
-// Show the update prompt: it is a `.site-banner-info` in the site-banner slot ("Site banner" in PART 16) and replaces an announcement banner while it is shown
-function showUpdateNotification() {
+// Show the update prompt. Only an INSTALLED app (standalone display mode) shows it: a `.site-banner-info`
+// inside the bottom `#banner-dock` ("Banner dock" in PART 16), after the consent banner, never at the end of <body>
+function isInstalledApp() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function showUpdateNotification(registration) {
+  // An ordinary browser tab shows nothing: the page activates the waiting worker itself, and the
+  // X-Build rule ("New build detected") does the one guarded reload at the next safe moment
+  if (!isInstalledApp()) {
+    if (registration.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    return;
+  }
+  const dock = document.getElementById('banner-dock');
+  if (!dock || dock.querySelector('[data-update-banner]')) return;
   const banner = document.createElement('div');
   banner.className = 'site-banner site-banner-info';
+  banner.setAttribute('data-update-banner', '');
   const label = document.createElement('span');
+  label.className = 'site-banner-text';
   label.textContent = 'A new version is available';
   const updateBtn = document.createElement('button');
+  updateBtn.type = 'button';
   updateBtn.className = 'btn btn-primary btn-sm';
   updateBtn.textContent = 'Update Now';
   updateBtn.addEventListener('click', updateApp);
   const laterBtn = document.createElement('button');
+  laterBtn.type = 'button';
   laterBtn.className = 'btn btn-secondary btn-sm';
   laterBtn.textContent = 'Later';
   laterBtn.addEventListener('click', () => banner.remove());
   banner.append(label, updateBtn, laterBtn);
-  document.body.appendChild(banner);
+  dock.appendChild(banner);
 }
 
 // Registered ONCE at page load, never inside updateApp(): reloads only after the
@@ -25606,59 +25729,30 @@ self.addEventListener('message', event => {
 });
 ```
 
-### App Install Prompt
+### Install Action (the Help page only)
 
-**Capture and control the install prompt:** render the custom install control and any iOS installation instructions in the install section of the page body. Never place the PWA control in the footer, whose row order is fixed below.
+**Browsers already offer installation (the address-bar icon, the browser menu, Share → Add to Home Screen), so the site never advertises it.** No page, header, navigation, footer, banner, toast or dialog carries install wording or an install control (no "Install app" link or button, no install dialog, no iOS instructions modal, no install prompt shown on load). The ONE exception is a dedicated section of `/server/help`:
 
-```javascript
-let deferredPrompt;
-
-// Capture the install prompt
-window.addEventListener('beforeinstallprompt', event => {
-  // Don't show automatically
-  event.preventDefault();
-  deferredPrompt = event;
-  // Show custom install UI
-  showInstallButton();
-});
-
-// Custom install button handler
-function installApp() {
-  if (!deferredPrompt) return;
-
-  deferredPrompt.prompt();
-  deferredPrompt.userChoice.then(result => {
-    if (result.outcome === 'accepted') {
-      console.log('App installed');
-    }
-    deferredPrompt = null;
-    hideInstallButton();
-  });
-}
-
-// Detect if already installed
-window.addEventListener('appinstalled', () => {
-  console.log('App was installed');
-  hideInstallButton();
-  deferredPrompt = null;
-});
-
-// Check if running as installed PWA
-function isInstalledPWA() {
-  return window.matchMedia('(display-mode: standalone)').matches
-    // iOS
-    || window.navigator.standalone === true;
-}
+```html
+<section class="section-card" id="install" aria-labelledby="install-heading">
+  <h2 id="install-heading">Install the app</h2>
+  <p>Why you might want to: …</p>
+  <ul><li>…</li></ul>
+  <h3>How to install</h3>
+  <ul class="install-steps"><li>…</li></ul>
+  <button type="button" class="btn btn-primary" data-install-action hidden>Install</button>
+</section>
 ```
 
-**Install button visibility rules:**
-
-| Condition | Show Install Button |
-|-----------|---------------------|
-| `beforeinstallprompt` fired | ✅ Yes |
-| Already installed (standalone mode) | ❌ No |
-| iOS Safari (no prompt event) | ✅ Yes (manual instructions) |
-| Desktop browser | ✅ Yes (if supported) |
+| Part | Rule |
+|------|------|
+| **Why** | A short list of real reasons for THIS application (it opens in its own window without browser chrome, has a launcher or home-screen icon, starts faster, keeps working offline for cached pages), and what installing does NOT do: no store, no account, no extra permission, and removing it is the browser's or the system's normal uninstall. Never generic marketing copy |
+| **How (no JavaScript)** | Static, server-rendered steps per browser family: Chrome and Edge (the install icon in the address bar, or the menu → Install), Safari on iOS (Share → Add to Home Screen), Safari on macOS (File → Add to Dock), Firefox on Android (menu → Install) and Firefox on desktop (no install support). The text is always present; nothing detects the browser, and no modal or dialog is used |
+| **Action** | ONE `<button type="button" class="btn btn-primary" data-install-action hidden>`: it exists only in this section, carries the `hidden` attribute in the markup and is revealed only after the browser fired `beforeinstallprompt`; where the event never fires (iOS, Firefox desktop, an installed app) the static steps are the whole answer |
+| **`hidden` must win** | `common.css` ends with `[hidden] { display: none; }` after every component rule, so a `.btn` (or any `display` rule) never overrides the attribute. A control that stays visible with `hidden` set is a defect |
+| **Installed app** | `@media (display-mode: standalone) { #install { display: none; } }` in `public.css`: an installed app does not offer itself again, with no JavaScript |
+| **Script** | The one handler lives in `app.js` and runs only when `[data-install-action]` exists: it calls `event.preventDefault()` on `beforeinstallprompt`, keeps the event, removes `hidden` from the button, calls `prompt()` on click and sets `hidden` again on `appinstalled`. No `console.log`, no alert, no stored flag and no cookie |
+| **Registry** | The section is part of the `/server/help` page itself (an `#install` card between Features and More help), not a separate help page |
 
 ### Background Sync
 
@@ -25919,7 +26013,7 @@ document.cookie = "lang=fr; path=/; max-age=31536000; SameSite=Lax";
 Preferences aren't tied to identity — any two guests who set the same `theme`/`lang` produce the same code/URL, because the code/URL *is* the preference values, not a lookup key. This lets a preference be carried to a new browser/device without an account and without the server ever storing anything.
 
 - `theme`, `lang`, and every app-specific `{project_name}_pref_*` cookie are exportable — export/import round-trips the full guest preference set, not just theme/lang. Owner-scoped resource defaults are domain state and are NEVER included or modified by guest preference export/import. `cookie_consent` and `ccpa_opt_out` are NEVER included — consent is a per-browser legal acknowledgment that must be re-affirmed on each device, not a portable preference. `{project_name}_build` is NEVER included — it is a device-local cache-purge stamp. Credential cookies (session, CSRF, and any owner/linked token cookie) are NEVER exportable — tokens are credentials, not preferences.
-- Guest preferences live at `/server/preferences`, API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. API projects have no admin panel or admin WebUI (the public frontend that PART 16 requires — landing page, `/server/*` pages, guest `/server/preferences` and its `/tokens` and `/sync` sub-pages — still exists) — administration is done entirely via `server.yml`/CLI (see "Account Types": `Server` and `Operator` are the only administrative roles; an owner is a credential-only identity with no account) — so there is no `/server/admin` route and no `{admin_path}`/`{admin_username}` segment to collide with, and the `{admin_path}` reserved-word-list rule (SERVER.md/HYBRID.md) does not apply here. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility" (see "Canonical Terms Only").
+- Guest preferences live at `/server/preferences`, API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. API projects have no admin panel or admin WebUI (the public frontend that PART 16 requires — landing page, `/server/*` pages, guest `/server/preferences` and its `/server/preferences/tokens` and `/server/preferences/sync` sub-pages — still exists) — administration is done entirely via `server.yml`/CLI (see "Account Types": `Server` and `Operator` are the only administrative roles; an owner is a credential-only identity with no account) — so there is no `/server/admin` route and no `{admin_path}`/`{admin_username}` segment to collide with, and the `{admin_path}` reserved-word-list rule (SERVER.md/HYBRID.md) does not apply here. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility" (see "Canonical Terms Only").
 - **Export** (`GET /server/preferences/sync`, API-mirrored at `GET /api/{api_version}/server/preferences/sync`, rendered inline on the sync page per rule 13), **Import** (`GET /server/preferences/sync/import`, API-mirrored at `GET /api/{api_version}/server/preferences/sync/import`, via the sync page's `code` field per rule 14), **Save** (`POST /server/preferences`, API-mirrored at `POST /api/{api_version}/server/preferences`) and the sync form (`POST /server/preferences/sync`) follow the exact contract below. Every value, name, status and field in it is fixed — implement it as written; never invent alternative parameter names, JSON fields, routes (`/server/preferences/save`, `/prefs/*`) or formats.
 - No account, no DB row, no user-preferences table is needed for this flow — decode → validate → set cookie → respond happens in the one request; nothing is written or looked up server-side.
 
@@ -26255,26 +26349,7 @@ if (new URLSearchParams(window.location.search).get('source') === 'pwa') {
 </head>
 ```
 
-**iOS install instructions (no beforeinstallprompt):**
-```javascript
-function showIOSInstallInstructions() {
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-  const isInStandalone = window.navigator.standalone === true;
-
-  if (isIOS && !isInStandalone) {
-    showModal({
-      title: 'Install {app_name}',
-      content: `
-        <ol>
-          <li>Tap the Share button <img src="/static/icons/ios-share.svg" alt="Share"></li>
-          <li>Scroll down and tap "Add to Home Screen"</li>
-          <li>Tap "Add" in the top right</li>
-        </ol>
-      `
-    });
-  }
-}
-```
+**iOS and every browser without `beforeinstallprompt`:** the static steps of the Help install section ("Install Action") are the whole answer. They are server-rendered text; nothing detects the browser, and no modal, dialog or install instruction appears anywhere else.
 
 **iOS storage eviction workaround:**
 ```javascript
@@ -26401,7 +26476,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | Apple meta tags | ◻️ | For iOS |
 | Theme color set | ◻️ | Meta + manifest |
 | Viewport meta | ◻️ | Responsive |
-| Install prompt handled | ◻️ | Custom UI |
+| No install wording outside `/server/help#install` | ◻️ | "Install Action" |
 | Update notification | ◻️ | New SW prompt |
 | Update never hangs or needs a cache clear | ◻️ | Bounded navigation wait (`NAV_TIMEOUT_MS`), no redirected or error response cached, `controllerchange` listener registered once, "Update Now" always ends in a reload |
 | Offline indicator | ◻️ | Connection status |
@@ -26649,7 +26724,7 @@ A route opts into bare-value output only by declaring a primary value; there is 
 type Route struct {
     // GET, POST, PUT, PATCH, DELETE
     Method string
-    // api, page or internal: the class the route is compared under (api: OpenAPI, router and inventory; page: router, inventory and, for a rendered page, the PageRegistry; internal: router and inventory only). The registry checks it against the Path (a path under /api/ or the /mcp alias is api; the debug, metrics and local-CLI control routes are internal; every other route is page) and rejects a contradiction. Internal is true exactly when Kind is internal
+    // api, page or internal: the class the route is compared under (api: OpenAPI, router and inventory; page: router, inventory and, for a rendered page, the PageRegistry; internal: router and inventory only). The registry checks it against the Path (a path under /api/ or the /mcp alias is api, except that every metrics route, including /api/metrics[/{service}] and /api/{api_version}/server/metrics[/{service}], is internal: the metrics routes are in no OpenAPI, GraphQL, MCP or llms.txt document, yet they are never content-negotiated; the debug and local-CLI control routes are internal; every other route is page) and rejects a contradiction. Internal is true exactly when Kind is internal
     Kind string
     // The versioned path, for example /api/{api_version}/jokes/{id}; each {name} placeholder is a required path parameter
     Path string
@@ -27016,7 +27091,7 @@ func RecoverMiddleware(next http.Handler) http.Handler {
 // a constant with no header, footer, consent banner or theme, and no translation lookup (its text is fixed English, `http.StatusText` and "Home", because it runs when the template and i18n machinery itself failed), used only when the themed page cannot be
 // rendered. It is still valid HTML: a doctype, a title, one main and one h1, and a link home.
 func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
-	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+	if acceptsExplicit(r.Header.Get("Accept"), "application/json") {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		// The canonical error envelope (PART 14): ok, error code and message; never a status field
@@ -27173,25 +27248,17 @@ html.theme-light {
 **Note:** Per "HTML5 & CSS Over JavaScript" rules - CSS does all theming via variables. JavaScript is ONLY the toggle click handler: swap the class for an instant preview (cannot be done in pure CSS); the server sets the cookie when the form submits. The form (see "Theme Toggle" → HTML Structure above) already works with zero JS; this is progressive enhancement only, intercepting the submit to avoid a full page reload. Critically, it recomputes the next mode from the LIVE `<html>` class on every click rather than trusting the form's `value` (which was rendered once at page load and would go stale after the first JS-driven switch) — this is what keeps repeated clicks working instead of "sticking" after one.
 
 ```javascript
-// Theme cycle: dark -> light -> auto -> dark. Mirrors the server's
-// nextTheme() (see "Theme Toggle" above) so the JS-enhanced and no-JS
-// paths always agree on what "next" means.
-const THEME_CYCLE = ['dark', 'light', 'auto'];
-
-function currentTheme() {
-  const match = document.documentElement.className.match(/theme-(dark|light|auto)/);
-  return match ? match[1] : 'dark';
-}
-
-// Instant preview only: the server writes the cookie when the form submits
-function setTheme(theme) {
-  document.documentElement.className = `theme-${theme}`;
-}
+// Instant-preview enhancement only (a block of the external static/js/app.js) - the real POST still happens on submit.
+// The form's hidden `theme` value is the server-computed next mode (nextTheme()), so the preview applies exactly the
+// value the server is about to store and never recomputes a cycle of its own. The submit reloads the page, so the
+// value is never stale. `auto` = the `theme-auto` class, whose CSS follows prefers-color-scheme.
+const THEMES = ['dark', 'light', 'auto'];
 
 document.querySelectorAll('.theme-toggle-form').forEach((form) => {
   form.addEventListener('submit', () => {
-    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(currentTheme()) + 1) % THEME_CYCLE.length];
-    setTheme(next);
+    // Does NOT call preventDefault() - the form still submits normally so the server persists the value and re-renders.
+    const next = form.elements.theme.value;
+    if (THEMES.includes(next)) document.documentElement.className = `theme-${next}`;
   });
 });
 ```
@@ -27562,7 +27629,7 @@ the layout bug this section fixes. The two items on the right (profile/preferenc
   </div>
 </header>
 
-<!-- Slide-in panel for mobile: SAME links as .nav-links, solid background, after </header> -->
+<!-- Slide-in panel for mobile: SAME links as .nav-links, solid background; a sibling after <main> in <body> (body order: "Body and Page-Chrome Conformance") -->
 <div class="nav-panel" id="nav-panel">
   <label for="nav-toggle" class="nav-close" aria-label="Close menu">✕</label>
   <a href="/" aria-current="page">Home</a>
@@ -27604,7 +27671,7 @@ the layout bug this section fixes. The two items on the right (profile/preferenc
 - Theme toggle stays in header (NOT in menu) - keeps menu clean
 
 **Smart Menu :**
-- Below 768px, the hamburger is mandatory and inline links are hidden, even when the links would fit; JavaScript MUST NOT override this mobile baseline.
+- Below 768px, the hamburger is mandatory and inline links are hidden, even when the links would fit, when the navigation has two or more links; a navigation of one link (Home) has no hamburger, drawer or scrim (header rule 12); JavaScript MUST NOT override this mobile baseline.
 - At 768px and above, show inline links when they fit. If they overflow, the `app.js` enhancement may collapse them behind the hamburger.
 - Without JavaScript, the CSS baseline uses the fixed 768px breakpoint: hamburger below it, inline links at and above it; overflow detection is unavailable.
 
@@ -27727,7 +27794,7 @@ body {
   min-height: 100dvh;
 }
 
-main {
+#main-content {
   /* Grows to push footer to bottom */
   flex: 1;
 }
@@ -27740,9 +27807,9 @@ main {
 ```css
 @media print {
   /* Hide non-essential elements */
-  header,
-  nav,
-  footer,
+  .site-header,
+  .nav-links,
+  .site-footer,
   .nav-toggle,
   .nav-panel,
   .nav-overlay,
@@ -28166,7 +28233,7 @@ For terminal theme selection, an explicit `tui.theme: dark` or `light` wins. `tu
 ```
 
 **Theme Switching:**
-- Provide theme toggle in UI (☀️ Light / 🌙 Dark / 🔄 Auto) — see "Theme Toggle" above
+- Provide the theme control in the UI (one cycle button in the header whose icon shows the current mode, ☀️ Light / 🌙 Dark / 🔄 Auto, and the three named choices on the Preferences page) — see "Theme Toggle" above
 - Store preference in the `theme` cookie so the server renders the class on `<html>`
 - Apply theme class to `<html>` element: `theme-light`, `theme-dark`, `theme-auto`
 - The toggle's target is always the NEXT mode computed from the current cookie
@@ -28681,6 +28748,8 @@ server:
 ### Remote URL Fetching
 
 **When fetching remote URLs for logo/favicon/images, use secure functions with validation.**
+
+**The policy below governs EVERY server-side fetch of a URL that a request, a user or a stored setting supplies** (images, webhook targets, data sources and the clone URL of a source or repository an IDEA.md feature takes), not only images: the scheme is `https` unless the project's SPEC.md declares another one for a named feature (for example a repository protocol), and a declared scheme gets the same address checks; the host is resolved once and the connection is made to the validated address itself (a second lookup at connect time could rebind to a private address), so the check applies to the address actually connected to (the example below validates by name for brevity; a real client enforces the same rules inside its dialer); every redirect hop is validated again, in the same way; loopback, private, link-local, CGNAT and metadata-service destinations are refused, and private-network support is never implied: a feature that needs it states it in SPEC.md and the operator enables it by a setting that defaults to off; a credential supplied for a fetch is bound to the one validated host, is never sent on a redirect to another host, is stored encrypted and never appears in a log or an error; content fetched from a user-supplied source is untrusted data, never executed or interpreted by the server itself.
 
 ```go
 // src/common/urlutil/fetch.go
@@ -29394,6 +29463,8 @@ message := cfg.Privacy.GetConsentMessage()
 ```html
 <!-- Cookie Consent Banner - server-rendered (visible) whenever no valid cookie_consent cookie exists (we use cookies) -->
 <!-- {message} is dynamically selected based on server.privacy.data.sold -->
+<!-- The dock is always rendered: it is empty until the consent banner or the update banner of an installed app is in it -->
+<div class="banner-dock" id="banner-dock" aria-live="polite">
 {{ if and (not .HasConsentCookie) (not .IsPreferencesPage) }}
 <div id="cookie-consent" class="cookie-banner" data-sold="{data_sold}">
   <div class="cookie-banner-content">
@@ -29415,6 +29486,7 @@ message := cfg.Privacy.GetConsentMessage()
   </div>
 </div>
 {{ end }}
+</div>
 ```
 
 **Server-side behavior (works with zero JavaScript):**
@@ -29514,17 +29586,25 @@ document.querySelectorAll('form[action="/server/ccpa"]').forEach(function(form) 
 **Banner styles:**
 
 ```css
+/* Banner dock: the one fixed bottom region; its children stack in flow, so the consent and update banners never overlap */
+.banner-dock {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: var(--z-banner);
+  display: flex;
+  flex-direction: column;
+}
+.banner-dock > :last-child {
+  padding-block-end: env(safe-area-inset-bottom);
+}
+
 /* Cookie Consent Banner - matches reference design */
 .cookie-banner {
-  position: fixed;
-  bottom: 0;
-  inset-inline-start: 0;
-  inset-inline-end: 0;
   width: 100%;
   background: var(--color-bg-card);
   color: var(--color-text);
   border-block-start: var(--border-width) solid var(--color-border-strong);
-  z-index: var(--z-banner);
 }
 
 /* Base: Mobile styles - stacked, centered */
@@ -29740,7 +29820,7 @@ func trackingScript(r *http.Request) template.HTML {
 | **Assets** | The tool's JavaScript and CSS are served from the project's own static files (`'self'`, never a CDN) and its start-up code lives in a static file (no inline script, no inline style, no `on*` handler), so the Content Security Policy of PART 11 holds unchanged |
 | **Vendor files** | The tool's libraries (for example React, ReactDOM, GraphiQL, the Swagger UI bundle and its preset) are pinned releases vendored under `static/vendor/{tool}/`, loaded only by their own page, never combined into `app.js` and never edited; the tool's start-up code is one small file, `static/js/docs-{tool}.js`. This is the explicit exception to the one-file, no-framework and no-bundler rules, which govern the project's own JavaScript |
 | **Theme** | The tool follows the project-wide theme through the project's Swagger and GraphiQL theme modules and the shared CSS custom properties; no hardcoded colors |
-| **Without JavaScript** | A `<noscript>` card states that the interactive view needs JavaScript and links to the plain endpoints: the OpenAPI JSON (`/api/{api_version}/server/swagger`) or the GraphQL endpoint (`/api/{api_version}/server/graphql`) |
+| **Without JavaScript** | A `<noscript>` card states that the interactive view needs JavaScript and links to the plain endpoints: the OpenAPI JSON (`/api/{api_version}/server/swagger`) or the GraphQL endpoint (`/api/{api_version}/server/graphql`). The text-browser variant of the page is served without the tool script and carries a server-rendered fallback inside the card: for Swagger an operation list (method, path, summary) built from the same spec, for GraphQL a `<form method="get" action="/api/{api_version}/server/graphql">` with a `query` textarea whose answer is the JSON response |
 | **Same chrome everywhere** | The same header, footer, consent banner and skip links on every page, error pages included. The two exemptions: the guaranteed last-resort fallback of the error handler, and the admin tree (which uses its own admin header and footer), and the consent banner (and the header theme toggle) on `/server/preferences`, whose one form already carries the consent and appearance controls. A page never adds, removes or reorders header or footer elements |
 
 **Shared shell CSS (in `components.css`, tokens only, no pixel literals except the width caps):**
@@ -29766,6 +29846,7 @@ func trackingScript(r *http.Request) template.HTML {
 | Actions | `.btn` with one of `.btn-primary`, `.btn-secondary`, `.btn-danger`, `.btn-ghost`; at most ONE `.btn-primary` per card; the same action has the same label and translation key on every page (Save, Cancel, Copy, Reveal, Rotate, Revoke) |
 | Form fields | `.form-group` wrapping a visible `<label>`, the control (`.input`) and optional help text; a placeholder is never the label; one column on phones |
 | Copyable value | `.copy-value` or `.code-block` showing the value (CSS `user-select: all`) with ONE `.copy-btn[data-copy]`; the Copy feedback text is announced through `aria-live="polite"`; never a control that submits a form |
+| Token field | A page that needs the visitor's token never shows an empty "paste your token" box: a saved token is shown masked with its last 4 characters, a missing one is created by the action and shown on the page that action ends on ("Token Fields") |
 | Commands and config | `.code-block` with a `<pre><code>` body and a Copy control; the real, resolved URL and project name, never a generic placeholder |
 | Tables | `.table-wrapper` containing `table.data-table` with a `<thead>`, `<th scope="col">` headers and a caption or heading; horizontal scroll happens inside the wrapper only; never a table for layout |
 | Status | `.badge` (Active, Expired, Revoked, Enabled …), colored from the status tokens and also carrying text, never color alone |
@@ -29773,9 +29854,25 @@ func trackingScript(r *http.Request) template.HTML {
 | Markdown text | Any text that comes from configuration, the registry or an OpenAPI description (tool descriptions, branding content, help content) is rendered from Markdown to sanitized HTML; literal backticks or Markdown markers never reach the page |
 | Icons | Header icons are inline SVG using `currentColor`, with the accessible name on the control (`aria-label`); the hamburger is the `☰` glyph or an SVG; an emoji is never a header control |
 
+### Token Fields (any page that needs a token)
+
+**A page never asks the visitor to paste a token it can already know, and never asks for one it can create.** There are three states, decided by the server when it renders the page:
+
+| State | What the page shows |
+|-------|---------------------|
+| **A token is saved in this browser** (a valid owner cookie) | NO input. A read-only line in `.copy-value`: `own_••••••••••••••••••••••••XXXX` (the last 4 characters, read from `token_last4`; the cookie value is never echoed and nothing is decrypted), the badge "Saved in this browser" and a link "Manage tokens" to `/server/preferences/tokens`. The form submits with the cookie: there is no hidden field that carries the secret. The line is plain text, not a disabled `<input>`, so it can never be mistaken for a field to fill in |
+| **No token is saved, and the action can create one** (a create action: a new paste, a new item, any first resource-creation `POST`) | NO token input at all. The page says what happens in one sentence ("A private token is created and saved in this browser when you submit, and shown here once"). The submit creates the owner and its primary token (the first resource-creation rule), sets the owner cookie, and the `303` lands on the page the action ends on, which shows the token (below). A `GET` never creates one |
+| **No token is saved, and the action needs an existing identity** (editing or deleting something an earlier token owns) | One collapsed `<details>` "Use an existing token" holding the restore form: a `<label>`, `<input type="password" name="owner_token" autocomplete="off" required>` and ONE button, posting to `POST /server/preferences/token/restore`. No placeholder, no prefilled value, and the submitted value is never echoed. When a restore succeeds the `303` returns to the page the visitor came from |
+
+**Wording.** A token control never says "paste", "optional" or "saved automatically", and carries no `placeholder` at all: the `<label>` names the field, and the sentence above explains the state. The same words are used on every page (one translation key per sentence).
+
+**Showing a newly created token.** The page that the creating action ends on (the created resource's own page) renders one `.section-card` "Your token" above the content: the full value in `.copy-value` with a Copy control (progressive enhancement), the note "Saved in this browser. Shown once, on this page load" and a link to `/server/preferences/tokens`, with `Cache-Control: no-store`. It uses the one-use view cookie of "Token delivery" with `Path` set to that page's path instead of the tokens page, `Max-Age=60`, naming `primary`: the next `GET` of that page reads and clears it, decrypts ONE value from `token_enc`, and renders the card; a reload shows nothing, and the masked line of the first state takes over. A JSON API response carries `owner_token` instead, once.
+
+**Not covered here:** the operator token (`server.token`) and account passwords are never saved in a browser and have their own login fields (`type="password"`, no placeholder, never prefilled).
+
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
-**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; a sub-page has exactly one breadcrumb link to its hub and a hub has none.
+**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport.
 
 ### Preferences and Help Hubs (page registry)
 
@@ -29839,7 +29936,28 @@ These rules tighten "Header Layout" above. A header that breaks one of them is a
 | 5 | **Brand:** the branding logo (with `alt` equal to the application name) or the application name as text, linking to `/`; one brand element |
 | 6 | **Skip links:** "Skip to main content" and "Skip to navigation" are the first focusable elements of every page |
 | 7 | **One header:** the same markup on every page, error pages included; only `aria-current` and the theme icon state differ |
-| 8 | **The PWA install prompt** is not a header or footer control: it appears only in the install section of the page body |
+| 8 | **No install wording or control** in the header, the navigation, the footer, a banner or any dialog, or on any page except the dedicated `#install` section of `/server/help` ("Install Action"): browsers already offer installation, so the site does not advertise it |
+| 9 | **One vocabulary, exact names.** The header, drawer and scrim use these names and no others, in the markup and in the CSS: `nav-checkbox` (`id="nav-toggle"`), `site-header`, `site-brand`, `nav-links` (with `id="navigation"` on the `<nav>`), `nav-toggle` (the hamburger label), `site-header-actions`, `site-header-link`, `theme-toggle-form`, `theme-button`, `nav-panel` (`id="nav-panel"`), `nav-close` and `nav-overlay`. A synonym (`header`, `header-actions`, `header-icon`, `header-icon-btn`, `nav`, `subheader`) is a defect: it leaves the shared rules unmatched and the control unstyled |
+| 10 | **Every selector has a target and every class has a rule.** Each name of rule 9 that the markup uses has a rule in the shared CSS, and each drawer or header rule matches an element that the page renders: a `.nav-checkbox:checked ~ .nav-panel` rule on a page with no `.nav-panel`, a legacy rule that hides a `.nav` element that is never rendered, or a class in the markup with no rule is a defect. Dead rules are deleted, never left "for later" |
+| 11 | **Checkbox and label attributes.** The checkbox carries only `type`, `id`, `class` and `aria-label`: never `aria-controls` that names a missing id, never `aria-expanded` (not valid on a checkbox). The hamburger label carries `aria-label` and holds the `☰` character or an SVG with `aria-hidden="true"` |
+| 12 | **Nothing to collapse, no hamburger.** When the navigation holds a single link (Home), the checkbox, the hamburger label, `.nav-panel` and `.nav-overlay` are not rendered and the one link stays inline at every width; the drawer exists only when the nav has two or more links |
+| 13 | **The theme toggle form** posts to exactly `/server/preferences` with exactly the fields `csrf_token` and `theme` (the server-computed next mode); no other route (`/theme`), no extra hidden field and no `redirect` field |
+| 14 | **No element selectors for chrome.** Stylesheets never select the bare elements `header`, `footer`, `nav` or `main`, and never scope a rule as `#some-dialog header` or `#some-dialog main`: the site header and footer are styled by `.site-header` and `.site-footer`, and dialogs, modals and popovers are built from `<div>` parts (`.dialog-header`, `.dialog-body`, `.dialog-actions`), never from `<header>`, `<main>` or `<footer>` elements. The one nested `<header>` allowed is the `.page-header` of the page shell |
+| 15 | **One site header, first.** Exactly one `<header class="site-header">`, a direct child of `<body>` and the first `<header>` of the document. A dialog or modal never sits between the skip links and the header; only the announcement banner and `.banner-dock` may, in that order |
+
+### Body and Page-Chrome Conformance
+
+These rules tighten the document skeleton of the public pages. The admin tree keeps its own chrome ("Page Shell, Hubs and Uniformity") and follows rules 2 to 7 with `admin.css` in place of `public.css`. A page that breaks one of them is a defect, and the page conformance test asserts each.
+
+| No. | Rule |
+|-----|------|
+| 1 | **`<body>` children, in this order, and nothing else:** (1) the two skip links; (2) the site-wide announcement banner, when rendered, then `.banner-dock` (always rendered; the consent banner and the update banner live in it, "Banner dock"); (3) the `nav-checkbox`, when a drawer exists; (4) `<header class="site-header">`; (5) ONE `<main id="main-content">`; (6) ONE `<footer class="site-footer">`; (7) `.nav-panel` and `.nav-overlay`, when a drawer exists, as siblings after `<main>` ("Drawer containment"); (8) the toast region and every `<dialog>`; (9) ONE `<script>` element, the last. No wrapper `<div>` around header, main and footer: the sibling selectors of the drawer and the flex column of rule 3 need them to be direct children of `<body>` |
+| 2 | **`<body>` attributes:** `class` only, holding at most one page hook (`page-{name}`, no rule of its own). Page data never sits in a `body` attribute (no `data-json`, no `data-widget`, no toast durations): configuration that `app.js` needs sits on the element it configures (the toast region), and data the visitor sees is rendered as content |
+| 3 | **`<body>` layout:** `body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }`, `main { flex: 1 0 auto; }` (by `#main-content`, not by element name, rule 14 of the header table) and the footer follows the content without a spacer element. At a 320 px viewport, with the drawer closed, the document is never wider than the viewport on any page (`scrollWidth <= clientWidth`): a wider page is a defect found by the test, not tuned away with `overflow-x: hidden` on `body` |
+| 4 | **Headings and brand:** the brand is a link, never a heading. The first heading is the one `<h1 class="page-title">`; the `<h1>`, the brand text and the first card `<h2>` never repeat the same word or phrase (a home page whose brand, `<h1>` and first card are all "Search" is a defect): the `<h1>` names the page and each `<h2>` names what its card does |
+| 5 | **Skip-link targets** `#main-content` and `#navigation` each exist exactly once on the page they are on; a skip link whose target is missing is a defect |
+| 6 | **Footer:** ONE `.site-footer` with the content of "Default Application Footer (Always Shown)"; the footer is a block of its own, not a `<p>` stack inside a page container, and it carries no install wording (header rule 8) |
+| 7 | **Stylesheets:** `common.css`, `components.css` and `public.css` only (on admin pages `admin.css` replaces `public.css`); a selector that matches no element of any page rendered by the conformance test is dead and is removed; `!important` appears only in the `prefers-reduced-motion` and print blocks |
 
 ### Language Selection
 
@@ -29847,7 +29965,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 
 | Rule | Detail |
 |------|--------|
-| **Detection** | `?lang=` (a one-shot link that also pins the choice) → the `lang` cookie → the best match of `Accept-Language` against the supported set (quality values honored, a regional tag falls back to its base language, `fr-CA` → `fr`) → `server.i18n.default_language` (default `en`) → `en`. Detection never shows a banner, prompt or redirect |
+| **Detection** | `?lang=` (a one-shot link that also pins the choice) → the `lang` cookie → the best match of `Accept-Language` against the supported set (quality values honored, a regional tag falls back to its base language, `fr-CA` → `fr`) → `server.i18n.default_language` (default `en`) → `en` only when that value is not a supported code. Detection never shows a banner, prompt or redirect |
 | **Change** | Only on `/server/preferences`, Language section: ONE `<select name="lang">` listing the supported languages by native name (each `<option lang="…">`), whose first option is **Automatic** and shows what detection picked (`Automatic (Français)`). Choosing Automatic deletes the cookie so detection applies again; choosing a language sets the cookie |
 | **Cookie** | `lang` is written only when the visitor picks a language (the Preferences select or a `?lang=` link) or applies a sync import, AND the Preferences consent category is accepted (rule 18). Without consent a `?lang=` link still sets the language for that response but writes no cookie. An autodetected language never writes a cookie |
 | **Discoverability** | The footer shows the active language name as a plain link to `/server/preferences#language`. There is no language selector in the header or on any other page, and no flags |
@@ -30434,6 +30552,7 @@ CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(
 |---------|-------------|
 | Getting started | Quick start guide |
 | Features | How to use key features |
+| Install the app | The dedicated `#install` card (why install, static steps per browser, one install button revealed only when the browser supports it); the only place install wording or an install control may appear, see "Install Action" |
 | More help | The `More help` card links every registered help page (`/server/help/mcp` and the project's own pages), see "Preferences and Help Hubs" |
 | API Documentation | Links to Swagger (`/server/docs/swagger`) and GraphQL (`/server/docs/graphql`); the MCP help page is linked once, by the "More help" card (the registry rule), never repeated here — UIs fetch from the versioned `/api/{api_version}/server/swagger` and `/api/{api_version}/server/graphql` routes |
 | Tor Access | How to access via Tor (only shown if Tor enabled) |
@@ -31348,7 +31467,8 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 | Event | Log Level | Email | Description |
 |-------|-----------|:-----:|-------------|
-| Config validation error | ERROR | ✗ | Invalid config value (also fails fast at startup) |
+| Config validation error | WARN | ✗ | An invalid config value, replaced by its default with ONE warning; it never fails startup ("Invalid → default") |
+| Config reload rejected | ERROR | ✗ | `config.reload_rejected`: a watched edit that cannot be parsed or has a key of the wrong container type; the last-known-good configuration stays active; log-only |
 | Config reloaded | INFO | ✗ | Config file change applied |
 | Server started | INFO | Optional | Startup finished (version, mode); `events.startup`, default off |
 | Server stopped | INFO | Optional | Graceful shutdown completed; `events.shutdown`, default off |
@@ -33728,7 +33848,7 @@ groups:
 {project_name} --maintenance backup test [file]
 ```
 
-`backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It extracts into a temporary directory, verifies the manifest checksums, reports each result and removes the temporary directory.
+`backup test` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (chosen by the UTC date in the file name, "Default archive selection") and also tests the daily and hourly incrementals when present, each together with its base: every file the next restore could use (incrementals have fixed names without a date, so they are tested when present, never "dated"). An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. A named archive replaces that default: `file` (CLI) and `backup_file` (web and API) test exactly the named archive, an incremental together with its base, and nothing else; only an omitted name tests the whole default set. The run uses ONE password for every encrypted archive of the set (the one supplied, or `{PROJECT_NAME}_BACKUP_PASSWORD`). A restorable pair shares one password but different pairs may not ("Password change"), so an archive that password cannot open is reported as failed with the reason `password_mismatch`, never skipped and never passed, the other archives are still verified and the overall result is failed; test that archive on its own by naming it and giving its own password. It extracts into a temporary directory, verifies the manifest checksums, reports each result and removes the temporary directory.
 
 ### Backup Contents
 
@@ -34426,7 +34546,7 @@ server:
 
 A successful manual `--update check` or `update_check` task upserts the singleton `id = 'server'` row in `update_check_state` with the active channel, running version, newest eligible release version, availability, and the UTC Unix time of the successful check. `latest_version` equals `current_version` when no newer eligible release exists. A failed network or parsing attempt leaves the last successful row unchanged and is reported through the scheduler/task error status; it never records a false “current” result.
 
-`--status` performs no network request. It reports the persisted result as `available` or `current` only when `checked_at` is no more than 48 hours old and `current_version` matches the running binary. Otherwise it reports `unknown` with the last successful check time, if any. If the latest `update_check` task attempt failed, `--status` identifies the displayed result as the last successful result and includes the task failure state without replacing that result. This field does not change service health or its exit code.
+`--status` makes no release-service request for this field: it reads the persisted result only. The command itself still queries the local health endpoint (and on Windows the Service Control Manager), as its platform rules state. It reports the persisted result as `available` or `current` only when `checked_at` is no more than 48 hours old and `current_version` matches the running binary. Otherwise it reports `unknown` with the last successful check time, if any. If the latest `update_check` task attempt failed, `--status` identifies the displayed result as the last successful result and includes the task failure state without replacing that result. This field does not change service health or its exit code.
 
 ## Self-Update Implementation
 
@@ -36268,11 +36388,12 @@ GO_BUILD  ?= $(PROJECT_TMP_DIR)/go/build
 PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64,freebsd/amd64,freebsd/arm64
 
 # Docker - Set REGISTRY based on your platform (ghcr.io, registry.gitlab.com, git.example.com)
-REGISTRY ?= ghcr.io/$(PROJECT_ORG)/$(PROJECT_NAME)
+# The image path is {project_org}/{internal_name}, lowercased because an OCI repository component must be lowercase (a project named `wordList` publishes `wordlist`)
+REGISTRY ?= ghcr.io/$(shell printf '%s' '$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 # Resource limits for build containers
-# 6g, not 4g: a full test run with the complete DNS provider validation is killed (exit 137) at 4g and passes at 6g
-DOCKER_MEM  ?= 6g
+# 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; `govulncheck` alone has peaked near 8.4 GiB with an unbounded heap, so the Go gate bounds it with GOMEMLIMIT (a soft heap limit, 4GiB) and 8g leaves room for the rest of the run
+DOCKER_MEM  ?= 8g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
@@ -36420,7 +36541,7 @@ test:
 		go mod download && \
 		go vet ./... && \
 		staticcheck ./... && \
-		govulncheck ./... && \
+		GOMEMLIMIT=4GiB govulncheck ./... && \
 		if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi && \
 		mkdir -p \$$COVDIR/data && \
 		TMPDIR=\$$COVDIR go test -v -cover ./... -args -test.gocoverdir=\$$COVDIR/data && \
@@ -40986,22 +41107,22 @@ pipeline {
         GIT_FQDN = 'github.com'
         // Jenkins credentials ID
         GIT_TOKEN = credentials('github-token')
-        REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+        REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- GITEA / FORGEJO (self-hosted) -----
         // GIT_FQDN = 'git.example.com'  // Your Gitea/Forgejo domain
         // GIT_TOKEN = credentials('gitea-token')  // Jenkins credentials ID
-        // REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- GITLAB (gitlab.com or self-hosted) -----
         // GIT_FQDN = 'gitlab.com'  // or your self-hosted GitLab domain
         // GIT_TOKEN = credentials('gitlab-token')  // Jenkins credentials ID
-        // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- DOCKER HUB -----
         // GIT_FQDN = 'github.com'  // Git provider (separate from registry)
         // GIT_TOKEN = credentials('github-token')
-        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // =========================================================================
     }
@@ -41812,17 +41933,17 @@ In the Jenkinsfile, uncomment the appropriate block:
 // ----- GITHUB (default) -----
 GIT_FQDN = 'github.com'
 GIT_TOKEN = credentials('github-token')
-REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
 // ----- GITEA / FORGEJO (self-hosted) -----
 // GIT_FQDN = 'git.example.com'
 // GIT_TOKEN = credentials('gitea-token')
-// REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+// REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
 // ----- GITLAB (gitlab.com or self-hosted) -----
 // GIT_FQDN = 'gitlab.com'
 // GIT_TOKEN = credentials('gitlab-token')
-// REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+// REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 ```
 
 ### Triggers Comparison
@@ -42167,18 +42288,20 @@ Use mode `0700` for the project root and run directories when they may hold cred
 |------|-------------|
 | **Backends** | `incus` (`incus launch --vm`), `libvirt` (`virsh` and `virt-install` against `qemu:///system`), `virtualbox` (`VBoxManage`) |
 | **Selection** | `VIRT_BACKEND=auto` (the default) uses the first backend whose probe passes, in the order incus, libvirt, virtualbox. `VIRT_BACKEND=incus\|libvirt\|virtualbox` forces one and fails if its probe fails |
-| **Probes** | incus: `incus` is installed, `incus info` answers and `/dev/kvm` is writable. libvirt: `virsh` and `virt-install` are installed and `virsh -c qemu:///system uri` answers. virtualbox: `VBoxManage` is installed and, on Linux, `/dev/vboxdrv` exists (the `vboxdrv` module is loaded). Support depends on the host's hardware and software, so a failing probe returns ONE reason line |
+| **Probes** | incus: `incus` is installed, `incus info` answers and `/dev/kvm` is writable. libvirt: `virsh` and `virt-install` are installed and `virsh -c qemu:///system uri` answers. virtualbox: `VBoxManage` is installed, one of `xorriso`, `genisoimage` or `mkisofs` is installed (it builds the cloud-init seed ISO) and, on Linux, `/dev/vboxdrv` exists (the `vboxdrv` module is loaded). Support depends on the host's hardware and software, so a failing probe returns ONE reason line |
 | **Nothing supported** | When no probe passes (or the forced one fails) the script prints `ERROR: no supported hypervisor on this host` and one `backend: reason` line per probe to stderr, and exits `69` (`EX_UNAVAILABLE`). It does not skip and does not exit `0`: a clean-OS test that did not run is not a pass |
 | **Same rules** | Every backend follows "Incus Discipline" in its own terms: VM names `{project_name}-XXXXXXXX-{init}`, `trap cleanup EXIT INT TERM` before the first create (removing by exact name), caps (`VIRT_CPUS=2`, `VIRT_MEM_MB=4096`, `VIRT_DISK_GB=10`), a low CPU priority where the backend has one ("CPU priority of a VM" below), a ceiling on every wait and every hypervisor call (`VM_BOOT_WAIT`, default `180`; `VIRT_OP_TIMEOUT`, default `600`), one VM at a time, and an end-of-task check that lists nothing |
 | **Secure Boot** | Platform specific: each hypervisor has its own default and its own switch (table below). `VIRT_SECUREBOOT=default` (the default) leaves the hypervisor's setting untouched; `VIRT_SECUREBOOT=off` turns Secure Boot off for an image whose bootloader is not signed and fails to boot. Nothing is ever turned on or off silently, and `off` is never the default |
 | **Images** | Incus pulls `images:debian/trixie` and `images:alpine/{latest_stable}` itself. libvirt and VirtualBox have no image server: the caller points `VIRT_IMAGE_SYSTEMD` and `VIRT_IMAGE_OPENRC` at a cloud-init capable qcow2 (libvirt) or an OVA (VirtualBox). A missing or unreadable image exits `69` and names the variable |
-| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
+| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init (libvirt: `--cloud-init`; VirtualBox: a NoCloud seed ISO, see "VirtualBox cloud-init seed" below), and host key checking is off because the VM is disposable |
+
+**VirtualBox cloud-init seed.** `VBoxManage import` has no cloud-init or key input, so the public key reaches the guest through a NoCloud seed ISO built under `$PROJECT_TMP_DIR/runs/{run-id}/`: a volume labelled `cidata` holding `meta-data` (`instance-id: NAME`, `local-hostname: NAME`) and `user-data` (a `#cloud-config` that adds the generated PUBKEY to `ssh_authorized_keys` of the test user), built with `xorriso -as mkisofs -volid cidata -joliet -rock -o SEED.iso DIR` (or `genisoimage`/`mkisofs` with the same flags). Create attaches it before the first start with `VBoxManage storagectl NAME --name cidata --add sata` then `VBoxManage storageattach NAME --storagectl cidata --port 0 --device 0 --type dvddrive --medium SEED.iso`; a new controller is used because the imported controller names differ per OVA. The ISO is removed by the same trap as the key pair. An OVA whose guest does not run cloud-init never reaches SSH and fails the `VM_BOOT_WAIT` ceiling, which is the documented failure for an unsuitable image.
 
 **Backend operations (the six functions every backend implements):**
 
 | Operation | incus | libvirt | virtualbox |
 |-----------|-------|---------|------------|
-| create | `incus launch IMAGE NAME --vm -c limits.cpu=N -c limits.memory=MiB -d root,size=GiB` | `virt-install --connect qemu:///system --name NAME --memory MiB --vcpus N --import --disk size=GiB,backing_store=IMAGE,format=qcow2 --os-variant generic --cloud-init clouduser-ssh-key=PUBKEY --noautoconsole` | `VBoxManage import IMAGE --vsys 0 --vmname NAME --cpus N --memory MiB`, then `VBoxManage modifyvm NAME --natpf1 "ssh,tcp,127.0.0.1,PORT,,22"` and `VBoxManage startvm NAME --type headless` |
+| create | `incus launch IMAGE NAME --vm -c limits.cpu=N -c limits.memory=MiB -d root,size=GiB` | `virt-install --connect qemu:///system --name NAME --memory MiB --vcpus N --import --disk size=GiB,backing_store=IMAGE,format=qcow2 --os-variant generic --cloud-init clouduser-ssh-key=PUBKEY --noautoconsole` | `VBoxManage import IMAGE --vsys 0 --vmname NAME --cpus N --memory MiB`, then the seed ISO is attached ("VirtualBox cloud-init seed" below), then `VBoxManage modifyvm NAME --natpf1 "ssh,tcp,127.0.0.1,PORT,,22"` and `VBoxManage startvm NAME --type headless` |
 | wait | `incus exec NAME -- true` until it answers | `virsh domifaddr NAME --source lease` for the address, then `ssh ... true` | `ssh -p PORT ... true` |
 | exec | `incus exec NAME -- CMD` | `ssh -i KEY USER@ADDR CMD` | `ssh -i KEY -p PORT USER@127.0.0.1 CMD` |
 | push | `incus file push SRC NAME/DEST` | `scp -i KEY SRC USER@ADDR:DEST` | `scp -i KEY -P PORT SRC USER@127.0.0.1:DEST` |
@@ -45027,11 +45150,11 @@ make test
 | Requirement | Description |
 |-------------|-------------|
 | **Encoding** | UTF-8 everywhere - files, database, HTTP responses |
-| **Default language** | English (en) when no preference detected |
-| **Fallback chain** | `?lang= query param (used for this response; it also writes the cookie only when the Preferences consent category is accepted) → lang cookie → Accept-Language header → default (en)` |
+| **Default language** | `server.i18n.default_language` (`en` unless configured) when no preference is detected |
+| **Fallback chain** | `?lang= query param (used for this response; it also writes the cookie only when the Preferences consent category is accepted) → lang cookie → best supported `Accept-Language` match → `server.i18n.default_language` (default `en`)` |
 | **100% coverage** | Every user-facing string uses a translation key - no hardcoded text |
 | **Missing key fallback** | If a key is missing in the active language, fall back to English (`en`). A key that is missing from `en.json` itself is a BUILD failure: a test scans every template (`t "key"`), Go or Rust source and JavaScript string for translation keys and fails on any key `en.json` does not define. At runtime the raw key is never rendered (a page showing `preferences.owner_tokens.description` is a defect) |
-| **Unsupported language fallback** | If `--lang` or `Accept-Language` specifies an unsupported language, silently fall back to English (`en`) — never error or crash |
+| **Unsupported language fallback** | If `--lang` or `Accept-Language` specifies an unsupported language, silently fall back to the default language (`server.i18n.default_language`, `en` unless configured, and always a supported code) — never error or crash |
 | **Key validation** | Build-time check ensures all languages have the same keys as `en.json` |
 
 ### Supported Languages
@@ -45070,7 +45193,7 @@ GET /dashboard?lang=es
 GET /dashboard
   → Reads lang cookie → Spanish
   → No cookie? → Accept-Language header
-  → No header? → English (default)
+  → No supported match? → `server.i18n.default_language` (`en` unless configured)
 ```
 
 **Fallback chain (in order):**
@@ -45078,8 +45201,9 @@ GET /dashboard
 ```
 1. ?lang= query parameter (if present → use immediately; also set the cookie only when the Preferences consent category is accepted)
 2. lang cookie (persistent, 1 year)
-3. Accept-Language HTTP header (browser preference)
-4. Default: en
+3. Accept-Language HTTP header (best supported match; a header with no supported language counts as absent)
+4. `server.i18n.default_language` (default `en`)
+5. `en`, only when that configured value is not a supported code
 ```
 
 **Implementation:**
@@ -45122,9 +45246,9 @@ func LanguageMiddleware(next http.Handler) http.Handler {
             lang = parseAcceptLanguage(r.Header.Get("Accept-Language"))
         }
 
-        // 4. Default
+        // 4. Configured default (server.i18n.default_language, a supported code; "en" unless configured)
         if lang == "" {
-            lang = "en"
+            lang = defaultLanguage
         }
 
         ctx := context.WithValue(r.Context(), langKey, lang)
@@ -45742,7 +45866,7 @@ funcMap := template.FuncMap{
 // Extracts language from request context (set by language detection middleware)
 // If language is unsupported, silently falls back to "en"
 func t(r *http.Request, key string) string {
-    // ?lang= → cookie → Accept-Language → "en"
+    // ?lang= → cookie → Accept-Language → server.i18n.default_language → "en"
     lang := i18n.LangFromRequest(r)
     // unsupported lang → falls back to "en"
     return i18n.Translate(lang, key)
@@ -45755,7 +45879,7 @@ func tf(r *http.Request, key string, args map[string]string) string {
 
 // LangFromRequest extracts language preference from request.
 // Falls back to "en" if unsupported. Never returns an invalid language.
-// Priority: ?lang= query param → lang cookie → Accept-Language header → "en"
+// Priority: ?lang= query param → lang cookie → best supported Accept-Language match → server.i18n.default_language → "en"
 func LangFromRequest(r *http.Request) string {
     // 1. Query param (the middleware writes the cookie only with Preferences consent)
     if lang := r.URL.Query().Get("lang"); lang != "" {
@@ -45780,8 +45904,8 @@ func LangFromRequest(r *http.Request) string {
             return lang
         }
     }
-    // 4. Default
-    return "en"
+    // 4. Configured default (server.i18n.default_language, validated at startup; "en" unless configured)
+    return defaultLanguage
 }
 
 // Translate returns the translated string for the given key.
@@ -46015,7 +46139,7 @@ func (c *Client) newRequest(method, path string, body io.Reader) (*http.Request,
 | 1 | `?lang=` query param | `/api/v1/endpoint?lang=es` |
 | 2 | `lang` cookie | Set by previous `?lang=` visit |
 | 3 | `Accept-Language` header | Sent by CLI/browser |
-| 4 | Server default | `en` |
+| 4 | `server.i18n.default_language` | `en` unless configured |
 
 ```bash
 # CLI output in Spanish
@@ -46255,7 +46379,7 @@ server:
   background: var(--color-primary);
   color: white;
   padding: 8px 16px;
-  z-index: 100;
+  z-index: var(--z-tooltip);
   transition: top 0.3s;
 }
 
@@ -52711,7 +52835,7 @@ make docker
 - [ ] `src/paths/paths.go` - Path resolution
 - [ ] `src/ssl/ssl.go` - SSL/TLS handling
 - [ ] `src/scheduler/scheduler.go` - Background tasks
-- [ ] `src/service/service.go` - Service management
+- [ ] `src/svcmgr/svcmgr.go` - OS service management (install, uninstall, start, stop)
 - [ ] `src/server/` - HTTP server with subdirs
 - [ ] `docker/` - Docker configuration
 - [ ] `docs/` - ReadTheDocs documentation only
@@ -52741,7 +52865,7 @@ make docker
 - [ ] Production mode: Default, optimized, no debug
 - [ ] Development mode: Verbose logging, sanitization fully enforced (does NOT enable debug endpoints)
 - [ ] Debug mode: Explicit opt-in only, minimal sanitization, credentials ALWAYS redacted
-- [ ] Mode priority: `--mode` CLI flag > `MODE` env var > default production
+- [ ] Mode priority: `--mode` CLI flag > `MODE` env var > `server.mode` in `server.yml` > default production
 - [ ] Debug priority: `--debug` CLI flag > `DEBUG` env var (truthy) > `MODE=debug` (debug mode defaults debug on) > default off
 - [ ] `/debug/*` endpoints (pprof, expvar) enabled only by debug flag, never by mode
 
@@ -52819,7 +52943,7 @@ make docker
 ### Phase 4: Server Core (PARTS 12-14)
 
 **PART 12: Server Configuration**
-- [ ] All server settings in `server.yml`
+- [ ] Every setting lives in the file the configuration tables assign it to: `server.yml` for the general settings, the `yaml.d/` area files for the areas they own, and `secrets.yml` for credentials
 - [ ] Runtime reload of safe settings
 - [ ] Restart required clearly documented
 - [ ] Valkey/Redis configuration (if applicable)
@@ -53100,7 +53224,7 @@ make docker
 - [ ] CSRF protection on all forms
 - [ ] API authentication on all protected endpoints
 - [ ] Rate limiting prevents brute force
-- [ ] Token auto-revocation after repeated failures from the same source
+- [ ] Failed authentication never revokes a token (a fabricated credential can carry another owner's prefix); failures only throttle through the per-IP lockout and the prefix and global budgets of `server.rate_limit.auth_failures`, and only the owner revokes a token
 - [ ] Privilege escalation properly controlled
 
 ### Input Validation
@@ -53627,7 +53751,7 @@ make docker
 - [ ] `?lang=` query param sets language and cookie
 - [ ] `Accept-Language` header respected
 - [ ] `lang` cookie persists language preference
-- [ ] Priority: `?lang=` → cookie → `Accept-Language` → `en`
+- [ ] Priority: `?lang=` → cookie → `Accept-Language` → `server.i18n.default_language` → `en`
 - [ ] All `http.Error()` calls use `t(r, "errors.*")` — no hardcoded English
 - [ ] All API error/status responses use translation keys
 - [ ] `<html lang="{{.Lang}}" dir="{{.Dir}}">` on all pages — never hardcoded `lang="en"`
@@ -53655,10 +53779,10 @@ make docker
 ### Fallback Behavior
 
 - [ ] Unsupported `--lang` value → silently use `en` (no error, no crash)
-- [ ] Unsupported `Accept-Language` → silently use `en`
+- [ ] Unsupported `Accept-Language` → silently use `server.i18n.default_language` (`en` unless configured)
 - [ ] Valid locale files have exactly the same keys as `en.json`; a missing key is invalid and fails locale validation. Runtime fallback to `en` applies only if an embedded locale is unexpectedly missing or corrupt, as a defensive recovery path.
 - [ ] A key missing from `en.json` fails the build (the raw key is never rendered); a key missing in another language falls back to `en`; the runtime returns the key itself only as a defensive last resort that the key-parity test makes unreachable
-- [ ] Invalid `?lang=` param → silently use `en` (no error page)
+- [ ] Invalid `?lang=` param → silently use the configured default language (`server.i18n.default_language`, `en` unless configured; no error page)
 - [ ] Corrupted/missing locale file → fall back to `en` (never crash on startup)
 
 ### Content Coverage
