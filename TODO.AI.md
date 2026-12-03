@@ -8,26 +8,24 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 - [ ] Audit every `IDEA.md` route against `AI.md`; complete missing routes,
   request/response schemas, localized errors, and OpenAPI/GraphQL parity.
-- [ ] Finish RFC 2229 interoperability coverage for required commands,
-  response codes, `OPTION MIME`, line limits, and malformed input.
 
 ## 2. Expand the verified lexical corpus
 
-- [ ] Research additional dictionary, thesaurus, and reference datasets;
-  include only exact editions with verified redistribution terms, required
-  notices, and source-availability duties.
-- [ ] Add each eligible source unchanged with complete file-level metadata,
-  license attribution, source archive access, and built-in attribution.
+- [ ] Research and add eligible Apertium language resources, per-file
+  LibreOffice/Aspell dictionaries, and additional dictionary, thesaurus, and
+  reference datasets with verified terms, required notices, complete
+  metadata, and source availability. The current eligible FreeDict editions
+  and source archives are embedded and documented.
 
 ## 3. Complete the mandatory server baseline
 
 - [ ] Complete file-backed configuration per `AI.md`: validate every
   spec-defined key (the current loader validates keys with declared defaults),
-  retain last-good files on reload, hot reload configuration and assets,
   migrate legacy/area settings, and finish private-permission behavior for
-  read-only mounts and Windows ACLs. The loader now handles ordered merging,
-  duplicate/null/type diagnostics, in-tree drop-in symlinks, first-run
-  `server.yml`, and listener precedence.
+  read-only mounts and Windows ACLs. Ordered merging, duplicate/null/type
+  diagnostics, in-tree drop-in symlinks, atomic first-run `server.yml`,
+  per-file last-good retention, config/assets reload, and listener precedence
+  are implemented.
 - [ ] Complete remaining server flags and workflows: baseurl, service
   install/control, daemon mode, first-run setup, and maintenance/update
   commands. Mode/debug precedence and aliases, directory flags and precedence,
@@ -41,9 +39,12 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 ## 4. Complete the browser and API experience
 
-- [ ] Implement remaining required server pages and settings behavior,
-  including preferences, privacy, terms, and contact where `AI.md` requires
-  them; finish search and entry behavior.
+- [ ] Complete policy and contact behavior: the privacy page now renders the
+  configured data-sharing, storage, cookie, third-party, sale, and retention
+  disclosures. Still add Markdown content, contact forms, CAPTCHA and delivery,
+  and the remaining preference and consent workflows. Terms and contact pages
+  currently provide baseline text and contact links.
+- [ ] Finish search and entry behavior required by `AI.md`.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and

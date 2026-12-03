@@ -14,16 +14,22 @@ project's MIT license applies to project code.
 
 ## Project status
 
-The embedded corpus contains 40 FreeDict bilingual dictionaries covering
-Afrikaans, Arabic, Catalan, Chinese, Czech, Welsh, English, Finnish, French,
-German, Irish, Hindi, Italian, Japanese, Dutch, Portuguese, Russian, Spanish,
-Swedish, and Turkish. Each source's
-license, provenance, and original source archive are retained and listed in
-[LICENSE.md](LICENSE.md). The corpus is read-only and included in the binary.
-Additional researched sources remain candidates until their exact files and
-terms are cleared. See [IDEA.md](IDEA.md) for product scope and source review,
-[PLAN.AI.md](PLAN.AI.md) for implementation phases, and [AI.md](AI.md) for
-implementation requirements.
+The embedded corpus contains 322 individually reviewed FreeDict dictionaries
+covering 52 languages: Afrikaans, Arabic, Asturian, Bulgarian, Breton, Catalan,
+Central Kurdish, Czech, Welsh, Danish, German, Greek, English, Esperanto,
+Spanish, Estonian, Finnish, French, Irish, Scottish Gaelic, Hindi, Croatian,
+Hungarian, Indonesian, Icelandic, Italian, Japanese, Khasi, Northern Kurdish,
+Kurdish, Latin, Lithuanian, Malagasy, Macedonian, Norwegian Bokmål, Dutch,
+Norwegian Nynorsk, Norwegian, Occitan, Polish, Portuguese, Romany, Russian,
+Sanskrit, Slovak, Slovenian, Serbian, Swedish, Swahili, Turkish, Wolof, and
+Chinese. Each source's license,
+provenance, checksums, attribution, and original archive are listed in
+[LICENSE.md](LICENSE.md) and `src/data/freedict/catalog.json`. The corpus is
+read-only and included in the binary. Two FreeDict editions with combined GPL
+and AGPL conversion histories are excluded. Additional source families remain
+under review until their exact files and terms are cleared. See
+[IDEA.md](IDEA.md) for product scope and source review, [PLAN.AI.md](PLAN.AI.md)
+for implementation phases, and [AI.md](AI.md) for implementation requirements.
 
 ## Requirements
 

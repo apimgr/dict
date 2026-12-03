@@ -79,6 +79,9 @@ All project-defined HTTP API routes are public, read-only lexical lookup operati
 | `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
 | `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
 | `/dictionaries/{database}/source` | `GET` | Review the selected source's provenance, license, and attribution, and download its original source archive. |
+| `/server/privacy` | `GET` | Explain local search processing, the language preference, and operator-controlled logging and retention. |
+| `/server/terms` | `GET` | Explain permitted reference use, source-specific licenses, and the limits of the reference material. |
+| `/server/contact` | `GET` | Show the instance operator's configured public contact details, when provided. |
 
 ### Researched reference data and terms
 
@@ -119,17 +122,17 @@ This inventory covers known DICT database families and additional lexical resour
 
 - Mueller English-Russian dictionary release 7 is available in repackaged distributions that report GPL terms, but the underlying book and later additions have separate and incompletely established rights. Do not bundle until the original rights holder's redistribution permission or a license covering the exact full data is verified.
 - Hunspell dictionaries outside the named LibreOffice inventory and GNU Aspell archives, and other spelling word lists, vary by language and upstream. Do not infer a data license from the Hunspell engine, a repository-level license, or a downstream package. Review each exact word list and its provenance.
-- Any additional FreeDict dictionary, OMW wordnet, Wiktionary page/content component, or legacy DICT database not named above remains on hold until its exact file-level terms and provenance are checked.
+- Future FreeDict editions and any OMW wordnet, Wiktionary page/content component, or legacy DICT database remain on hold until their exact file-level terms and provenance are checked.
 - Do not bundle commercial dictionary or thesaurus data, scraped website content, data of unknown provenance, or a dataset whose terms do not permit binary redistribution.
 
 ### Collection and attribution requirements
 
-- The embedded FreeDict collection contains 40 individually reviewed editions: `afr-eng` 0.2.2, `ara-eng` 0.6.3, `cat-eng` 2026.11.26, `deu-fra` 2026.11.26, `deu-ita` 0.2.1, `deu-spa` 2026.11.26, `eng-ara` 0.6.3, `eng-ces` 0.1.3, `eng-cym` 0.2.3, `eng-fin` 2026.11.26, `eng-fra` 0.1.6, `eng-gle` 0.3.2, `eng-hin` 1.6, `eng-ita` 2026.11.26, `eng-jpn` 2026.11.26, `eng-nld` 0.2, `eng-por` 0.3, `eng-rus` 2026.11.26, `eng-spa` 2026.11.26, `eng-swe` 2026.11.26, `eng-tur` 0.3, `eng-zho` 2026.11.26, `fra-deu` 2026.11.26, `fra-eng` 0.4.1, `fra-ita` 2026.11.26, `fra-spa` 2026.11.26, `fra-zho` 2026.11.26, `ita-deu` 0.2.1, `ita-eng` 2026.11.26, `ita-fra` 2026.11.26, `ita-spa` 2025.11.23, `jpn-eng` 0.1, `por-eng` 0.2, `rus-eng` 2026.11.26, `spa-cat` 2026.11.26, `spa-deu` 0.1, `spa-eng` 0.3.1, `spa-fra` 2026.11.26, `spa-ita` 2026.11.26, `swe-eng` 0.2.
+- The embedded FreeDict collection contains 322 individually reviewed editions. The exact edition list, per-source licenses, attribution, checksums, and file paths are maintained in `src/data/freedict/catalog.json` and `LICENSE.md`; two editions with combined GPL/AGPL conversion histories are excluded.
 - `deu-eng` and `eng-deu` Ding editions are excluded because their source and conversion history includes combined GPL/AGPL terms requiring further review. No other FreeDict edition is included by implication.
 - Every bundled source has a clear identity, language coverage, content type, publisher or author, edition, canonical source, license, and required attribution.
 - The embedded dataset files stay byte-for-byte unchanged and read-only. No conversion, normalization, annotation, correction, translation, or merged derivative is included under the source dataset's unchanged-file status. A transformed dataset requires separate rights and explicit review first.
 - GPL- and GFDL-licensed datasets are eligible on the same basis as public-domain and permissively licensed datasets; the project does not prefer public-domain sources solely because of license type. Their own license terms apply to those unchanged data files, including any required notices or source availability, while the project code retains its MIT license as a separate work.
-- The collection aims to include all eligible FreeDict dictionaries, Apertium language resources, and per-file LibreOffice/Aspell language dictionaries, not only a small representative sample. A catalog or family license is not blanket clearance: each selected file must have its own license and provenance recorded.
+- The current FreeDict database editions with verified redistribution terms are embedded. The collection continues to aim for eligible Apertium language resources, per-file LibreOffice/Aspell language dictionaries, and additional dictionary, thesaurus, and reference content. A catalog or family license is not blanket clearance: each selected file must have its own license and provenance recorded.
 - `LICENSE.md` identifies MIT as the license for project code and lists each bundled dataset's own license and required attribution. Dataset files are not relicensed under MIT. The built-in about information also presents dataset attribution.
 - Distribution keeps each dataset's identity and license clear to recipients and does not use the project code license or product terms to restrict rights granted for the data. Required corresponding source files and license texts accompany distribution where the source license requires them.
 - Attribution does not replace permission. A source is included only when the exact upstream terms allow redistribution in the binary and every applicable notice, source-availability, attribution, and license condition can be met.
