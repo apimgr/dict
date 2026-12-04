@@ -16,6 +16,7 @@ maintainer_name: apimgr
 
 - Replace `dictd` for native clients with an interoperable DICT service conforming to RFC 2229, including its definition, matching, and database discovery features.
 - Provide a browser interface for searching, reading, and browsing entries and sources in the bundled reference collection.
+- Keep previously visited public browser pages available during network loss or brief service interruptions, and show a localized recovery page when no cached copy is available. Private and form-bearing pages are never available offline.
 - Let visitors review each source's provenance and license and obtain the original source archive and notices needed to exercise the source's redistribution rights.
 - Provide a self-hosted alternative for dictionary, translation dictionary, thesaurus, and other lexical reference lookups. The intended collection includes monolingual dictionaries, bilingual dictionaries, wordnets and synonym networks, synonyms and related-word references, specialized glossaries, acronyms, word lists, and spell-checking lexicons where suitable redistributable sources exist.
 - Maximize the useful bundled reference collection across dictionaries, translation lists, thesauri, wordnets, terminology, and spelling lexicons by including every exact source file whose provenance and redistribution terms can be verified and satisfied. Bundle each source in the application binary unchanged and read-only; no runtime lookup service or separately installed dictionary files are required.

@@ -129,7 +129,7 @@ func TestServiceWorkerRetriesNavigationAndBuildsOfflinePage(t *testing.T) {
 	if response.Code != 200 {
 		t.Fatalf("service worker status = %d", response.Code)
 	}
-	for _, marker := range []string{"dict-cache-", "const CACHE_VERSION = '1.2.3-abcdef12-1733270400';", "cache.addAll(PRECACHE_ASSETS)", "OFFLINE_VARIANT", "clientMetadataKey(clientId, 'variant')", "clientMetadataKey(clientId, 'strings')", "event.clientId", "__offline/", "rest.slice(slash) + storedURL.search", "X-Offline-Cache", "async function fetchNavigation(request)", "return withTimeout(fetch(request), NAV_TIMEOUT_MS);", "self.navigator.onLine === false", "color-scheme", "http-equiv", "Back to the requested page", "SKIP_WAITING"} {
+	for _, marker := range []string{"dict-cache-", "const CACHE_VERSION = '1.2.3-abcdef12-1733270400';", "cache.addAll(PRECACHE_ASSETS)", "OFFLINE_VARIANT", "clientMetadataKey(clientId, 'variant')", "clientMetadataKey(clientId, 'strings')", "event.clientId", "__offline/", "rest.slice(slash) + storedURL.search", "X-Offline-Cache", "async function fetchNavigation(request)", "const deadline = Date.now() + NAV_TIMEOUT_MS;", "const remaining = deadline - Date.now();", "return withTimeout(fetch(request), remaining);", "self.navigator.onLine === false", "color-scheme", "http-equiv", "Back to the requested page", "SKIP_WAITING"} {
 		if !strings.Contains(response.Body.String(), marker) {
 			t.Errorf("service worker is missing %q", marker)
 		}

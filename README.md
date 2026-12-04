@@ -6,6 +6,9 @@ interface, a versioned JSON API, and a query-only GraphQL API. The UI supports
 English, Spanish, French, Arabic, German, and Italian. Arabic pages use
 right-to-left direction. The HTTP listener defaults to port 64580 locally and
 can be configured independently from the DICT listener.
+Previously visited public browser pages remain available during network loss or
+brief service interruptions when a cached copy exists; otherwise the interface
+shows a localized recovery page.
 
 Bundled sources are intended to remain unchanged and read-only. Each source is
 included only after its exact file, provenance, redistribution terms, and

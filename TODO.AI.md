@@ -47,7 +47,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   first-run seed values and credential-only `secrets.yml` filtering are in
   place; the DB_HOST/DB_TOKEN mapping is aligned. Every-start environment
   precedence, credential migration, and the SQLite mirror's outage journal,
-  replay, conflict handling, and recovery sync remain.
+  replay, conflict handling, and recovery sync remain. SQLite URL resolution
+  to a plain path, query rejection, transaction rollback guarantees, and
+  root privilege dropping before CLI/maintenance writes are also unimplemented;
+  the current app has no database write helper or maintenance command yet.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished.
@@ -66,9 +69,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   behavior, preferences/theme and cookie controls, and CSS catalog/layer lint
   required by the latest `AI.md`. The localized homepage API/HTML contract and
   public-page service-worker cache, retry, variant, fallback, and update
-  behavior are implemented; IDEA.md currently defines no homepage sections,
-  so the localized title and description are shown with an empty sections
-  array. Add the required `X-Build` API/SSE responses and page recovery checks.
+  behavior are implemented, including a single shared timeout budget for both
+  navigation attempts; IDEA.md currently defines no homepage sections, so the
+  localized title and description are shown with an empty sections array.
+  Consent controls and their checkbox contract, the feature-row class and
+  stylesheet catalog rules, generated `runtime.css`, required `X-Build`
+  API/SSE responses, and page recovery checks remain.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
