@@ -62,9 +62,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   and the remaining preference and consent workflows. Terms and contact pages
   currently provide baseline text and contact links.
 - [ ] Finish search and entry behavior required by `AI.md`.
-- [ ] Complete the localized homepage data contract and component-only
-  rendering, template shell, header/cookie rules, CSS catalog lint, and
-  service-worker retry/offline behavior required by the latest `AI.md`.
+- [ ] Complete the shared template shell, header and cookie-preferences UI,
+  and CSS catalog/layer lint required by the latest `AI.md`. The localized
+  homepage API/HTML contract and public-page service-worker cache, retry,
+  variant, and fallback behavior are implemented; IDEA.md currently defines
+  no homepage sections, so the localized title and description are shown with
+  an empty sections array.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
