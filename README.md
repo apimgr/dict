@@ -61,6 +61,13 @@ The HTTP listener accepts the `LISTEN` and `PORT` environment overrides;
 configure the DICT listener with `--dict-address`, `--dict-port`, or the
 `dictd.address` and `dictd.port` settings.
 
+## HTTP API
+
+`GET /api/v1/homepage` returns the localized homepage title, description, and
+section data used by `/`. Other read-only lookup routes are listed in
+[IDEA.md](IDEA.md#api-routes) and the live OpenAPI document at
+`/api/v1/server/swagger`.
+
 ## License
 
 Project code is licensed under the MIT License. Bundled reference data and

@@ -61,10 +61,11 @@ maintainer_name: apimgr
 
 ### API routes
 
-All project-defined HTTP API routes are public, read-only lexical lookup operations. Responses are JSON and identify the source database for returned entries.
+All project-defined HTTP API routes are public and read-only. Lexical lookup responses identify the source database for returned entries.
 
 | Method | Path | Auth | Purpose | GraphQL field | Request / response summary |
 |--------|------|------|---------|---------------|----------------------------|
+| `GET` | `/api/{api_version}/homepage` | Public | Return the localized public homepage content | `-` | Uses the requested interface language and returns `title`, `description`, and `sections`; the HTML homepage renders the same data. |
 | `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | `dictionaries` | Accepts optional `language` and `content_type` strings; returns database identities, languages, content types, sources, licenses, and attribution. |
 | `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | `definitions` | Requires a `term` string and accepts an optional `database` string; returns matching entries with source identity and attribution. |
 | `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | `matches` | Requires a `term` string and accepts optional `database` and `strategy` strings; returns matching headwords grouped by source database. |
@@ -75,6 +76,7 @@ All project-defined HTTP API routes are public, read-only lexical lookup operati
 
 | Path | Method | Description |
 |------|--------|-------------|
+| `/` | `GET` | Show the localized homepage using the same title, description, and sections as the homepage API. |
 | `/search` | `GET` | Search bundled sources by term, with optional database and matching-strategy filters, and display results. |
 | `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
 | `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
