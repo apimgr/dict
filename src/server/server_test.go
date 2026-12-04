@@ -2,10 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/apimgr/dict/src/common/i18n"
 	"github.com/apimgr/dict/src/dictionary"
 )
 
@@ -31,6 +33,134 @@ func TestPageUsesNegotiatedLocaleAndDirection(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), "قاموس دون اتصال") {
 		t.Fatal("Arabic translation was not rendered")
+	}
+}
+
+func TestHomepageAPIAndHTMLShareLocalizedContent(t *testing.T) {
+	handler := testHandler(t).Handler()
+	request := httptest.NewRequest("GET", "/api/v1/homepage?lang=fr", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != 200 {
+		t.Fatalf("homepage API status = %d", response.Code)
+	}
+	var result struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Title       string            `json:"title"`
+			Description string            `json:"description"`
+			Sections    []json.RawMessage `json:"sections"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.OK || result.Data.Title == "" || result.Data.Description == "" || result.Data.Sections == nil {
+		t.Fatalf("homepage response is incomplete: %s", response.Body.String())
+	}
+	request = httptest.NewRequest("GET", "/?lang=fr", nil)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	for _, markup := range []string{`class="site-main page-home"`, `class="page-header text-center"`, `class="page-title">` + result.Data.Title, `class="page-lead">` + result.Data.Description} {
+		if !strings.Contains(response.Body.String(), markup) {
+			t.Errorf("localized homepage is missing %q", markup)
+		}
+	}
+}
+
+func TestHomepageLocaleKeysExistInEveryShippedLanguage(t *testing.T) {
+	for _, language := range i18n.Supported() {
+		request := httptest.NewRequest("GET", "/?lang="+language.Language, nil)
+		messages := i18n.Resolve(request).Messages
+		for _, key := range []string{"homepage.title", "homepage.description", "access.skip_main", "access.skip_navigation", "offline.title", "offline.heading", "offline.message", "offline.unavailable_title", "offline.unavailable_heading", "offline.unavailable_message", "offline.back", "update.available", "update.now", "update.later"} {
+			if messages[key] == "" {
+				t.Errorf("homepage or offline translation %q is missing for %s", key, language.Language)
+			}
+		}
+		if messages["homepage.title"] != messages["home.title"] || messages["homepage.description"] != messages["home.tagline"] {
+			t.Errorf("homepage translation changed existing localized meaning for %s", language.Language)
+		}
+	}
+}
+
+func TestOfflineHeadersOnlyMarkPublicPagesAndIncludeVariant(t *testing.T) {
+	if offlineEligible("future-page") || offlineEligible("search") || offlineEligible("dictionaries") {
+		t.Fatal("unknown or form pages were eligible for public offline caching")
+	}
+	if !offlineEligible("home") || !offlineEligible("entry") {
+		t.Fatal("known public pages were not eligible for offline caching")
+	}
+	handler := testHandler(t).Handler()
+	request := httptest.NewRequest("GET", "/?lang=fr", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Header().Get("X-Offline-Cache") != "public" {
+		t.Fatal("public homepage was not marked for offline caching")
+	}
+	if response.Header().Get("Vary") != "Cookie, Accept-Language" || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected offline cache headers: %v", response.Header())
+	}
+	variant := response.Header().Get("X-Offline-Variant")
+	if !strings.HasPrefix(variant, "dark.fr.") || !strings.Contains(response.Body.String(), `name="offline-variant" content="`+variant+`"`) {
+		t.Fatalf("offline variant missing from header or page: %q", variant)
+	}
+	request = httptest.NewRequest("GET", "/?lang=fr", nil)
+	request.AddCookie(&http.Cookie{Name: "dict_owner_token_example", Value: "sensitive"})
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Header().Get("X-Offline-Cache") != "" {
+		t.Fatal("page with owner cookie was marked for offline caching")
+	}
+	request = httptest.NewRequest("GET", "/search", nil)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Header().Get("X-Offline-Cache") != "" {
+		t.Fatal("page with its own form was marked for offline caching")
+	}
+}
+
+func TestServiceWorkerRetriesNavigationAndBuildsOfflinePage(t *testing.T) {
+	request := httptest.NewRequest("GET", "/service-worker.js", nil)
+	response := httptest.NewRecorder()
+	server := testHandler(t)
+	server.AssetStamp = "1.2.3-abcdef12-1733270400"
+	handler := server.Handler()
+	handler.ServeHTTP(response, request)
+	if response.Code != 200 {
+		t.Fatalf("service worker status = %d", response.Code)
+	}
+	for _, marker := range []string{"dict-cache-", "const CACHE_VERSION = '1.2.3-abcdef12-1733270400';", "cache.addAll(PRECACHE_ASSETS)", "OFFLINE_VARIANT", "clientMetadataKey(clientId, 'variant')", "clientMetadataKey(clientId, 'strings')", "event.clientId", "__offline/", "rest.slice(slash) + storedURL.search", "X-Offline-Cache", "async function fetchNavigation(request)", "return withTimeout(fetch(request), NAV_TIMEOUT_MS);", "self.navigator.onLine === false", "color-scheme", "http-equiv", "Back to the requested page", "SKIP_WAITING"} {
+		if !strings.Contains(response.Body.String(), marker) {
+			t.Errorf("service worker is missing %q", marker)
+		}
+	}
+
+	request = httptest.NewRequest("GET", "/static/app.js", nil)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	for _, marker := range []string{"updateAccepted = true", "hasDirtyForm()", "status-banner status-info", "controllerchange"} {
+		if !strings.Contains(response.Body.String(), marker) {
+			t.Errorf("application script is missing %q", marker)
+		}
+	}
+
+	request = httptest.NewRequest("GET", "/?lang=en", nil)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if !strings.Contains(response.Body.String(), `src="/static/app.js?v=1.2.3-abcdef12-1733270400"`) {
+		t.Fatal("homepage did not use the configured asset stamp")
+	}
+
+	for _, page := range []struct{ path, asset string }{
+		{"/server/docs/swagger", "/static/swagger-ui/swagger-ui-bundle.js?v=1.2.3-abcdef12-1733270400"},
+		{"/server/docs/graphql", "/static/graphiql/graphiql.min.js?v=1.2.3-abcdef12-1733270400"},
+	} {
+		request = httptest.NewRequest("GET", page.path, nil)
+		response = httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if !strings.Contains(response.Body.String(), page.asset) {
+			t.Errorf("%s did not use its configured asset stamp", page.path)
+		}
 	}
 }
 
@@ -120,7 +250,7 @@ func TestLanguageSelectorKeepsCurrentPathAndFilters(t *testing.T) {
 	request := httptest.NewRequest("GET", "/dictionaries?language=cs&content_type=dictionary&lang=es", nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	for _, content := range []string{`href="/dictionaries?content_type=dictionary&amp;lang=fr&amp;language=cs"`, `href="/search?lang=es"`, `aria-label="Navegación principal"`} {
+	for _, content := range []string{`href="/search?lang=es"`, `href="/dictionaries?lang=es"`, `aria-label="Navegación principal"`} {
 		if !strings.Contains(response.Body.String(), content) {
 			t.Errorf("localized navigation missing %q", content)
 		}
@@ -162,7 +292,7 @@ func TestGraphQLAndOpenAPIAgreeOnPublicFields(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
 		t.Fatal(err)
 	}
-	for _, contract := range []struct{ path, field string }{{"/api/v1/dictionaries", "dictionaries"}, {"/api/v1/definitions", "definitions"}, {"/api/v1/matches", "matches"}, {"/api/v1/entries", "entries"}} {
+	for _, contract := range []struct{ path, field string }{{"/api/v1/homepage", "-"}, {"/api/v1/dictionaries", "dictionaries"}, {"/api/v1/definitions", "definitions"}, {"/api/v1/matches", "matches"}, {"/api/v1/entries", "entries"}} {
 		get := document.Paths[contract.path]["get"]
 		if get["x-graphql-field"] != contract.field {
 			t.Errorf("%s GraphQL field = %v, want %s", contract.path, get["x-graphql-field"], contract.field)

@@ -38,8 +38,7 @@ func Defaults() Values {
 			"i18n":     map[string]any{"default_language": "en", "available_languages": []any{"en", "es", "fr", "de", "it", "ar"}},
 			"branding": map[string]any{"title": "dict", "tagline": "Self-hosted lexical reference", "content": map[string]any{"privacy": "", "terms": ""}},
 			"database": map[string]any{
-				"driver": "sqlite", "url": "", "host": "", "port": 0,
-				"name": "", "username": "", "token": "", "sslmode": "",
+				"driver": "sqlite", "url": "", "token": "",
 			},
 			"cache": map[string]any{
 				"url": "", "type": "memory", "host": "", "port": 6379,
@@ -430,7 +429,7 @@ func seedInitOnlyValues(serverValues, secretValues map[string]any) {
 
 func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 	databaseURL := os.Getenv("DATABASE_URL")
-	databaseVariables := []string{"DB_TYPE", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_DRIVER"}
+	databaseVariables := []string{"DB_TYPE", "DB_HOST", "DB_TOKEN", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_DRIVER"}
 	setVariables := nonemptyEnvironmentVariables(databaseVariables...)
 	if databaseURL != "" {
 		if len(setVariables) > 0 {
@@ -497,28 +496,26 @@ func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 				setNested(serverValues, "server.database.url", sqliteURL(host))
 			}
 		case "libsql":
-			setNested(serverValues, "server.database.host", strings.TrimPrefix(strings.TrimPrefix(host, "libsql://"), "https://"))
+			setNested(serverValues, "server.database.url", libSQLURL(host))
 		}
 	}
-	for _, variable := range []string{"DB_PORT", "DB_NAME", "DB_USER"} {
-		if os.Getenv(variable) != "" && (driver == "sqlite" || driver == "libsql") {
-			warnInitVariables("database variable is unused by the selected type", []string{variable})
-		}
+	ignored := nonemptyEnvironmentVariables("DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
+	if len(ignored) > 0 {
+		warnInitVariables("unsupported database environment variables ignored", ignored)
 	}
-	if value := os.Getenv("DB_PORT"); value != "" && driver != "sqlite" && driver != "libsql" {
-		if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {
-			setNested(serverValues, "server.database.port", port)
-		} else {
-			log.Printf("WARN: invalid DB_PORT ignored")
-		}
-	}
-	if password := os.Getenv("DB_PASSWORD"); password != "" {
+	if token := os.Getenv("DB_TOKEN"); token != "" {
 		if driver == "libsql" {
-			setNested(secretValues, "server.database.token", password)
+			setNested(secretValues, "server.database.token", token)
 		} else {
-			warnInitVariables("DB_PASSWORD is unused by the selected type", []string{"DB_PASSWORD"})
+			warnInitVariables("DB_TOKEN is unused by the selected type", []string{"DB_TOKEN"})
 		}
 	}
+}
+
+func libSQLURL(host string) string {
+	host = strings.TrimSpace(host)
+	host = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(host, "libsql://"), "https://"), "http://")
+	return "libsql://" + host
 }
 
 func seedCacheEnvironment(serverValues, secretValues map[string]any) {
@@ -536,6 +533,8 @@ func seedCacheEnvironment(serverValues, secretValues map[string]any) {
 			case "redis", "rediss":
 				setNested(serverValues, "server.cache.type", "redis")
 			case "valkey", "valkeys":
+				setNested(serverValues, "server.cache.type", "valkey")
+			case "unix":
 				setNested(serverValues, "server.cache.type", "valkey")
 			}
 		}
@@ -876,9 +875,6 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 	case "server.port", "dictd.port", "server.notifications.email.smtp.port", "server.cache.port":
 		port, ok := value.(int)
 		return ok && port >= 1 && port <= 65535
-	case "server.database.port":
-		port, ok := value.(int)
-		return ok && port >= 0 && port <= 65535
 	case "server.cache.db":
 		database, ok := value.(int)
 		return ok && database >= 0
@@ -1077,6 +1073,16 @@ func (v Values) Bool(path string, fallback bool) bool {
 		return fallback
 	}
 	return result
+}
+
+// OptionalBool returns a configured boolean and whether the key exists.
+func (v Values) OptionalBool(path string) (bool, bool) {
+	value, ok := v.value(path)
+	if !ok {
+		return false, false
+	}
+	result, ok := value.(bool)
+	return result, ok
 }
 
 func (v Values) value(path string) (any, bool) {

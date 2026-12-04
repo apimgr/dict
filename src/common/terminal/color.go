@@ -13,19 +13,11 @@ func AddColorFlag(flags *flag.FlagSet) *string {
 	return flags.String("color", "auto", "Color output: auto, on, off, or any truthy/falsey value")
 }
 
-func ColorEnabled(mode string, output io.Writer, noColor string, term string) bool {
-	file, ok := output.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return false
-	}
-	return ColorEnabledFor(mode, info.Mode()&os.ModeCharDevice != 0, noColor, term)
+func ColorEnabled(mode string, output io.Writer, noColor, term string, configured ...*bool) bool {
+	return ColorEnabledFor(mode, writerIsTerminal(output), noColor, term, configured...)
 }
 
-func ColorEnabledFor(mode string, stdoutIsTerminal bool, noColor, term string) bool {
+func ColorEnabledFor(mode string, stdoutIsTerminal bool, noColor, term string, configured ...*bool) bool {
 	if !stdoutIsTerminal || noColor != "" {
 		return false
 	}
@@ -39,7 +31,48 @@ func ColorEnabledFor(mode string, stdoutIsTerminal bool, noColor, term string) b
 			return enabled
 		}
 	}
-	return term != "dumb"
+	if value, ok := environmentBoolean("DICT_OUTPUT_COLOR"); ok {
+		return value
+	}
+	if len(configured) > 0 && configured[0] != nil {
+		return *configured[0]
+	}
+	return true
+}
+
+func EmojiEnabled(output io.Writer, noColor, term string, configured ...*bool) bool {
+	return EmojiEnabledFor(writerIsTerminal(output), noColor, term, configured...)
+}
+
+func EmojiEnabledFor(stdoutIsTerminal bool, noColor, term string, configured ...*bool) bool {
+	if !stdoutIsTerminal || noColor != "" || term == "dumb" {
+		return false
+	}
+	if value, ok := environmentBoolean("DICT_OUTPUT_EMOJI"); ok {
+		return value
+	}
+	if len(configured) > 0 && configured[0] != nil {
+		return *configured[0]
+	}
+	return true
+}
+
+func writerIsTerminal(output io.Writer) bool {
+	file, ok := output.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func environmentBoolean(name string) (bool, bool) {
+	value, ok := os.LookupEnv(name)
+	if !ok || value == "" {
+		return false, false
+	}
+	enabled, err := config.ParseBool(value, false)
+	return enabled, err == nil
 }
 
 func ValidateColorMode(mode string) bool {

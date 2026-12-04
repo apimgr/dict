@@ -5,7 +5,7 @@ import (
 	"io/fs"
 )
 
-//go:embed static/site.css static/graphiql/* static/swagger-ui/*
+//go:embed static/site.css static/app.js static/sw.js static/graphiql/* static/swagger-ui/*
 var staticFiles embed.FS
 
 var staticContent = subStatic()

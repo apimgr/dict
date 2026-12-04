@@ -97,6 +97,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	configuredColor, colorConfigured := settings.OptionalBool("output.color")
+	var colorSetting *bool
+	if colorConfigured {
+		colorSetting = &configuredColor
+	}
+	_ = terminal.ColorEnabled(*color, os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"), colorSetting)
+	configuredEmoji, emojiConfigured := settings.OptionalBool("output.emoji")
+	var emojiSetting *bool
+	if emojiConfigured {
+		emojiSetting = &configuredEmoji
+	}
+	_ = terminal.EmojiEnabled(os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"), emojiSetting)
 	configureTimezone()
 	defaultLanguage := settings.String("server.i18n.default_language", "en")
 	if !supportedLanguage(defaultLanguage) {
@@ -178,7 +190,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dictServer := &dictd.Server{Catalog: catalog, CommandTimeout: 30 * time.Second, MaxResponse: 8 << 20}
-	webApp := &server.Server{Catalog: catalog, DICT: catalog, Language: defaultLanguage, Pages: pageSettings(settings)}
+	webApp := &server.Server{
+		Catalog: catalog, DICT: catalog, Language: defaultLanguage,
+		AssetStamp: Version + "-" + CommitID + "-" + BuildEpoch,
+		Pages:      pageSettings(settings),
+	}
 	webServer := &http.Server{Handler: webApp.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	configManager.Watch(ctx, time.Second, func(values config.Values) {
 		webApp.SetPageSettings(pageSettings(values))

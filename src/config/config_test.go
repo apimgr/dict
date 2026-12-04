@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,7 +136,7 @@ func TestFirstRunSeedsSeparateDatabaseAndCacheSettings(t *testing.T) {
 	t.Setenv("DB_TYPE", "libsql")
 	t.Setenv("DATABASE_DRIVER", "sqlite")
 	t.Setenv("DB_HOST", "library.turso.io")
-	t.Setenv("DB_PASSWORD", "database-token")
+	t.Setenv("DB_TOKEN", "database-token")
 	t.Setenv("DB_PORT", "7777")
 	t.Setenv("CACHE_HOST", "cache.internal")
 	t.Setenv("CACHE_PORT", "6380")
@@ -153,11 +154,11 @@ func TestFirstRunSeedsSeparateDatabaseAndCacheSettings(t *testing.T) {
 	if got := settings.String("server.database.driver", ""); got != "libsql" {
 		t.Fatalf("database driver = %q, want DB_TYPE to win", got)
 	}
-	if got := settings.String("server.database.host", ""); got != "library.turso.io" {
-		t.Fatalf("database host = %q", got)
+	if got := settings.String("server.database.url", ""); got != "libsql://library.turso.io" {
+		t.Fatalf("database URL = %q, want URL built from DB_HOST", got)
 	}
 	if got := settings.String("server.database.token", ""); got != "database-token" {
-		t.Fatal("database password was not saved as a secret token")
+		t.Fatal("DB_TOKEN was not saved as a secret token")
 	}
 	if got := settings.String("server.cache.type", ""); got != "valkey" {
 		t.Fatalf("cache type = %q, want valkey from CACHE_HOST", got)
@@ -191,7 +192,7 @@ func TestDatabaseURLOverridesSeparateEnvironmentValues(t *testing.T) {
 	t.Setenv("DATABASE_URL", "libsql://reader:database-token@db.turso.io")
 	t.Setenv("DB_TYPE", "sqlite")
 	t.Setenv("DB_HOST", "/tmp/ignored.db")
-	t.Setenv("DB_PASSWORD", "ignored-secret")
+	t.Setenv("DB_TOKEN", "ignored-secret")
 	manager, err := NewManager(dir, Defaults())
 	if err != nil {
 		t.Fatal(err)
@@ -206,15 +207,12 @@ func TestDatabaseURLOverridesSeparateEnvironmentValues(t *testing.T) {
 	if got := settings.String("server.database.driver", ""); got != "libsql" {
 		t.Fatalf("database driver = %q, want inferred libsql", got)
 	}
-	if got := settings.String("server.database.host", ""); got != "" {
-		t.Fatalf("ignored DB_HOST was saved as %q", got)
-	}
 	secrets, err := os.ReadFile(filepath.Join(dir, "secrets.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(secrets), "ignored-secret") {
-		t.Fatal("DB_PASSWORD was used despite DATABASE_URL precedence")
+		t.Fatal("DB_TOKEN was used despite DATABASE_URL precedence")
 	}
 }
 
@@ -234,6 +232,45 @@ func TestUnsupportedDatabaseURLDoesNotSelectSQLite(t *testing.T) {
 	}
 	if got := settings.String("server.database.url", ""); got != os.Getenv("DATABASE_URL") {
 		t.Fatalf("rejected database URL = %q, want retained input", got)
+	}
+}
+
+func TestSQLiteDBHostBecomesFileURL(t *testing.T) {
+	dir := t.TempDir()
+	databasePath := filepath.Join(dir, "server.db")
+	t.Setenv("DB_HOST", databasePath)
+	manager, err := NewManager(filepath.Join(dir, "config"), Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.database.driver", ""); got != "sqlite" {
+		t.Fatalf("database driver = %q, want sqlite inferred from absolute path", got)
+	}
+	if got := settings.String("server.database.url", ""); got != (&url.URL{Scheme: "file", Path: databasePath}).String() {
+		t.Fatalf("database URL = %q, want file URL", got)
+	}
+}
+
+func TestUnixSocketCacheURLUsesValkey(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CACHE_URL", "unix://:cache-secret@/run/valkey/valkey.sock?db=3")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.cache.type", ""); got != "valkey" {
+		t.Fatalf("cache type = %q, want valkey for unix socket URL", got)
+	}
+	if got := settings.String("server.cache.url", ""); got != "unix://:cache-secret@/run/valkey/valkey.sock?db=3" {
+		t.Fatalf("cache URL = %q", got)
 	}
 }
 

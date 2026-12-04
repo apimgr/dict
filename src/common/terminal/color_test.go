@@ -6,6 +6,7 @@ import (
 )
 
 func TestColorEnabledHonorsStreamAndOverrides(t *testing.T) {
+	t.Setenv("DICT_OUTPUT_COLOR", "")
 	pipe, err := os.CreateTemp(t.TempDir(), "output")
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +45,32 @@ func TestColorEnabledHonorsStreamAndOverrides(t *testing.T) {
 	}
 	if ValidateColorMode("maybe") {
 		t.Fatal("invalid color value was accepted")
+	}
+}
+
+func TestOutputEnvironmentAndConfigAreGated(t *testing.T) {
+	configured := true
+	t.Setenv("DICT_OUTPUT_COLOR", "off")
+	if ColorEnabledFor("auto", true, "", "xterm", &configured) {
+		t.Fatal("DICT_OUTPUT_COLOR did not override config color")
+	}
+	t.Setenv("DICT_OUTPUT_COLOR", "on")
+	if ColorEnabledFor("auto", true, "1", "xterm", &configured) {
+		t.Fatal("DICT_OUTPUT_COLOR overrode NO_COLOR")
+	}
+	if ColorEnabledFor("auto", true, "", "dumb", &configured) {
+		t.Fatal("output config enabled color under TERM=dumb")
+	}
+	if EmojiEnabledFor(true, "1", "xterm", &configured) {
+		t.Fatal("emoji config overrode NO_COLOR")
+	}
+	t.Setenv("DICT_OUTPUT_EMOJI", "off")
+	if EmojiEnabledFor(true, "", "xterm", &configured) {
+		t.Fatal("DICT_OUTPUT_EMOJI did not override config")
+	}
+	t.Setenv("DICT_OUTPUT_EMOJI", "on")
+	if EmojiEnabledFor(true, "", "dumb", &configured) {
+		t.Fatal("DICT_OUTPUT_EMOJI enabled emojis under TERM=dumb")
 	}
 }
 
