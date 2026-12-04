@@ -556,12 +556,9 @@ func seedCacheEnvironment(serverValues, secretValues map[string]any) {
 		log.Printf("WARN: invalid CACHE_TYPE ignored")
 		return
 	}
-	if strings.HasPrefix(host, "unix://") {
-		seedURL(serverValues, secretValues, "server.cache.url", host)
-	} else {
-		setIfNonempty(serverValues, "server.cache.host", host)
-	}
-	if value := os.Getenv("CACHE_PORT"); value != "" {
+	setIfNonempty(serverValues, "server.cache.host", host)
+	socketHost := strings.HasPrefix(host, "unix://")
+	if value := os.Getenv("CACHE_PORT"); value != "" && !socketHost {
 		if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {
 			setNested(serverValues, "server.cache.port", port)
 		} else {

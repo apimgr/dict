@@ -45,8 +45,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   handling, maintenance behavior, time-zone handling, NEL sampling, and
   operator documentation required by `AI.md`. The `DB_*` and `CACHE_*`
   first-run seed values and credential-only `secrets.yml` filtering are in
-  place; the DB_HOST/DB_TOKEN mapping is aligned. Every-start environment
-  precedence, credential migration, and the SQLite mirror's outage journal,
+  place; Unix-socket `CACHE_HOST` is stored separately from its username,
+  password, and database, and ignores `CACHE_PORT`; the DB_HOST/DB_TOKEN
+  mapping is aligned. Database schema type mapping and the post-2038 timestamp
+  round-trip remain unimplemented with the database layer. Every-start
+  environment precedence, credential migration, and the SQLite mirror's outage journal,
   replay, conflict handling, and recovery sync remain. SQLite URL resolution
   to a plain path, query rejection, transaction rollback guarantees, and
   root privilege dropping before CLI/maintenance writes are also unimplemented;
@@ -55,6 +58,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   must drop to the service user. The current app has no database write helper
   or maintenance command yet. When server logging is added, retain real client
   IPs in server records and never send the raw address to a third party.
+- [ ] Implement the owner and token persistence/UI workflow required by
+  `AI.md`, including restore-with-link as one database transaction: move the
+  current owner's resources, relink its tokens and primary token, resolve
+  per-owner uniqueness conflicts, enforce the linked-token limit atomically,
+  and write the credential-free `token.merged` audit event. No owner, token,
+  or database implementation exists yet.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished.

@@ -64,7 +64,7 @@ After first run, change the saved value in the configuration files.
 | `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | `DB_TYPE` selects SQLite or libSQL; `DB_HOST` builds the SQLite file or libSQL URL; `DB_TOKEN` seeds `server.database.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
 | `DATABASE_URL` | `server.database.url`; credential-bearing URLs go to `secrets.yml` |
 | `CACHE_URL` | `server.cache.url`; accepts Valkey, Redis, or Unix socket URLs; credential-bearing URLs go to `secrets.yml` |
-| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `server.cache` settings when `CACHE_URL` is unset. `CACHE_PASSWORD` is stored in `secrets.yml`. |
+| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `server.cache` settings when `CACHE_URL` is unset. `CACHE_HOST` accepts a Unix socket such as `unix:///run/valkey/valkey.sock`; it is stored as `host`, so the username, password, and database still apply. `CACHE_PORT` is ignored for a socket. `CACHE_PASSWORD` is stored in `secrets.yml`. |
 | `I2P_ENABLED` | `server.i2p.enabled` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | SMTP connection settings in `server.yml` |
 | `SMTP_PASSWORD` | `server.notifications.email.smtp.password` in `secrets.yml` |

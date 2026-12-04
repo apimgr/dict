@@ -274,6 +274,51 @@ func TestUnixSocketCacheURLUsesValkey(t *testing.T) {
 	}
 }
 
+func TestUnixSocketCacheHostKeepsSeparateCredentialsAndDatabase(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CACHE_HOST", "unix:///run/valkey/valkey.sock")
+	t.Setenv("CACHE_PORT", "6380")
+	t.Setenv("CACHE_DB", "3")
+	t.Setenv("CACHE_USER", "dict")
+	t.Setenv("CACHE_PASSWORD", "socket-secret")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.cache.host", ""); got != "unix:///run/valkey/valkey.sock" {
+		t.Fatalf("cache host = %q", got)
+	}
+	if got := settings.String("server.cache.url", ""); got != "" {
+		t.Fatalf("cache URL = %q, want empty", got)
+	}
+	if got := settings.Int("server.cache.port", 0); got != 6379 {
+		t.Fatalf("cache port = %d, want default because socket hosts ignore CACHE_PORT", got)
+	}
+	if got := settings.Int("server.cache.db", -1); got != 3 {
+		t.Fatalf("cache database = %d, want 3", got)
+	}
+	if got := settings.String("server.cache.username", ""); got != "dict" {
+		t.Fatalf("cache username = %q, want dict", got)
+	}
+	if got := settings.String("server.cache.password", ""); got != "socket-secret" {
+		t.Fatal("cache password was not preserved as a separate secret")
+	}
+	serverFile, err := os.ReadFile(filepath.Join(dir, "server.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(serverFile), "socket-secret") {
+		t.Fatal("cache password was written to server.yml")
+	}
+	if !strings.Contains(string(serverFile), "unix:///run/valkey/valkey.sock") {
+		t.Fatal("cache socket host was not written to server.yml")
+	}
+}
+
 func TestConnectionHasCredentialFindsPasswordOnlyUserInfo(t *testing.T) {
 	for _, value := range []string{
 		"valkey://:password@cache:6379/0",
