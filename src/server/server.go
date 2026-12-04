@@ -78,14 +78,22 @@ type pageData struct {
 type homepageData struct {
 	Title       string            `json:"title"`
 	Description string            `json:"description"`
+	Actions     []homepageAction  `json:"actions"`
 	Sections    []homepageSection `json:"sections"`
+}
+
+type homepageAction struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	URL     string `json:"url"`
+	Primary bool   `json:"primary"`
 }
 
 type homepageSection struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
 	Description string         `json:"description"`
-	Items       []homepageItem `json:"items"`
+	Items       []homepageItem `json:"items,omitempty"`
 }
 
 type homepageItem struct {
@@ -113,7 +121,7 @@ type lookupEntry struct {
 var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"join": strings.Join, "urlquery": url.QueryEscape, "count": func(pattern string, n int) string { return fmt.Sprintf(pattern, n) }}).Parse(`<!doctype html>
 <html lang="{{.Lang}}" dir="{{.Dir}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="offline-variant" content="{{.OfflineVariant}}"><meta name="offline-title" content="{{index .T "offline.title"}}"><meta name="offline-heading" content="{{index .T "offline.heading"}}"><meta name="offline-message" content="{{index .T "offline.message"}}"><meta name="offline-unavailable-title" content="{{index .T "offline.unavailable_title"}}"><meta name="offline-unavailable-heading" content="{{index .T "offline.unavailable_heading"}}"><meta name="offline-unavailable-message" content="{{index .T "offline.unavailable_message"}}"><meta name="offline-back" content="{{index .T "offline.back"}}"><meta name="update-available" content="{{index .T "update.available"}}"><meta name="update-now" content="{{index .T "update.now"}}"><meta name="update-later" content="{{index .T "update.later"}}"><title>{{index .T .Title}} · dict</title><link rel="stylesheet" href="/static/site.css?v={{.AssetStamp}}"></head>
 <body><a class="skip-link" href="#main-content">{{index .T "access.skip_main"}}</a><a class="skip-link" href="#navigation">{{index .T "access.skip_navigation"}}</a><header class="site-header"><a class="site-brand" href="/?lang={{.Lang}}">dict</a><nav class="nav-links" id="navigation" aria-label="{{index .T "nav.primary"}}"><a href="/?lang={{.Lang}}">{{index .T "nav.home"}}</a><a href="/search?lang={{.Lang}}">{{index .T "nav.search"}}</a><a href="/dictionaries?lang={{.Lang}}">{{index .T "nav.dictionaries"}}</a></nav></header>
-{{if eq .Page "home"}}<main id="main-content" class="site-main page-home"><div class="container stack"><header class="page-header text-center"><h1 class="page-title">{{.Homepage.Title}}</h1><p class="page-lead">{{.Homepage.Description}}</p></header>{{range .Homepage.Sections}}{{$section := .}}<section class="section-card stack" id="homepage-section-{{$section.ID}}" aria-labelledby="homepage-section-title-{{$section.ID}}"><h2 id="homepage-section-title-{{$section.ID}}">{{$section.Title}}</h2><p class="text-muted">{{$section.Description}}</p><ul class="hub-list grid">{{range $section.Items}}<li class="hub-item"><a class="hub-link" id="homepage-item-{{$section.ID}}-{{.ID}}" href="{{.URL}}"><span class="hub-title">{{.Label}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}</ul></section>{{end}}</div></main>{{else}}<main id="main-content" class="site-main"><div class="container stack"><header class="page-header"><h1 class="page-title">{{index .T .Title}}</h1></header>
+{{if eq .Page "home"}}<main id="main-content" class="site-main page-home"><div class="container stack"><header class="page-header text-center"><h1 class="page-title">{{.Homepage.Title}}</h1><p class="page-lead">{{.Homepage.Description}}</p>{{if .Homepage.Actions}}<div class="cluster">{{range .Homepage.Actions}}<a class="btn {{if .Primary}}btn-primary{{else}}btn-secondary{{end}} btn-lg" id="homepage-action-{{.ID}}" href="{{.URL}}">{{.Label}}</a>{{end}}</div>{{end}}</header>{{range .Homepage.Sections}}{{$section := .}}<section class="section-card stack" id="homepage-section-{{$section.ID}}" aria-labelledby="homepage-section-title-{{$section.ID}}"><h2 id="homepage-section-title-{{$section.ID}}">{{$section.Title}}</h2><p class="text-muted">{{$section.Description}}</p><ul class="hub-list grid">{{range $section.Items}}<li class="hub-item"><a class="hub-link" id="homepage-item-{{$section.ID}}-{{.ID}}" href="{{.URL}}"><span class="hub-title">{{.Label}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}</ul></section>{{end}}</div></main>{{else}}<main id="main-content" class="site-main"><div class="container stack"><header class="page-header"><h1 class="page-title">{{index .T .Title}}</h1></header>
 {{if eq .Page "about"}}<p>{{index .T "home.tagline"}}</p><p>{{index .T "about.description"}}</p><h2>{{index .T "about.features"}}</h2><ul><li>{{index .T "about.feature.dict"}}</li><li>{{index .T "about.feature.web"}}</li><li>{{index .T "about.feature.sources"}}</li><li>{{index .T "about.feature.offline"}}</li></ul><p><a href="/server/help?lang={{.Lang}}">{{index .T "nav.help"}}</a> · <a href="/server/docs/swagger?lang={{.Lang}}">{{index .T "help.openapi"}}</a></p><h2>{{index .T "footer.attributions"}}</h2>{{end}}
 {{if eq .Page "help"}}<p>{{index .T "help.intro"}}</p><h2>{{index .T "help.api"}}</h2><ul><li><code>GET /api/v1/dictionaries?language=en</code> — {{index .T "help.dictionaries"}}</li><li><code>GET /api/v1/definitions?term=hello</code> — {{index .T "help.definitions"}}</li><li><code>GET /api/v1/matches?term=hello&amp;strategy=prefix</code> — {{index .T "help.matches"}}</li><li><code>GET /api/v1/entries?database=eng-fra&amp;headword=hello</code> — {{index .T "help.entries"}}</li></ul><p><a href="/server/docs/swagger?lang={{.Lang}}">{{index .T "help.openapi"}}</a> · <a href="/server/docs/graphql?lang={{.Lang}}">{{index .T "help.graphql"}}</a></p><h2>{{index .T "help.dict_title"}}</h2><p><code>SHOW DB</code></p><p><code>DEFINE ! &quot;hello&quot;</code></p><p><code>QUIT</code></p><p>{{index .T "help.readonly"}}</p><h2>{{index .T "help.faq"}}</h2><dl><dt>{{index .T "help.faq.offline_question"}}</dt><dd>{{index .T "help.faq.offline_answer"}}</dd><dt>{{index .T "help.faq.readonly_question"}}</dt><dd>{{index .T "help.faq.readonly_answer"}}</dd></dl>{{end}}
 {{if eq .Page "privacy"}}<section><h2>{{index .T "privacy.processing_title"}}</h2><p>{{index .T "privacy.processing"}}</p><p>{{index .T "privacy.logs"}}</p>{{if .Pages.StoredOnServer}}<p>{{index .T "privacy.stored_yes"}}</p>{{else}}<p>{{index .T "privacy.stored_no"}}</p>{{end}}<h2>{{index .T "privacy.cookies_title"}}</h2><p>{{index .T "privacy.cookies"}}</p>{{if .Pages.Cookies}}<ul aria-label="{{index .T "privacy.cookies_title"}}">{{range .Pages.Cookies}}<li>{{.}}</li>{{end}}</ul>{{end}}<h2>{{index .T "privacy.sharing_title"}}</h2><p>{{index .T "privacy.sharing"}}</p>{{if .Pages.Sharing}}<ul aria-label="{{index .T "privacy.sharing_title"}}">{{range .Pages.Sharing}}<li>{{.}}</li>{{end}}</ul>{{end}}{{if .Pages.ThirdParty}}<ul aria-label="{{index .T "privacy.sharing_title"}}">{{range .Pages.ThirdParty}}<li>{{.}}</li>{{end}}</ul>{{end}}<p>{{if .Pages.DataSold}}{{index .T "privacy.sold_yes"}}{{else}}{{index .T "privacy.sold_no"}}{{end}}</p><h2>{{index .T "privacy.retention_title"}}</h2><p>{{if .Pages.Retention}}{{.Pages.Retention}}{{else}}{{index .T "privacy.retention"}}{{end}}</p>{{if .Pages.PrivacyContent}}<h2>{{index .T "privacy.operator_content"}}</h2><p>{{.Pages.PrivacyContent}}</p>{{end}}</section>{{end}}
@@ -216,16 +224,17 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	locale := i18n.Resolve(r)
-	data := s.homepage(locale.Messages)
+	data := s.homepage(locale.Messages, locale.Meta.Language)
 	s.render(w, r, pageData{Page: "home", Title: "home.title", Homepage: data})
 }
 
 func (s *Server) apiHomepage(w http.ResponseWriter, r *http.Request) {
-	data := s.homepage(i18n.Resolve(r).Messages)
+	locale := i18n.Resolve(r)
+	data := s.homepage(locale.Messages, locale.Meta.Language)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": data})
 }
 
-func (s *Server) homepage(messages map[string]string) homepageData {
+func (s *Server) homepage(messages map[string]string, language string) homepageData {
 	title := messages["homepage.title"]
 	if title == "" {
 		title = strings.ReplaceAll(messages["home.title"], "{project_name}", "dict")
@@ -234,7 +243,11 @@ func (s *Server) homepage(messages map[string]string) homepageData {
 	if description == "" {
 		description = messages["home.tagline"]
 	}
-	return homepageData{Title: title, Description: description, Sections: []homepageSection{}}
+	return homepageData{
+		Title: title, Description: description,
+		Actions: []homepageAction{{ID: "search", Label: messages["homepage.actions.search.label"], URL: "/search?lang=" + url.QueryEscape(language), Primary: true}},
+		Sections: []homepageSection{},
+	}
 }
 
 func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {

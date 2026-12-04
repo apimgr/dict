@@ -49,19 +49,29 @@ func TestHomepageAPIAndHTMLShareLocalizedContent(t *testing.T) {
 		Data struct {
 			Title       string            `json:"title"`
 			Description string            `json:"description"`
+			Actions     []struct {
+				ID      string `json:"id"`
+				Label   string `json:"label"`
+				URL     string `json:"url"`
+				Primary bool   `json:"primary"`
+			} `json:"actions"`
 			Sections    []json.RawMessage `json:"sections"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !result.OK || result.Data.Title == "" || result.Data.Description == "" || result.Data.Sections == nil {
+	if !result.OK || result.Data.Title == "" || result.Data.Description == "" || result.Data.Sections == nil || len(result.Data.Actions) != 1 {
 		t.Fatalf("homepage response is incomplete: %s", response.Body.String())
+	}
+	action := result.Data.Actions[0]
+	if action.ID != "search" || action.URL != "/search?lang=fr" || action.Label != "Rechercher dans les dictionnaires" || !action.Primary {
+		t.Fatalf("homepage action is incorrect: %#v", action)
 	}
 	request = httptest.NewRequest("GET", "/?lang=fr", nil)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	for _, markup := range []string{`class="site-main page-home"`, `class="page-header text-center"`, `class="page-title">` + result.Data.Title, `class="page-lead">` + result.Data.Description} {
+	for _, markup := range []string{`class="site-main page-home"`, `class="page-header text-center"`, `class="page-title">` + result.Data.Title, `class="page-lead">` + result.Data.Description, `class="btn btn-primary btn-lg" id="homepage-action-search" href="/search?lang=fr">` + action.Label + `</a>`} {
 		if !strings.Contains(response.Body.String(), markup) {
 			t.Errorf("localized homepage is missing %q", markup)
 		}
@@ -72,7 +82,7 @@ func TestHomepageLocaleKeysExistInEveryShippedLanguage(t *testing.T) {
 	for _, language := range i18n.Supported() {
 		request := httptest.NewRequest("GET", "/?lang="+language.Language, nil)
 		messages := i18n.Resolve(request).Messages
-		for _, key := range []string{"homepage.title", "homepage.description", "access.skip_main", "access.skip_navigation", "offline.title", "offline.heading", "offline.message", "offline.unavailable_title", "offline.unavailable_heading", "offline.unavailable_message", "offline.back", "update.available", "update.now", "update.later"} {
+		for _, key := range []string{"homepage.title", "homepage.description", "homepage.actions.search.label", "access.skip_main", "access.skip_navigation", "offline.title", "offline.heading", "offline.message", "offline.unavailable_title", "offline.unavailable_heading", "offline.unavailable_message", "offline.back", "update.available", "update.now", "update.later"} {
 			if messages[key] == "" {
 				t.Errorf("homepage or offline translation %q is missing for %s", key, language.Language)
 			}
@@ -288,6 +298,11 @@ func TestGraphQLAndOpenAPIAgreeOnPublicFields(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	var document struct {
 		Paths map[string]map[string]map[string]interface{} `json:"paths"`
+		Components struct {
+			Schemas map[string]struct {
+				Required []string `json:"required"`
+			} `json:"schemas"`
+		} `json:"components"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
 		t.Fatal(err)
@@ -296,6 +311,16 @@ func TestGraphQLAndOpenAPIAgreeOnPublicFields(t *testing.T) {
 		get := document.Paths[contract.path]["get"]
 		if get["x-graphql-field"] != contract.field {
 			t.Errorf("%s GraphQL field = %v, want %s", contract.path, get["x-graphql-field"], contract.field)
+		}
+	}
+	for _, field := range []string{"title", "description", "actions", "sections"} {
+		if !contains(document.Components.Schemas["Homepage"].Required, field) {
+			t.Errorf("OpenAPI Homepage schema does not require %q", field)
+		}
+	}
+	for _, field := range []string{"id", "label", "url", "primary"} {
+		if !contains(document.Components.Schemas["HomepageAction"].Required, field) {
+			t.Errorf("OpenAPI HomepageAction schema does not require %q", field)
 		}
 	}
 }

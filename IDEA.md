@@ -25,14 +25,16 @@ maintainer_name: apimgr
 
 ### Homepage
 
-- `title`: `Offline dictionary`
-- `description`: `Search read-only dictionaries and lexical references hosted on this server.`
-- `actions`:
-  - `id`: `search`
-    `label`: `Search dictionaries`
-    `url`: `/search`
-    `primary`: `true`
-- `sections`: none
+```yaml
+title: Offline dictionary
+description: Search read-only dictionaries and lexical references hosted on this server.
+actions:
+  - id: search
+    label: Search dictionaries
+    url: /search
+    primary: true
+sections: []
+```
 
 ### Roles & permissions
 

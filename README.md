@@ -67,8 +67,8 @@ configure the DICT listener with `--dict-address`, `--dict-port`, or the
 ## HTTP API
 
 `GET /api/v1/homepage` returns the localized homepage title, description,
-actions, and section data used by `/`. Other read-only lookup routes are listed in
-[IDEA.md](IDEA.md#api-routes) and the live OpenAPI document at
+actions, and section data used by `/`. Other read-only lookup routes are listed
+in [IDEA.md](IDEA.md#api-routes) and the live OpenAPI document at
 `/api/v1/server/swagger`.
 
 ## License

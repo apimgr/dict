@@ -50,7 +50,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   replay, conflict handling, and recovery sync remain. SQLite URL resolution
   to a plain path, query rejection, transaction rollback guarantees, and
   root privilege dropping before CLI/maintenance writes are also unimplemented;
-  the current app has no database write helper or maintenance command yet.
+  only binary replacement during `--update yes` or the install step of
+  `--maintenance update` may stay root; all other update and maintenance work
+  must drop to the service user. The current app has no database write helper
+  or maintenance command yet. When server logging is added, retain real client
+  IPs in server records and never send the raw address to a third party.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished.
@@ -67,14 +71,15 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Finish search and entry behavior required by `AI.md`.
 - [ ] Complete the shared template shell, navigation current-page and drawer
   behavior, preferences/theme and cookie controls, and CSS catalog/layer lint
-  required by the latest `AI.md`. The localized homepage API/HTML contract and
+  required by the latest `AI.md`. The localized homepage API/HTML contract now
+  includes the configured search action and an empty section list; the
   public-page service-worker cache, retry, variant, fallback, and update
-  behavior are implemented, including a single shared timeout budget for both
-  navigation attempts; IDEA.md currently defines no homepage sections, so the
-  localized title and description are shown with an empty sections array.
-  Consent controls and their checkbox contract, the feature-row class and
-  stylesheet catalog rules, generated `runtime.css`, required `X-Build`
-  API/SSE responses, and page recovery checks remain.
+  behavior includes one shared timeout budget for both navigation attempts.
+  Functional homepage component sections are not implemented; the current
+  IDEA.md declares none. Consent controls and their checkbox contract,
+  credential-safe copy controls, the feature-row class and stylesheet catalog
+  rules, generated `runtime.css`, required `X-Build` API/SSE responses, and
+  page recovery checks remain.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
@@ -90,6 +95,8 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Implement required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
   watchdog behavior, rollback, and minimum one-minute cache pruning interval.
+  Only the binary-replacement step of an update may run as root; update checks,
+  branch selection, and state writes run as the service user.
 
 ## 6. Finish release readiness
 
