@@ -66,7 +66,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   or database implementation exists yet.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
-  use and actual color application across commands are unfinished.
+  use and actual color application across commands are unfinished. The server
+  startup banner now renders the seven localized lines and width-based layouts;
+  finish live terminal-width/SIGWINCH detection, synchronization with a shared
+  console logger, overlay and SMTP startup integration, and first-start token
+  disclosure when those subsystems exist.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied.
 
@@ -88,7 +92,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   IDEA.md declares none. Consent controls and their checkbox contract,
   credential-safe copy controls, the feature-row class and stylesheet catalog
   rules, generated `runtime.css`, required `X-Build` API/SSE responses, and
-  page recovery checks remain.
+  page recovery checks remain. The latest theme JavaScript contract also
+  requires posting the CSRF-protected preference form with `fetch` before
+  changing the live theme class; no theme preference route or form exists yet.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
