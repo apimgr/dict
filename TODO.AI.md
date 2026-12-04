@@ -25,9 +25,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   now uses ordered `server.d/` drop-ins, migrates or reads legacy `yaml.d/`,
   applies lower-layer fallback for null/empty/invalid values, seeds the listed
   init-only environment values on first run, and creates private
-  `server.yml`/`secrets.yml`. Symlink containment, per-file last-good retention,
-  config/assets reload, and listener precedence are implemented. The operator
-  guide documents this implemented subset; its full key reference is unfinished.
+  `server.yml`/`secrets.yml`. Symlinked config directories and config files are
+  followed, including dangling app-owned config links, and nested drop-in and
+  asset links are read without changing target permissions. Per-file last-good
+  retention, config/assets reload, and listener precedence are implemented.
+  Still apply the full symlink rules to every app-owned path, implement
+  credential migration into `secrets.yml`, source-aware writes and `--config`
+  source output, complete legacy-key migration, and finish Windows ACL behavior.
+  The operator guide documents this implemented subset; its full key reference
+  is unfinished.
 - [ ] Complete remaining server flags and workflows: baseurl, service
   install/control, daemon mode, first-run setup, and maintenance/update
   commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
@@ -35,9 +41,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   Unix PID creation/stale detection/identity checks/cleanup, container and
   Windows PID skips, and the local HTTP/DICT status probe are implemented;
   finish PID ownership/platform status details and full signal-handler behavior.
-- [ ] Complete security, logging, health, limits, cache/database defaults,
-  maintenance behavior, time-zone handling, NEL sampling, and operator
-  documentation required by `AI.md`.
+- [ ] Complete security, logging, health, limits, database/cache connection
+  handling, maintenance behavior, time-zone handling, NEL sampling, and
+  operator documentation required by `AI.md`. The `DB_*` and `CACHE_*`
+  first-run seed values and credential-only `secrets.yml` filtering are in
+  place; every-start environment precedence and credential migration remain.
+- [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
+  parsing are implemented, but config and `DICT_OUTPUT_COLOR` overrides,
+  `DICT_OUTPUT_EMOJI`, emoji gating, and actual color application across
+  commands are unfinished.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied.
 
@@ -62,10 +74,13 @@ and the first test/lint/build gates are not listed as unfinished work.
   `DICT_OUTPUT_FORMAT`, `DICT_OUTPUT_COLOR`, and `DICT_DEBUG` as client
   environment overrides; do not add a generic `DICT_*` mapping.
 - [ ] Implement required update and service-management workflows for each
-  supported operating system.
+  supported operating system, including the Windows per-user updater and
+  watchdog behavior, rollback, and minimum one-minute cache pruning interval.
 
 ## 6. Finish release readiness
 
+- [ ] Complete required build metadata declarations for both server and client
+  binaries, including the build date expected by the Go conventions.
 - [ ] Complete operational/security documentation, dependency and embedded
   asset attribution review, packaging, and release checks.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant

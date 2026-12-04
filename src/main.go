@@ -69,7 +69,7 @@ func run() error {
 	showStatus := flag.Bool("status", false, "check local HTTP and DICT listeners")
 	flag.Parse()
 	if !terminal.ValidateColorMode(*color) {
-		return errors.New("--color must be auto, yes, or no")
+		return errors.New("--color must be auto or a truthy/falsey value (for example on or off)")
 	}
 	_ = terminal.ColorEnabled(*color, os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"))
 	if *shell != "" {

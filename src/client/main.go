@@ -72,7 +72,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return err
 	}
 	if !terminal.ValidateColorMode(*color) {
-		return errors.New("--color must be auto, yes, or no")
+		return errors.New("--color must be auto or a truthy/falsey value (for example on or off)")
 	}
 	_ = terminal.ColorEnabled(*color, stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"))
 	if *debug {
@@ -475,7 +475,7 @@ func printHelp(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  --language CODE                    Filter dictionary list by language")
 	_, _ = fmt.Fprintln(w, "  --lang CODE                        Set interface language")
 	_, _ = fmt.Fprintln(w, "  --shell SHELL                      Generate bash, zsh, or fish completions")
-	_, _ = fmt.Fprintln(w, "  --color auto|yes|no                Control color output")
+	_, _ = fmt.Fprintln(w, "  --color auto|on|off                Control color output (or use any truthy/falsey value)")
 	_, _ = fmt.Fprintln(w, "  --debug                            Enable debug output")
 	_, _ = fmt.Fprintln(w, "  -h, --help                         Show help")
 	_, _ = fmt.Fprintln(w, "  -v, --version                      Show version")

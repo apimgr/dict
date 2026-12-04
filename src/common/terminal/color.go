@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/apimgr/dict/src/config"
 )
 
 func AddColorFlag(flags *flag.FlagSet) *string {
-	return flags.String("color", "auto", "Color output: auto, yes, or no")
+	return flags.String("color", "auto", "Color output: auto, on, off, or any truthy/falsey value")
 }
 
 func ColorEnabled(mode string, output io.Writer, noColor string, term string) bool {
@@ -17,29 +19,35 @@ func ColorEnabled(mode string, output io.Writer, noColor string, term string) bo
 		return false
 	}
 	info, err := file.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+	if err != nil {
 		return false
 	}
-	mode = strings.ToLower(mode)
-	if mode == "no" {
+	return ColorEnabledFor(mode, info.Mode()&os.ModeCharDevice != 0, noColor, term)
+}
+
+func ColorEnabledFor(mode string, stdoutIsTerminal bool, noColor, term string) bool {
+	if !stdoutIsTerminal || noColor != "" {
 		return false
 	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
 	if term == "dumb" {
-		return mode == "yes"
+		return mode == "on"
 	}
-	if mode == "yes" {
-		return true
+	if mode != "" && mode != "auto" {
+		enabled, err := config.ParseBool(mode, false)
+		if err == nil {
+			return enabled
+		}
 	}
-	return noColor == ""
+	return term != "dumb"
 }
 
 func ValidateColorMode(mode string) bool {
-	switch strings.ToLower(mode) {
-	case "auto", "yes", "no":
+	if strings.EqualFold(strings.TrimSpace(mode), "auto") {
 		return true
-	default:
-		return false
 	}
+	_, err := config.ParseBool(mode, false)
+	return err == nil
 }
 
 func HasCommandHelp(args []string, command string) bool {

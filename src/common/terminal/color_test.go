@@ -15,20 +15,36 @@ func TestColorEnabledHonorsStreamAndOverrides(t *testing.T) {
 		t.Fatal("color enabled for file output")
 	}
 
-	if !ColorEnabled("yes", os.Stdout, "1", "dumb") && isTerminal(os.Stdout) {
-		t.Fatal("explicit color should override NO_COLOR and TERM=dumb on a terminal")
+	if ColorEnabledFor("on", true, "1", "dumb") {
+		t.Fatal("NO_COLOR must disable color even with --color=on")
 	}
-	if ColorEnabled("auto", os.Stdout, "1", "xterm") && isTerminal(os.Stdout) {
+	if !ColorEnabledFor("on", true, "", "dumb") {
+		t.Fatal("--color=on should enable ANSI on a TTY under TERM=dumb")
+	}
+	for _, value := range []string{"yes", "true", "1"} {
+		if ColorEnabledFor(value, true, "", "dumb") {
+			t.Errorf("truthy alias %q must not override TERM=dumb", value)
+		}
+	}
+	if ColorEnabledFor("auto", true, "1", "xterm") {
 		t.Fatal("auto color ignored NO_COLOR")
 	}
-	if ColorEnabled("no", os.Stdout, "", "xterm") && isTerminal(os.Stdout) {
-		t.Fatal("color=no enabled ANSI output")
+	if ColorEnabledFor("off", true, "", "xterm") {
+		t.Fatal("color=off enabled ANSI output")
 	}
-}
-
-func isTerminal(file *os.File) bool {
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	for _, value := range []string{"yes", "true", "1", "enabled"} {
+		if !ValidateColorMode(value) || !ColorEnabledFor(value, true, "", "xterm") {
+			t.Errorf("truthy color value %q was not accepted", value)
+		}
+	}
+	for _, value := range []string{"no", "false", "0", "disabled"} {
+		if !ValidateColorMode(value) || ColorEnabledFor(value, true, "", "xterm") {
+			t.Errorf("falsey color value %q was not accepted", value)
+		}
+	}
+	if ValidateColorMode("maybe") {
+		t.Fatal("invalid color value was accepted")
+	}
 }
 
 func TestShellCompletion(t *testing.T) {

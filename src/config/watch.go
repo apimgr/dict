@@ -75,29 +75,43 @@ func fingerprint(directory, dropDir string) (string, error) {
 			continue
 		}
 		path := filepath.Join(dropDir, name)
+		paths = append(paths, path)
 		if entry.Type()&os.ModeSymlink != 0 {
 			resolved, err := filepath.EvalSymlinks(path)
 			if err != nil {
 				continue
 			}
-			relative, err := filepath.Rel(dropDir, resolved)
-			if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-				continue
-			}
-			path = resolved
+			logConfigurationSymlink(path, resolved)
+			paths = append(paths, resolved)
 		}
-		paths = append(paths, path)
 	}
 	assets := filepath.Join(directory, "assets")
-	err = filepath.WalkDir(assets, func(path string, entry fs.DirEntry, walkErr error) error {
+	assetRoot := assets
+	assetInfo, statErr := os.Lstat(assets)
+	if statErr == nil && assetInfo.Mode()&os.ModeSymlink != 0 {
+		resolved, resolveErr := filepath.EvalSymlinks(assets)
+		if resolveErr == nil {
+			logConfigurationSymlink(assets, resolved)
+			paths = append(paths, assets, resolved)
+			assetRoot = resolved
+		}
+	}
+	err = filepath.WalkDir(assetRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if errors.Is(walkErr, fs.ErrNotExist) {
 			return filepath.SkipDir
 		}
 		if walkErr != nil {
 			return walkErr
 		}
-		if path != assets {
+		if path != assetRoot {
 			paths = append(paths, path)
+			if entry.Type()&os.ModeSymlink != 0 {
+				resolved, err := filepath.EvalSymlinks(path)
+				if err == nil {
+					logConfigurationSymlink(path, resolved)
+					paths = append(paths, resolved)
+				}
+			}
 		}
 		return nil
 	})

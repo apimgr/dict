@@ -37,8 +37,14 @@ func Defaults() Values {
 			"i2p":      map[string]any{"enabled": i2pEnabled},
 			"i18n":     map[string]any{"default_language": "en", "available_languages": []any{"en", "es", "fr", "de", "it", "ar"}},
 			"branding": map[string]any{"title": "dict", "tagline": "Self-hosted lexical reference", "content": map[string]any{"privacy": "", "terms": ""}},
-			"database": map[string]any{"driver": "sqlite", "url": ""},
-			"cache":    map[string]any{"url": ""},
+			"database": map[string]any{
+				"driver": "sqlite", "url": "", "host": "", "port": 0,
+				"name": "", "username": "", "token": "", "sslmode": "",
+			},
+			"cache": map[string]any{
+				"url": "", "type": "memory", "host": "", "port": 6379,
+				"db": 0, "username": "", "password": "", "tls": false,
+			},
 			"notifications": map[string]any{"email": map[string]any{
 				"smtp": map[string]any{"host": "", "port": 587, "username": "", "password": "", "tls": "auto"},
 				"from": map[string]any{"name": "dict", "email": ""},
@@ -130,12 +136,7 @@ func (m *Manager) Load() (Values, error) {
 					log.Printf("ERROR: ignoring configuration drop-in %s: %v", path, resolveErr)
 					continue
 				}
-				relative, relErr := filepath.Rel(dropDir, resolved)
-				if relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-					log.Printf("ERROR: ignoring configuration drop-in %s: symlink target is outside %s", path, dropDir)
-					continue
-				}
-				path = resolved
+				logConfigurationSymlink(path, resolved)
 			}
 			paths = append(paths, path)
 		}
@@ -162,6 +163,9 @@ func (m *Manager) Load() (Values, error) {
 		} else {
 			m.lastGood[path] = cloneMap(map[string]any(values))
 		}
+		if path == filepath.Join(dir, "secrets.yml") {
+			values = filterSecretValues(values, "")
+		}
 		merge(result, values, map[string]any(defaults))
 	}
 	for path := range m.lastGood {
@@ -170,6 +174,57 @@ func (m *Manager) Load() (Values, error) {
 		}
 	}
 	return result, nil
+}
+
+func filterSecretValues(values map[string]any, prefix string) map[string]any {
+	filtered := make(map[string]any)
+	for key, value := range values {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+		if nested, ok := value.(map[string]any); ok {
+			child := filterSecretValues(nested, path)
+			if len(child) > 0 {
+				filtered[key] = child
+			}
+			continue
+		}
+		if isSecretConfigKey(path, value) {
+			filtered[key] = value
+			continue
+		}
+		warnConfigurationPath("non-secret:"+path, "WARN: ignoring non-credential key %s in secrets.yml", path)
+	}
+	return filtered
+}
+
+func isSecretConfigKey(path string, value any) bool {
+	switch path {
+	case "server.token", "server.security.encryption_key", "server.security.encryption_key_version",
+		"server.notifications.email.smtp.password", "server.cache.password", "server.database.token",
+		"server.pages.contact.captcha_secret_key", "server.ssl.letsencrypt.dns_credentials",
+		"data.cve.api_key", "server.backup.encryption_password",
+		"server.metrics.auth.tokens.prometheus", "server.metrics.auth.tokens.grafana", "server.metrics.auth.tokens.loki",
+		"server.logs.remote.loki.auth.bearer_token", "server.logs.remote.loki.auth.username", "server.logs.remote.loki.auth.password":
+		return true
+	case "server.database.url", "server.cache.url":
+		text, ok := value.(string)
+		return ok && connectionHasCredential(text)
+	}
+	parts := strings.Split(path, ".")
+	if len(parts) != 5 || parts[0] != "server" || parts[1] != "contact" || parts[3] != "webhooks" {
+		return false
+	}
+	text, ok := value.(string)
+	if !ok {
+		return false
+	}
+	if strings.HasSuffix(parts[4], "_secret") {
+		return true
+	}
+	parsed, err := url.ParseRequestURI(text)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 }
 
 func resolveDropinDirectory(configDirectory string) (string, error) {
@@ -205,29 +260,96 @@ func warnConfigurationPath(key, message string, arguments ...any) {
 }
 
 func isConfigDirectory(path string) (bool, error) {
-	info, err := os.Lstat(path)
+	linkInfo, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return false, fmt.Errorf("configuration drop-in path %s is not a real directory", path)
+	if linkInfo.Mode()&os.ModeSymlink != 0 {
+		resolved, err := resolvePathForCreate(path)
+		if err != nil {
+			return false, err
+		}
+		if err := os.MkdirAll(resolved, 0700); err != nil {
+			return false, err
+		}
+		logConfigurationSymlink(path, resolved)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, fmt.Errorf("resolve configuration drop-in path %s: %w", path, err)
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("configuration drop-in path %s is not a directory", path)
 	}
 	return true, nil
 }
 
+func resolvePathForCreate(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return resolvePathForCreateAt(absolute, make(map[string]bool))
+}
+
+func resolvePathForCreateAt(path string, seen map[string]bool) (string, error) {
+	path = filepath.Clean(path)
+	if seen[path] {
+		return "", fmt.Errorf("symlink loop while resolving %s", path)
+	}
+	seen[path] = true
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		target, readErr := os.Readlink(path)
+		if readErr != nil {
+			return "", readErr
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		return resolvePathForCreateAt(target, seen)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	parent, err := resolvePathForCreateAt(filepath.Dir(path), seen)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
+}
+
+func logConfigurationSymlink(path, resolved string) {
+	warnConfigurationPath("symlink:"+path, "INFO: resolved app path %s -> %s", path, resolved)
+}
+
 func writeInitialConfigFiles(directory string) error {
 	serverPath := filepath.Join(directory, "server.yml")
-	if _, err := os.Lstat(serverPath); err == nil {
-		return nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	serverExists, err := initialFileExists(serverPath)
+	if err != nil {
 		return err
+	}
+	secretsPath := filepath.Join(directory, "secrets.yml")
+	secretsExist, err := initialFileExists(secretsPath)
+	if err != nil {
+		return err
+	}
+	if serverExists && secretsExist {
+		return nil
 	}
 	serverValues := map[string]any{"server": map[string]any{"address": "[::]", "port": 64580}}
 	secretValues := make(map[string]any)
-	seedInitOnlyValues(serverValues, secretValues)
+	if !serverExists {
+		seedInitOnlyValues(serverValues, secretValues)
+	}
 	secretContents := []byte("# Credentials. Keep this file private.\n")
 	if len(secretValues) > 0 {
 		serialized, err := yaml.Marshal(secretValues)
@@ -238,8 +360,13 @@ func writeInitialConfigFiles(directory string) error {
 	} else {
 		secretContents = append(secretContents, []byte("{}\n")...)
 	}
-	if err := writeInitialFile(filepath.Join(directory, "secrets.yml"), string(secretContents)); err != nil {
-		return fmt.Errorf("initialize secrets configuration: %w", err)
+	if !secretsExist {
+		if err := writeInitialFile(secretsPath, string(secretContents)); err != nil {
+			return fmt.Errorf("initialize secrets configuration: %w", err)
+		}
+	}
+	if serverExists {
+		return nil
 	}
 	serialized, err := yaml.Marshal(serverValues)
 	if err != nil {
@@ -249,25 +376,29 @@ func writeInitialConfigFiles(directory string) error {
 	return writeInitialFile(serverPath, string(content))
 }
 
+func initialFileExists(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return true, nil
+	}
+	_, err = filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func seedInitOnlyValues(serverValues, secretValues map[string]any) {
 	setIfNonempty(serverValues, "server.branding.title", os.Getenv("APPLICATION_NAME"))
 	setIfNonempty(serverValues, "server.branding.tagline", os.Getenv("APPLICATION_TAGLINE"))
-	if databaseURL := os.Getenv("DATABASE_URL"); databaseURL != "" {
-		seedURL(serverValues, secretValues, "server.database.url", databaseURL)
-		if parsed, err := url.Parse(databaseURL); err == nil {
-			switch strings.ToLower(parsed.Scheme) {
-			case "libsql", "https", "http":
-				setNested(serverValues, "server.database.driver", "libsql")
-			case "", "file":
-				setNested(serverValues, "server.database.driver", "sqlite")
-			}
-		}
-	} else {
-		setIfNonempty(serverValues, "server.database.driver", os.Getenv("DATABASE_DRIVER"))
-	}
-	if cacheURL := os.Getenv("CACHE_URL"); cacheURL != "" {
-		seedURL(serverValues, secretValues, "server.cache.url", cacheURL)
-	}
+	seedDatabaseEnvironment(serverValues, secretValues)
+	seedCacheEnvironment(serverValues, secretValues)
 	if value := os.Getenv("I2P_ENABLED"); value != "" {
 		defaultValue := pid.IsContainer()
 		if enabled, err := ParseBool(value, defaultValue); err == nil {
@@ -297,6 +428,200 @@ func seedInitOnlyValues(serverValues, secretValues map[string]any) {
 	}
 }
 
+func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	databaseVariables := []string{"DB_TYPE", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_DRIVER"}
+	setVariables := nonemptyEnvironmentVariables(databaseVariables...)
+	if databaseURL != "" {
+		if len(setVariables) > 0 {
+			warnInitVariables("DATABASE_URL overrides database variables", setVariables)
+		}
+		seedURL(serverValues, secretValues, "server.database.url", databaseURL)
+		if parsed, err := url.Parse(databaseURL); err == nil {
+			switch strings.ToLower(parsed.Scheme) {
+			case "libsql", "https", "http":
+				setNested(serverValues, "server.database.driver", "libsql")
+			case "", "file":
+				setNested(serverValues, "server.database.driver", "sqlite")
+			default:
+				log.Printf("ERROR: unsupported DATABASE_URL scheme; retaining rejected database configuration")
+				setNested(serverValues, "server.database.driver", "unsupported")
+			}
+		} else {
+			log.Printf("ERROR: invalid DATABASE_URL; retaining rejected database configuration")
+			setNested(serverValues, "server.database.driver", "unsupported")
+		}
+		return
+	}
+
+	driver := strings.ToLower(strings.TrimSpace(os.Getenv("DB_TYPE")))
+	legacyDriver := strings.ToLower(strings.TrimSpace(os.Getenv("DATABASE_DRIVER")))
+	if legacyDriver != "" {
+		if driver != "" && normalizeDatabaseDriver(driver) != normalizeDatabaseDriver(legacyDriver) {
+			warnInitVariables("DB_TYPE overrides DATABASE_DRIVER", []string{"DB_TYPE", "DATABASE_DRIVER"})
+		} else {
+			warnInitVariables("DATABASE_DRIVER is deprecated; use DB_TYPE", []string{"DATABASE_DRIVER"})
+		}
+	}
+	if driver == "" {
+		driver = legacyDriver
+	}
+	driver = normalizeDatabaseDriver(driver)
+	host := strings.TrimSpace(os.Getenv("DB_HOST"))
+	if driver == "" && host != "" {
+		if isSQLiteHost(host) {
+			driver = "sqlite"
+		} else {
+			log.Printf("ERROR: DB_TYPE is required for DB_HOST; use a supported database type")
+			setNested(serverValues, "server.database.driver", "unsupported")
+			return
+		}
+	}
+	if driver == "" {
+		driver = "sqlite"
+	}
+	if driver != "" && driver != "sqlite" && driver != "libsql" {
+		log.Printf("ERROR: unsupported DB_TYPE; use sqlite or libsql")
+		setNested(serverValues, "server.database.driver", "unsupported")
+		return
+	}
+	if driver != "" {
+		setNested(serverValues, "server.database.driver", driver)
+	}
+	if host != "" {
+		switch driver {
+		case "sqlite":
+			if !isSQLiteHost(host) {
+				log.Printf("WARN: DB_HOST must be a file URL or absolute path for sqlite")
+			} else {
+				setNested(serverValues, "server.database.url", sqliteURL(host))
+			}
+		case "libsql":
+			setNested(serverValues, "server.database.host", strings.TrimPrefix(strings.TrimPrefix(host, "libsql://"), "https://"))
+		}
+	}
+	for _, variable := range []string{"DB_PORT", "DB_NAME", "DB_USER"} {
+		if os.Getenv(variable) != "" && (driver == "sqlite" || driver == "libsql") {
+			warnInitVariables("database variable is unused by the selected type", []string{variable})
+		}
+	}
+	if value := os.Getenv("DB_PORT"); value != "" && driver != "sqlite" && driver != "libsql" {
+		if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {
+			setNested(serverValues, "server.database.port", port)
+		} else {
+			log.Printf("WARN: invalid DB_PORT ignored")
+		}
+	}
+	if password := os.Getenv("DB_PASSWORD"); password != "" {
+		if driver == "libsql" {
+			setNested(secretValues, "server.database.token", password)
+		} else {
+			warnInitVariables("DB_PASSWORD is unused by the selected type", []string{"DB_PASSWORD"})
+		}
+	}
+}
+
+func seedCacheEnvironment(serverValues, secretValues map[string]any) {
+	cacheURL := os.Getenv("CACHE_URL")
+	cacheVariables := []string{"CACHE_TYPE", "CACHE_HOST", "CACHE_PORT", "CACHE_DB", "CACHE_USER", "CACHE_PASSWORD"}
+	setVariables := nonemptyEnvironmentVariables(cacheVariables...)
+	if cacheURL != "" {
+		if len(setVariables) > 0 {
+			warnInitVariables("CACHE_URL overrides cache variables", setVariables)
+		}
+		seedURL(serverValues, secretValues, "server.cache.url", cacheURL)
+		if parsed, err := url.Parse(cacheURL); err == nil {
+			scheme := strings.ToLower(parsed.Scheme)
+			switch scheme {
+			case "redis", "rediss":
+				setNested(serverValues, "server.cache.type", "redis")
+			case "valkey", "valkeys":
+				setNested(serverValues, "server.cache.type", "valkey")
+			}
+		}
+		return
+	}
+
+	typ := strings.ToLower(strings.TrimSpace(os.Getenv("CACHE_TYPE")))
+	host := strings.TrimSpace(os.Getenv("CACHE_HOST"))
+	if typ == "" {
+		typ = "memory"
+		if host != "" {
+			typ = "valkey"
+		}
+	}
+	switch typ {
+	case "valkey", "redis", "memory", "none":
+		setNested(serverValues, "server.cache.type", typ)
+	default:
+		log.Printf("WARN: invalid CACHE_TYPE ignored")
+		return
+	}
+	if strings.HasPrefix(host, "unix://") {
+		seedURL(serverValues, secretValues, "server.cache.url", host)
+	} else {
+		setIfNonempty(serverValues, "server.cache.host", host)
+	}
+	if value := os.Getenv("CACHE_PORT"); value != "" {
+		if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {
+			setNested(serverValues, "server.cache.port", port)
+		} else {
+			log.Printf("WARN: invalid CACHE_PORT ignored")
+		}
+	}
+	if value := os.Getenv("CACHE_DB"); value != "" {
+		if database, err := strconv.Atoi(value); err == nil && database >= 0 {
+			setNested(serverValues, "server.cache.db", database)
+		} else {
+			log.Printf("WARN: invalid CACHE_DB ignored")
+		}
+	}
+	setIfNonempty(serverValues, "server.cache.username", os.Getenv("CACHE_USER"))
+	if password := os.Getenv("CACHE_PASSWORD"); password != "" {
+		setNested(secretValues, "server.cache.password", password)
+	}
+}
+
+func normalizeDatabaseDriver(driver string) string {
+	switch driver {
+	case "sqlite2", "sqlite3":
+		return "sqlite"
+	case "turso":
+		return "libsql"
+	default:
+		return driver
+	}
+}
+
+func isSQLiteHost(host string) bool {
+	if filepath.IsAbs(host) {
+		return true
+	}
+	parsed, err := url.Parse(host)
+	return err == nil && strings.EqualFold(parsed.Scheme, "file") && parsed.Path != ""
+}
+
+func sqliteURL(host string) string {
+	if strings.HasPrefix(strings.ToLower(host), "file:") {
+		return host
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.Clean(host)}).String()
+}
+
+func nonemptyEnvironmentVariables(names ...string) []string {
+	var set []string
+	for _, name := range names {
+		if os.Getenv(name) != "" {
+			set = append(set, name)
+		}
+	}
+	return set
+}
+
+func warnInitVariables(message string, names []string) {
+	warnConfigurationPath("init-env:"+strings.Join(names, ","), "WARN: %s: %s", message, strings.Join(names, ", "))
+}
+
 func seedURL(serverValues, secretValues map[string]any, key, value string) {
 	if connectionHasCredential(value) {
 		setNested(secretValues, key, value)
@@ -310,8 +635,12 @@ func connectionHasCredential(value string) bool {
 	if err != nil {
 		return false
 	}
-	if parsed.User != nil && parsed.User.Username() != "" {
-		return true
+	if parsed.User != nil {
+		username := parsed.User.Username()
+		password, hasPassword := parsed.User.Password()
+		if username != "" || (hasPassword && password != "") {
+			return true
+		}
 	}
 	query := parsed.Query()
 	for key, values := range query {
@@ -348,7 +677,19 @@ func setNested(values map[string]any, path string, value any) {
 }
 
 func writeInitialFile(path, content string) error {
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		resolved, resolveErr := resolvePathForCreate(path)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		path = resolved
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	directory := filepath.Dir(path)
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return err
+	}
 	file, err := os.CreateTemp(directory, ".config-*")
 	if err != nil {
 		return err
@@ -408,16 +749,32 @@ func loadFile(path string, defaults map[string]any) (Values, error) {
 	if err != nil {
 		return nil, err
 	}
+	readPath := path
+	readOnlySymlink := info.Mode()&os.ModeSymlink != 0 && (filepath.Base(filepath.Dir(path)) == "server.d" || filepath.Base(filepath.Dir(path)) == "yaml.d")
+	if info.Mode()&os.ModeSymlink != 0 {
+		resolved, resolveErr := filepath.EvalSymlinks(path)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		logConfigurationSymlink(path, resolved)
+		readPath = resolved
+		info, err = os.Stat(resolved)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	if err := os.Chmod(path, 0600); err != nil {
-		if info.Mode().Perm()&0022 != 0 {
-			return nil, fmt.Errorf("%w %04o and cannot fix: %v", errUnsafeConfigPermissions, info.Mode().Perm(), err)
+	if !readOnlySymlink {
+		if err := os.Chmod(path, 0600); err != nil {
+			if info.Mode().Perm()&0022 != 0 {
+				return nil, fmt.Errorf("%w %04o and cannot fix: %v", errUnsafeConfigPermissions, info.Mode().Perm(), err)
+			}
+			log.Printf("WARN: cannot set private configuration file mode on %s: %v", path, err)
 		}
-		log.Printf("WARN: cannot set private configuration file mode on %s: %v", path, err)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(readPath)
 	if err != nil {
 		return nil, err
 	}
@@ -516,9 +873,15 @@ func emptyValueIsMeaningful(path string) bool {
 
 func validConfigValue(path string, value any, defaults map[string]any) bool {
 	switch path {
-	case "server.port", "dictd.port", "server.notifications.email.smtp.port":
+	case "server.port", "dictd.port", "server.notifications.email.smtp.port", "server.cache.port":
 		port, ok := value.(int)
 		return ok && port >= 1 && port <= 65535
+	case "server.database.port":
+		port, ok := value.(int)
+		return ok && port >= 0 && port <= 65535
+	case "server.cache.db":
+		database, ok := value.(int)
+		return ok && database >= 0
 	case "server.mode":
 		mode, ok := value.(string)
 		if !ok {
@@ -536,7 +899,18 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 			return false
 		}
 		switch strings.ToLower(strings.TrimSpace(driver)) {
-		case "sqlite", "sqlite2", "sqlite3", "libsql", "turso":
+		case "sqlite", "sqlite2", "sqlite3", "libsql", "turso", "unsupported":
+			return true
+		default:
+			return false
+		}
+	case "server.cache.type":
+		cacheType, ok := value.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(cacheType)) {
+		case "valkey", "redis", "memory", "none":
 			return true
 		default:
 			return false

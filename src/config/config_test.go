@@ -15,14 +15,17 @@ func TestLoadMergesFilesInPrecedenceOrder(t *testing.T) {
 	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  address: 127.0.0.1\n  port: 6000\nweb:\n  labels: [one, two]\n")
 	writeConfig(t, filepath.Join(dir, "server.d", "20-web.yml"), "server:\n  port: 6200\nweb:\n  labels: [three]\n")
 	writeConfig(t, filepath.Join(dir, "server.d", "10-web.yml"), "server:\n  port: 6100\nweb:\n  enabled: true\n")
-	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  port: 6300\n")
+	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  token: secret-token\n")
 
 	settings, err := Load(dir, Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := settings.Int("server.port", 0); got != 6300 {
-		t.Fatalf("server.port = %d, want secrets.yml value 6300", got)
+	if got := settings.Int("server.port", 0); got != 6200 {
+		t.Fatalf("server.port = %d, want highest drop-in value 6200", got)
+	}
+	if got := settings.String("server.token", ""); got != "secret-token" {
+		t.Fatalf("server.token = %q, want credential from secrets.yml", got)
 	}
 	if got := settings.String("server.address", ""); got != "127.0.0.1" {
 		t.Fatalf("server.address = %q", got)
@@ -127,6 +130,128 @@ func TestInitOnlyEnvironmentSeedsFirstRunAndNotSubsequentLoads(t *testing.T) {
 	}
 }
 
+func TestFirstRunSeedsSeparateDatabaseAndCacheSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DB_TYPE", "libsql")
+	t.Setenv("DATABASE_DRIVER", "sqlite")
+	t.Setenv("DB_HOST", "library.turso.io")
+	t.Setenv("DB_PASSWORD", "database-token")
+	t.Setenv("DB_PORT", "7777")
+	t.Setenv("CACHE_HOST", "cache.internal")
+	t.Setenv("CACHE_PORT", "6380")
+	t.Setenv("CACHE_DB", "2")
+	t.Setenv("CACHE_USER", "app")
+	t.Setenv("CACHE_PASSWORD", "cache-password")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.database.driver", ""); got != "libsql" {
+		t.Fatalf("database driver = %q, want DB_TYPE to win", got)
+	}
+	if got := settings.String("server.database.host", ""); got != "library.turso.io" {
+		t.Fatalf("database host = %q", got)
+	}
+	if got := settings.String("server.database.token", ""); got != "database-token" {
+		t.Fatal("database password was not saved as a secret token")
+	}
+	if got := settings.String("server.cache.type", ""); got != "valkey" {
+		t.Fatalf("cache type = %q, want valkey from CACHE_HOST", got)
+	}
+	if got := settings.String("server.cache.host", ""); got != "cache.internal" {
+		t.Fatalf("cache host = %q", got)
+	}
+	if got := settings.Int("server.cache.port", 0); got != 6380 {
+		t.Fatalf("cache port = %d", got)
+	}
+	if got := settings.Int("server.cache.db", -1); got != 2 {
+		t.Fatalf("cache database = %d", got)
+	}
+	if got := settings.String("server.cache.username", ""); got != "app" {
+		t.Fatalf("cache username = %q", got)
+	}
+	if got := settings.String("server.cache.password", ""); got != "cache-password" {
+		t.Fatal("cache password was not saved to secrets.yml")
+	}
+	serverFile, err := os.ReadFile(filepath.Join(dir, "server.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(serverFile), "database-token") || strings.Contains(string(serverFile), "cache-password") {
+		t.Fatal("database or cache credential was written to server.yml")
+	}
+}
+
+func TestDatabaseURLOverridesSeparateEnvironmentValues(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DATABASE_URL", "libsql://reader:database-token@db.turso.io")
+	t.Setenv("DB_TYPE", "sqlite")
+	t.Setenv("DB_HOST", "/tmp/ignored.db")
+	t.Setenv("DB_PASSWORD", "ignored-secret")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.database.url", ""); got != os.Getenv("DATABASE_URL") {
+		t.Fatalf("database URL = %q, want DATABASE_URL", got)
+	}
+	if got := settings.String("server.database.driver", ""); got != "libsql" {
+		t.Fatalf("database driver = %q, want inferred libsql", got)
+	}
+	if got := settings.String("server.database.host", ""); got != "" {
+		t.Fatalf("ignored DB_HOST was saved as %q", got)
+	}
+	secrets, err := os.ReadFile(filepath.Join(dir, "secrets.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(secrets), "ignored-secret") {
+		t.Fatal("DB_PASSWORD was used despite DATABASE_URL precedence")
+	}
+}
+
+func TestUnsupportedDatabaseURLDoesNotSelectSQLite(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DATABASE_URL", "postgres://db.example/library")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.database.driver", ""); got != "unsupported" {
+		t.Fatalf("database driver = %q, want rejected sentinel without SQLite fallback", got)
+	}
+	if got := settings.String("server.database.url", ""); got != os.Getenv("DATABASE_URL") {
+		t.Fatalf("rejected database URL = %q, want retained input", got)
+	}
+}
+
+func TestConnectionHasCredentialFindsPasswordOnlyUserInfo(t *testing.T) {
+	for _, value := range []string{
+		"valkey://:password@cache:6379/0",
+		"valkey://password@cache:6379/0",
+		"libsql://db.example?authToken=secret",
+	} {
+		if !connectionHasCredential(value) {
+			t.Errorf("connectionHasCredential(%q) = false, want true", value)
+		}
+	}
+	if connectionHasCredential("valkey://cache:6379/0") {
+		t.Fatal("credential-free URL was classified as a secret")
+	}
+}
+
 func TestLoadNullAndDuplicateFallThroughToLowerLayer(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  address: 127.0.0.1\n  port: 6200\n")
@@ -140,6 +265,31 @@ func TestLoadNullAndDuplicateFallThroughToLowerLayer(t *testing.T) {
 	}
 	if got := settings.Int("server.port", 0); got != 6200 {
 		t.Fatalf("duplicate server.port = %d, want lower-layer value", got)
+	}
+}
+
+func TestSecretsFileIgnoresNonCredentialKeys(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6200\n")
+	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  port: 6300\n  database:\n    url: libsql://reader:secret@db.example\n  contact:\n    admin:\n      webhooks:\n        slack:\n          description: not a credential\n        slack_url: https://hooks.example/slack\n        slack_secret: webhook-secret\n")
+	settings, err := Load(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.Int("server.port", 0); got != 6200 {
+		t.Fatalf("non-credential secret key overrode base value: port=%d", got)
+	}
+	if got := settings.String("server.database.url", ""); got != "libsql://reader:secret@db.example" {
+		t.Fatalf("credential URL in secrets.yml = %q", got)
+	}
+	contact := settings["server"].(map[string]any)["contact"].(map[string]any)
+	admin := contact["admin"].(map[string]any)
+	webhooks := admin["webhooks"].(map[string]any)
+	if _, ok := webhooks["slack"]; ok {
+		t.Fatal("nested non-credential webhook settings were accepted from secrets.yml")
+	}
+	if webhooks["slack_url"] != "https://hooks.example/slack" || webhooks["slack_secret"] != "webhook-secret" {
+		t.Fatal("webhook URL and _secret keys were not accepted from secrets.yml")
 	}
 }
 
@@ -184,7 +334,7 @@ func TestOutOfRangePortsFallThroughToLowerLayer(t *testing.T) {
 	}
 }
 
-func TestLoadAllowsOnlyDropInSymlinksInsideYamlDirectory(t *testing.T) {
+func TestLoadReadsDropInSymlinksOutsideServerDirectoryWithoutChangingTarget(t *testing.T) {
 	dir := t.TempDir()
 	dropDir := filepath.Join(dir, "server.d")
 	writeConfig(t, filepath.Join(dropDir, "target.yml"), "server:\n  port: 6123\n")
@@ -192,18 +342,94 @@ func TestLoadAllowsOnlyDropInSymlinksInsideYamlDirectory(t *testing.T) {
 		t.Skipf("symlink creation is unavailable: %v", err)
 	}
 	external := filepath.Join(t.TempDir(), "external.yml")
-	if err := os.WriteFile(external, []byte("server:\n  port: 6999\n"), 0600); err != nil {
+	if err := os.WriteFile(external, []byte("server:\n  port: 6999\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(external, filepath.Join(dropDir, "99-outside.yml")); err != nil {
+	if err := os.Symlink(external, filepath.Join(dropDir, "zz-outside.yml")); err != nil {
 		t.Fatal(err)
 	}
 	settings, err := Load(dir, Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := settings.Int("server.port", 0); got != 6123 {
-		t.Fatalf("server.port = %d, want in-tree symlink value 6123", got)
+	if got := settings.Int("server.port", 0); got != 6999 {
+		t.Fatalf("server.port = %d, want external symlink value 6999", got)
+	}
+	info, err := os.Stat(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0644 {
+		t.Fatalf("drop-in target mode = %04o, want unchanged mode 0644", info.Mode().Perm())
+	}
+}
+
+func TestLoadReadsSymlinkedServerFileAndServerDirectory(t *testing.T) {
+	dir := t.TempDir()
+	serverTarget := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(serverTarget, []byte("server:\n  port: 6001\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(serverTarget, filepath.Join(dir, "server.yml")); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	dropTarget := t.TempDir()
+	writeConfig(t, filepath.Join(dropTarget, "20-extra.yml"), "server:\n  port: 6002\n")
+	if err := os.Symlink(dropTarget, filepath.Join(dir, "server.d")); err != nil {
+		t.Skipf("directory symlink creation is unavailable: %v", err)
+	}
+	settings, err := Load(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.Int("server.port", 0); got != 6002 {
+		t.Fatalf("server.port = %d, want value from symlinked server.d", got)
+	}
+	info, err := os.Stat(serverTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("server.yml target mode = %04o, want repaired mode 0600", info.Mode().Perm())
+	}
+}
+
+func TestLoadCreatesDanglingServerConfigSymlinkTarget(t *testing.T) {
+	dir := t.TempDir()
+	external := t.TempDir()
+	serverTarget := filepath.Join(external, "nested", "server.yml")
+	serverIntermediate := filepath.Join(t.TempDir(), "server-link")
+	if err := os.Symlink(serverTarget, serverIntermediate); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	serverLink := filepath.Join(dir, "server.yml")
+	if err := os.Symlink(serverIntermediate, serverLink); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	dropTarget := filepath.Join(external, "drop-ins", "server.d")
+	dropIntermediate := filepath.Join(t.TempDir(), "drop-link")
+	if err := os.Symlink(dropTarget, dropIntermediate); err != nil {
+		t.Skipf("directory symlink creation is unavailable: %v", err)
+	}
+	dropLink := filepath.Join(dir, "server.d")
+	if err := os.Symlink(dropIntermediate, dropLink); err != nil {
+		t.Skipf("directory symlink creation is unavailable: %v", err)
+	}
+	if _, err := Load(dir, Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{serverTarget, dropTarget} {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() && !info.Mode().IsRegular() {
+			t.Fatalf("dangling symlink target %s was not created: info=%v err=%v", path, info, err)
+		}
+	}
+	if info, err := os.Stat(serverTarget); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("server target mode = %v, %v; want 0600", info, err)
+	}
+	for _, path := range []string{serverLink, dropLink} {
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("app path %s was replaced instead of preserving its symlink: %v, %v", path, info, err)
+		}
 	}
 }
 
@@ -272,6 +498,10 @@ func TestManagerRetainsLastGoodFileAfterParseFailure(t *testing.T) {
 
 func TestManagerWatchReloadsConfigAndAssetChanges(t *testing.T) {
 	dir := t.TempDir()
+	assetTarget := t.TempDir()
+	if err := os.Symlink(assetTarget, filepath.Join(dir, "assets")); err != nil {
+		t.Skipf("asset directory symlink creation is unavailable: %v", err)
+	}
 	manager, err := NewManager(dir, Defaults())
 	if err != nil {
 		t.Fatal(err)
@@ -289,10 +519,7 @@ func TestManagerWatchReloadsConfigAndAssetChanges(t *testing.T) {
 	if got := awaitValue(t, changes); got != 6321 {
 		t.Fatalf("reloaded dictd.port = %d, want 6321", got)
 	}
-	asset := filepath.Join(dir, "assets", "brand.txt")
-	if err := os.MkdirAll(filepath.Dir(asset), 0700); err != nil {
-		t.Fatal(err)
-	}
+	asset := filepath.Join(assetTarget, "brand.txt")
 	if err := os.WriteFile(asset, []byte("brand"), 0600); err != nil {
 		t.Fatal(err)
 	}

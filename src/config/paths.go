@@ -165,6 +165,7 @@ func (p Paths) Ensure() error {
 }
 
 func ensurePrivateDirectory(path string) error {
+	logAppSymlinkResolution(path)
 	if err := os.MkdirAll(path, 0700); err != nil {
 		return fmt.Errorf("create private directory %s: %w", path, err)
 	}
@@ -185,6 +186,7 @@ func ensurePrivateDirectory(path string) error {
 }
 
 func ensureDirectory(path string, mode os.FileMode) error {
+	logAppSymlinkResolution(path)
 	if err := os.MkdirAll(path, mode); err != nil {
 		return fmt.Errorf("create directory %s: %w", path, err)
 	}
@@ -204,6 +206,18 @@ func ensureDirectory(path string, mode os.FileMode) error {
 		return fmt.Errorf("remove directory write check in %s: %w", path, err)
 	}
 	return nil
+}
+
+func logAppSymlinkResolution(path string) {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return
+	}
+	warnConfigurationPath("app-symlink:"+path, "INFO: resolved app path %s -> %s", path, resolved)
 }
 
 // SafeDirPath validates a filesystem path without changing its absolute/relative nature.

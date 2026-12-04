@@ -61,9 +61,10 @@ After first run, change the saved value in the configuration files.
 |----------|---------------|
 | `APPLICATION_NAME` | `server.branding.title` in `server.yml` |
 | `APPLICATION_TAGLINE` | `server.branding.tagline` in `server.yml` |
-| `DATABASE_DRIVER` | `server.database.driver` when `DATABASE_URL` is unset |
+| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Separate `server.database` settings when `DATABASE_URL` is unset. `DB_PASSWORD` is stored as `server.database.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
 | `DATABASE_URL` | `server.database.url`; credential-bearing URLs go to `secrets.yml` |
 | `CACHE_URL` | `server.cache.url`; credential-bearing URLs go to `secrets.yml` |
+| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `server.cache` settings when `CACHE_URL` is unset. `CACHE_PASSWORD` is stored in `secrets.yml`. |
 | `I2P_ENABLED` | `server.i2p.enabled` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | SMTP connection settings in `server.yml` |
 | `SMTP_PASSWORD` | `server.notifications.email.smtp.password` in `secrets.yml` |
@@ -90,6 +91,16 @@ file:
 
 Command-scoped variables are read only by their documented command. The
 server does not apply generic environment overrides to arbitrary config keys.
+`DATABASE_URL` overrides all `DB_*` variables, and `CACHE_URL` overrides all
+`CACHE_*` variables. These variables seed files only on the first run.
+An unsupported or malformed database URL is retained as rejected database
+configuration and never causes the default SQLite driver to be selected.
+
+`NO_COLOR` disables colors and emojis whenever it is non-empty. On a TTY,
+`--color=on` may enable ANSI colors under `TERM=dumb`, but it never overrides
+`NO_COLOR`; pipes and files always receive plain output. `--color` also accepts
+the shared truthy and falsey values. The server and client parse this policy;
+applying colors and emoji consistently to command output remains unfinished.
 
 ## Implemented configuration defaults
 
@@ -111,7 +122,20 @@ complete schema validation required by `AI.md`.
 | `server.branding.content.terms` | string | empty | Operator terms-page text. |
 | `server.database.driver` | string | `sqlite` | Database driver selection. |
 | `server.database.url` | string | empty | Optional database connection URL. |
+| `server.database.host` | string | empty | Separate database host, including a libSQL host. |
+| `server.database.token` | string | empty | libSQL authentication token; store in `secrets.yml`. |
+| `server.database.port` | integer | `0` | Separate database port when supported by the selected driver. |
+| `server.database.name` | string | empty | Separate database name when supported by the selected driver. |
+| `server.database.username` | string | empty | Separate database user when supported by the selected driver. |
+| `server.database.sslmode` | string | empty | Separate database TLS mode. |
 | `server.cache.url` | string | empty | Optional cache connection URL. |
+| `server.cache.type` | string | `memory` | Cache type: `memory`, `none`, `valkey`, or `redis`. |
+| `server.cache.host` | string | empty | Cache host or address. |
+| `server.cache.port` | integer | `6379` | Cache TCP port. |
+| `server.cache.db` | integer | `0` | Cache database index. |
+| `server.cache.username` | string | empty | Cache ACL username. |
+| `server.cache.password` | string | empty | Cache credential; store in `secrets.yml`. |
+| `server.cache.tls` | boolean | `false` | Enable cache TLS. |
 | `server.notifications.email.smtp.host` | string | empty | SMTP host. |
 | `server.notifications.email.smtp.port` | integer | `587` | SMTP port. |
 | `server.notifications.email.smtp.username` | string | empty | SMTP username. |
@@ -145,6 +169,9 @@ owner-only permissions. Read-only files and mounts are accepted when they are
 not group- or world-writable; unsafe writable files are rejected. Changes to
 `server.yml`, drop-ins, `secrets.yml`, and configured assets are detected and
 reloaded without restarting when the affected setting supports reload.
+App-owned paths such as the configuration directory, `server.d/`,
+`server.yml`, and `secrets.yml` may be symlinks. The server reads drop-in and
+asset file symlinks through their targets without changing target permissions.
 
 Listener address and port changes require a restart. The server never creates
 drop-ins. Configuration writes must preserve unrelated file content and
