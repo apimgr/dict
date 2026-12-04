@@ -23,6 +23,17 @@ maintainer_name: apimgr
 - The web interface and other user-facing project strings support at least every language required by `AI.md`: English (`en`), Spanish (`es`), French (`fr`), Arabic (`ar`), German (`de`), and Italian (`it`). Dictionary content language coverage is separate: prioritize reference data in these languages and useful language pairs, then add other well-sourced languages as available. A UI translation does not imply that dictionary content exists in that language.
 - Do not modify bundled source data, accept user edits to bundled dictionaries, or depend on third-party lookup services at runtime. Do not include a source whose specific redistribution rights or provenance cannot be established.
 
+### Homepage
+
+- `title`: `Offline dictionary`
+- `description`: `Search read-only dictionaries and lexical references hosted on this server.`
+- `actions`:
+  - `id`: `search`
+    `label`: `Search dictionaries`
+    `url`: `/search`
+    `primary`: `true`
+- `sections`: none
+
 ### Roles & permissions
 
 - Dictionary visitors can use public, read-only lookups through the DICT service, REST API, and browser interface.
@@ -66,7 +77,7 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 
 | Method | Path | Auth | Purpose | GraphQL field | Request / response summary |
 |--------|------|------|---------|---------------|----------------------------|
-| `GET` | `/api/{api_version}/homepage` | Public | Return the localized public homepage content | `-` | Uses the requested interface language and returns `title`, `description`, and `sections`; the HTML homepage renders the same data. |
+| `GET` | `/api/{api_version}/homepage` | Public | Return the localized public homepage content | `-` | Uses the requested interface language and returns `title`, `description`, `actions`, and `sections`; the HTML homepage renders the same data. |
 | `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | `dictionaries` | Accepts optional `language` and `content_type` strings; returns database identities, languages, content types, sources, licenses, and attribution. |
 | `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | `definitions` | Requires a `term` string and accepts an optional `database` string; returns matching entries with source identity and attribution. |
 | `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | `matches` | Requires a `term` string and accepts optional `database` and `strategy` strings; returns matching headwords grouped by source database. |
@@ -77,7 +88,7 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 
 | Path | Method | Description |
 |------|--------|-------------|
-| `/` | `GET` | Show the localized homepage using the same title, description, and sections as the homepage API. |
+| `/` | `GET` | Show the localized homepage using the same title, description, actions, and sections as the homepage API. |
 | `/search` | `GET` | Search bundled sources by term, with optional database and matching-strategy filters, and display results. |
 | `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
 | `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
