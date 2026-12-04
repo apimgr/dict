@@ -45,11 +45,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   handling, maintenance behavior, time-zone handling, NEL sampling, and
   operator documentation required by `AI.md`. The `DB_*` and `CACHE_*`
   first-run seed values and credential-only `secrets.yml` filtering are in
-  place; every-start environment precedence and credential migration remain.
+  place; the DB_HOST/DB_TOKEN mapping is aligned. Every-start environment
+  precedence, credential migration, and the SQLite mirror's outage journal,
+  replay, conflict handling, and recovery sync remain.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
-  parsing are implemented, but config and `DICT_OUTPUT_COLOR` overrides,
-  `DICT_OUTPUT_EMOJI`, emoji gating, and actual color application across
-  commands are unfinished.
+  parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
+  use and actual color application across commands are unfinished.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied.
 
@@ -61,6 +62,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   and the remaining preference and consent workflows. Terms and contact pages
   currently provide baseline text and contact links.
 - [ ] Finish search and entry behavior required by `AI.md`.
+- [ ] Complete the localized homepage data contract and component-only
+  rendering, template shell, header/cookie rules, CSS catalog lint, and
+  service-worker retry/offline behavior required by the latest `AI.md`.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and

@@ -61,9 +61,9 @@ After first run, change the saved value in the configuration files.
 |----------|---------------|
 | `APPLICATION_NAME` | `server.branding.title` in `server.yml` |
 | `APPLICATION_TAGLINE` | `server.branding.tagline` in `server.yml` |
-| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Separate `server.database` settings when `DATABASE_URL` is unset. `DB_PASSWORD` is stored as `server.database.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
+| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | `DB_TYPE` selects SQLite or libSQL; `DB_HOST` builds the SQLite file or libSQL URL; `DB_TOKEN` seeds `server.database.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
 | `DATABASE_URL` | `server.database.url`; credential-bearing URLs go to `secrets.yml` |
-| `CACHE_URL` | `server.cache.url`; credential-bearing URLs go to `secrets.yml` |
+| `CACHE_URL` | `server.cache.url`; accepts Valkey, Redis, or Unix socket URLs; credential-bearing URLs go to `secrets.yml` |
 | `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `server.cache` settings when `CACHE_URL` is unset. `CACHE_PASSWORD` is stored in `secrets.yml`. |
 | `I2P_ENABLED` | `server.i2p.enabled` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | SMTP connection settings in `server.yml` |
@@ -87,6 +87,7 @@ file:
 | `LISTEN`, `PORT` | Override the HTTP bind address and port. |
 | `MODE`, `DEBUG` | Select application mode and debug behavior. |
 | `NO_COLOR`, `TERM` | Control terminal color and terminal capabilities. |
+| `DICT_OUTPUT_COLOR`, `DICT_OUTPUT_EMOJI` | Set shared terminal color and emoji preferences for this binary; a non-empty `NO_COLOR` disables both. |
 | `TZ` | Select the server's time zone for user-facing timestamps. |
 
 Command-scoped variables are read only by their documented command. The
@@ -100,7 +101,9 @@ configuration and never causes the default SQLite driver to be selected.
 `--color=on` may enable ANSI colors under `TERM=dumb`, but it never overrides
 `NO_COLOR`; pipes and files always receive plain output. `--color` also accepts
 the shared truthy and falsey values. The server and client parse this policy;
-applying colors and emoji consistently to command output remains unfinished.
+`output.color` and `output.emoji` in `server.yml` apply to the server when no
+higher-priority environment or CLI value is set. Applying colors and emoji
+consistently to command output remains unfinished.
 
 ## Implemented configuration defaults
 
@@ -122,12 +125,7 @@ complete schema validation required by `AI.md`.
 | `server.branding.content.terms` | string | empty | Operator terms-page text. |
 | `server.database.driver` | string | `sqlite` | Database driver selection. |
 | `server.database.url` | string | empty | Optional database connection URL. |
-| `server.database.host` | string | empty | Separate database host, including a libSQL host. |
 | `server.database.token` | string | empty | libSQL authentication token; store in `secrets.yml`. |
-| `server.database.port` | integer | `0` | Separate database port when supported by the selected driver. |
-| `server.database.name` | string | empty | Separate database name when supported by the selected driver. |
-| `server.database.username` | string | empty | Separate database user when supported by the selected driver. |
-| `server.database.sslmode` | string | empty | Separate database TLS mode. |
 | `server.cache.url` | string | empty | Optional cache connection URL. |
 | `server.cache.type` | string | `memory` | Cache type: `memory`, `none`, `valkey`, or `redis`. |
 | `server.cache.host` | string | empty | Cache host or address. |
