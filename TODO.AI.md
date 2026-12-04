@@ -30,7 +30,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   guide documents this implemented subset; its full key reference is unfinished.
 - [ ] Complete remaining server flags and workflows: baseurl, service
   install/control, daemon mode, first-run setup, and maintenance/update
-  commands. Mode/debug precedence and aliases, directory flags and precedence,
+  commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
+  Mode/debug precedence and aliases, directory flags and precedence,
   Unix PID creation/stale detection/identity checks/cleanup, container and
   Windows PID skips, and the local HTTP/DICT status probe are implemented;
   finish PID ownership/platform status details and full signal-handler behavior.
@@ -56,7 +57,10 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 5. Complete the client application
 
 - [ ] Implement the required first-run setup and interactive TUI/GUI behavior,
-  server selection, configuration, and complete CLI command/flag contract.
+  server selection, configuration, and complete CLI command/flag contract,
+  including exactly `DICT_SERVER_PRIMARY`, `DICT_SERVER_TIMEOUT`, `DICT_TOKEN`,
+  `DICT_OUTPUT_FORMAT`, `DICT_OUTPUT_COLOR`, and `DICT_DEBUG` as client
+  environment overrides; do not add a generic `DICT_*` mapping.
 - [ ] Implement required update and service-management workflows for each
   supported operating system.
 

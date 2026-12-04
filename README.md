@@ -55,6 +55,9 @@ The server reads `server.yml`, optional ordered `server.d/` drop-ins, and
 `secrets.yml` from its configuration directory. See the
 [configuration guide](docs/configuration.md) for precedence, first-run
 environment values, permissions, and the settings currently implemented.
+The HTTP listener accepts the `LISTEN` and `PORT` environment overrides;
+configure the DICT listener with `--dict-address`, `--dict-port`, or the
+`dictd.address` and `dictd.port` settings.
 
 ## License
 

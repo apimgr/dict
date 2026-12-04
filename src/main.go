@@ -138,17 +138,12 @@ func run() error {
 		log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
 	}
 	if !visited["address"] {
-		*httpAddress = envOr("LISTEN", settings.String("server.address", "[::]"))
+		*httpAddress = listenAddressFromEnvironment(settings.String("server.address", "[::]"))
 	}
 	if !visited["port"] {
-		*httpPort = envIntFallback(settings.Int("server.port", 64580), "PORT")
+		*httpPort = httpPortFromEnvironment(settings.Int("server.port", 64580))
 	}
-	if !visited["dict-address"] {
-		*dictAddress = envOr("DICT_ADDRESS", settings.String("dictd.address", "[::]"))
-	}
-	if !visited["dict-port"] {
-		*dictPort = envInt("DICT_PORT", settings.Int("dictd.port", 2628))
-	}
+	*dictAddress, *dictPort = dictListenerDefaults(settings, *dictAddress, *dictPort, visited["dict-address"], visited["dict-port"])
 	if *showStatus {
 		return checkStatus(*httpPort, *dictPort)
 	}
@@ -343,15 +338,15 @@ func listenerAddress(host string, port int) string {
 	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-func envOr(name, fallback string) string {
-	if value := os.Getenv(name); value != "" {
+func listenAddressFromEnvironment(fallback string) string {
+	if value := os.Getenv("LISTEN"); value != "" {
 		return value
 	}
 	return fallback
 }
 
-func envInt(name string, fallback int) int {
-	value := os.Getenv(name)
+func httpPortFromEnvironment(fallback int) int {
+	value := os.Getenv("PORT")
 	if value == "" {
 		return fallback
 	}
@@ -362,17 +357,14 @@ func envInt(name string, fallback int) int {
 	return parsed
 }
 
-func envIntFallback(fallback int, names ...string) int {
-	for _, name := range names {
-		if value := os.Getenv(name); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err == nil {
-				return parsed
-			}
-			return fallback
-		}
+func dictListenerDefaults(settings config.Values, address string, port int, addressSet, portSet bool) (string, int) {
+	if !addressSet {
+		address = settings.String("dictd.address", "[::]")
 	}
-	return fallback
+	if !portSet {
+		port = settings.Int("dictd.port", 2628)
+	}
+	return address, port
 }
 
 func checkStatus(httpPort, dictPort int) error {

@@ -18,22 +18,27 @@ func TestEnvironmentDefaults(t *testing.T) {
 	if got := listenerAddress("[::]", 2628); got != "[::]:2628" {
 		t.Fatalf("listenerAddress = %q", got)
 	}
-	t.Setenv("DICT_TEST_STRING", "value")
-	if got := envOr("DICT_TEST_STRING", "fallback"); got != "value" {
-		t.Fatalf("envOr = %q", got)
+	t.Setenv("LISTEN", "127.0.0.1")
+	if got := listenAddressFromEnvironment("[::]"); got != "127.0.0.1" {
+		t.Fatalf("LISTEN override = %q", got)
 	}
-	t.Setenv("DICT_TEST_INT", "42")
-	if got := envInt("DICT_TEST_INT", 9); got != 42 {
-		t.Fatalf("envInt = %d", got)
+	t.Setenv("PORT", "42")
+	if got := httpPortFromEnvironment(9); got != 42 {
+		t.Fatalf("PORT override = %d", got)
 	}
-	t.Setenv("DICT_TEST_INVALID_INT", "invalid")
-	if got := envIntFallback(9, "DICT_TEST_INVALID_INT"); got != 9 {
-		t.Fatalf("invalid envIntFallback = %d", got)
+	t.Setenv("PORT", "invalid")
+	if got := httpPortFromEnvironment(9); got != 9 {
+		t.Fatalf("invalid PORT fallback = %d", got)
 	}
-	t.Setenv("DICT_TEST_FIRST", "")
-	t.Setenv("DICT_TEST_SECOND", "18")
-	if got := envIntFallback(9, "DICT_TEST_FIRST", "DICT_TEST_SECOND"); got != 18 {
-		t.Fatalf("fallback envIntFallback = %d", got)
+}
+
+func TestUnlistedProjectEnvironmentDoesNotOverrideDictListenerDefaults(t *testing.T) {
+	t.Setenv("DICT_ADDRESS", "127.0.0.1")
+	t.Setenv("DICT_PORT", "1234")
+	settings := config.Values{"dictd": map[string]any{"address": "[::]", "port": 2628}}
+	address, port := dictListenerDefaults(settings, "", 0, false, false)
+	if address != "[::]" || port != 2628 {
+		t.Fatalf("DICT listener values = %q:%d, want [::]:2628", address, port)
 	}
 }
 
