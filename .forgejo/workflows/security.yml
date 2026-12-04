@@ -1,0 +1,77 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Select scan range
+        id: scope
+        shell: bash
+        run: |
+          if [[ "${{ forgejo.event_name }}" == pull_request ]]; then
+            echo "base=${{ forgejo.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ forgejo.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+            echo "results=verified,unknown" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ forgejo.event_name }}" == push && "${{ forgejo.event.before }}" != 0000000000000000000000000000000000000000 ]]; then
+            echo "base=${{ forgejo.event.before }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ forgejo.event.after }}" >> "$GITHUB_OUTPUT"
+            echo "results=verified,unknown" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=" >> "$GITHUB_OUTPUT"
+            echo "head=" >> "$GITHUB_OUTPUT"
+            echo "results=verified" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          base: ${{ steps.scope.outputs.base }}
+          head: ${{ steps.scope.outputs.head }}
+          extra_args: --results=${{ steps.scope.outputs.results }} --exclude-paths=.github/trufflehog-exclude.txt
+
+  workflow-policy:
+    runs-on: docker
+    container:
+      image: casjaysdev/go:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check workflow action pins and triggers
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          while IFS= read -r -d '' file; do
+            if grep -E '^[[:space:]]*-[[:space:]]*uses:' "$file" | grep -Ev '@[0-9a-fA-F]{40}([[:space:]]+#.*)?$'; then
+              echo "::error file=$file::External actions must use full commit SHAs"
+              failed=1
+            fi
+            if grep -nE '^[[:space:]]*pull_request_target:' "$file"; then
+              echo "::error file=$file::pull_request_target is forbidden for untrusted workflows"
+              failed=1
+            fi
+          done < <(find .github/workflows .gitea/workflows .forgejo/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 2>/dev/null)
+          exit "$failed"
+
+  vuln-scan:
+    runs-on: docker
+    container:
+      image: casjaysdev/go:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Scan Go dependencies
+        run: govulncheck ./...

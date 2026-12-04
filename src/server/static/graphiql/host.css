@@ -1,0 +1,2 @@
+html:has(#graphiql), body:has(#graphiql) { min-height: 100%; }
+#graphiql { height: min(78vh, 62rem); min-height: 32rem; }

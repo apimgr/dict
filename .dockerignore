@@ -1,0 +1,31 @@
+# Git metadata and repository management
+.git/
+.gitignore
+.gitattributes
+
+# CI and project documentation
+.github/
+.gitea/
+.forgejo/
+.gitlab-ci.yml
+Jenkinsfile
+docs/
+*.md
+!README.md
+
+# Runtime and generated files
+volumes/
+binaries/
+releases/
+tests/
+
+# Editor and assistant-local files
+.idea/
+.vscode/
+*.swp
+*.swo
+.claude/settings.local.json
+.claude/*.lock
+
+# Local Makefile is not needed in the build image
+Makefile

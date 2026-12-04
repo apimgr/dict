@@ -20,12 +20,14 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 3. Complete the mandatory server baseline
 
 - [ ] Complete file-backed configuration per `AI.md`: validate every
-  spec-defined key (the current loader validates keys with declared defaults),
-  migrate legacy/area settings, and finish private-permission behavior for
-  read-only mounts and Windows ACLs. Ordered merging, duplicate/null/type
-  diagnostics, in-tree drop-in symlinks, atomic first-run `server.yml`,
-  per-file last-good retention, config/assets reload, and listener precedence
-  are implemented.
+  spec-defined key, implement source-aware writes and `--config` source output,
+  complete legacy-key migration, and finish Windows ACL behavior. The loader
+  now uses ordered `server.d/` drop-ins, migrates or reads legacy `yaml.d/`,
+  applies lower-layer fallback for null/empty/invalid values, seeds the listed
+  init-only environment values on first run, and creates private
+  `server.yml`/`secrets.yml`. Symlink containment, per-file last-good retention,
+  config/assets reload, and listener precedence are implemented. The operator
+  guide documents this implemented subset; its full key reference is unfinished.
 - [ ] Complete remaining server flags and workflows: baseurl, service
   install/control, daemon mode, first-run setup, and maintenance/update
   commands. Mode/debug precedence and aliases, directory flags and precedence,
@@ -33,7 +35,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   Windows PID skips, and the local HTTP/DICT status probe are implemented;
   finish PID ownership/platform status details and full signal-handler behavior.
 - [ ] Complete security, logging, health, limits, cache/database defaults,
-  maintenance behavior, and operator documentation required by `AI.md`.
+  maintenance behavior, time-zone handling, NEL sampling, and operator
+  documentation required by `AI.md`.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied.
 

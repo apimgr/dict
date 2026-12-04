@@ -1,0 +1,69 @@
+stages:
+  - security
+
+variables:
+  CGO_ENABLED: "0"
+  GIT_DEPTH: "0"
+
+secret-scan:
+  stage: security
+  image:
+    name: trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452
+    entrypoint: [""]
+  script:
+    - |
+      base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
+      if [ "$CI_PIPELINE_SOURCE" = "schedule" ] || [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+        trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail
+      else
+        trufflehog git file://. --since-commit "$base" --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+workflow-policy:
+  stage: security
+  image: casjaysdev/go:latest
+  script:
+    - |
+      set -eu
+      failed=0
+      for file in .github/workflows/*.yml .github/workflows/*.yaml .gitea/workflows/*.yml .gitea/workflows/*.yaml .forgejo/workflows/*.yml .forgejo/workflows/*.yaml; do
+        [ -f "$file" ] || continue
+        if grep -E '^[[:space:]]*-[[:space:]]*uses:' "$file" | grep -Ev '@[0-9a-fA-F]{40}([[:space:]]+#.*)?$'; then
+          echo "Unpinned external action in $file" >&2
+          failed=1
+        fi
+        if grep -nE '^[[:space:]]*pull_request_target:' "$file"; then
+          echo "Forbidden pull_request_target in $file" >&2
+          failed=1
+        fi
+      done
+      exit "$failed"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+vuln-scan:
+  stage: security
+  image: casjaysdev/go:latest
+  script:
+    - govulncheck ./...
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      exists:
+        - go.sum
+    - if: '$CI_COMMIT_BRANCH'
+      exists:
+        - go.sum
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      exists:
+        - go.sum
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      exists:
+        - go.sum

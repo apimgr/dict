@@ -1,0 +1,39 @@
+name: dict
+
+x-logging: &default-logging
+  options:
+    max-size: "5m"
+    max-file: "1"
+  driver: json-file
+
+services:
+  dict:
+    image: ghcr.io/apimgr/dict:latest
+    container_name: dict-app
+    hostname: dict
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      PORT: 80
+      DICT_PORT: 2628
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - ./volumes/config:/config:z
+      - ./volumes/data:/data:z
+    ports:
+      - ${DOCKER_GATEWAY:-172.17.0.1}:${HTTP_PORT:-64580}:80
+      - 2628:2628
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/dict", "--status"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    networks:
+      - dict
+
+networks:
+  dict:
+    name: dict
+    external: false

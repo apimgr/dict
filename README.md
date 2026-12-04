@@ -49,6 +49,13 @@ make test
 Builds and tests run in the Go toolchain container as required by `AI.md`.
 Generated binaries and test output are written outside the source tree.
 
+## Configuration
+
+The server reads `server.yml`, optional ordered `server.d/` drop-ins, and
+`secrets.yml` from its configuration directory. See the
+[configuration guide](docs/configuration.md) for precedence, first-run
+environment values, permissions, and the settings currently implemented.
+
 ## License
 
 Project code is licensed under the MIT License. Bundled reference data and

@@ -1,0 +1,407 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	_ "time/tzdata"
+
+	"github.com/apimgr/dict/src/common/i18n"
+	"github.com/apimgr/dict/src/common/terminal"
+	"github.com/apimgr/dict/src/config"
+	"github.com/apimgr/dict/src/dictd"
+	"github.com/apimgr/dict/src/dictionary"
+	"github.com/apimgr/dict/src/mode"
+	"github.com/apimgr/dict/src/pid"
+	"github.com/apimgr/dict/src/server"
+)
+
+var (
+	Version      = "devel"
+	CommitID     = "unknown"
+	BuildEpoch   = "0"
+	OfficialSite = ""
+)
+
+func main() {
+	if err := run(); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	if terminal.HasCommandHelp(os.Args[1:], "shell") {
+		_, _ = fmt.Fprintf(os.Stdout, "Usage: %s --shell {bash|zsh|fish}\nGenerate shell completion scripts.\n", filepath.Base(os.Args[0]))
+		return nil
+	}
+	shell := flag.String("shell", "", "Generate shell completions: bash, zsh, or fish")
+	modeFlag := flag.String("mode", "", "Application mode: production, development, or debug")
+	debug := flag.Bool("debug", false, "Enable debug logging")
+	color := terminal.AddColorFlag(flag.CommandLine)
+	language := flag.String("lang", "", "Set interface language")
+	configDirectory := flag.String("config", "", "Configuration directory")
+	dataDirectory := flag.String("data", "", "Data directory")
+	cacheDirectory := flag.String("cache", "", "Cache directory")
+	logDirectory := flag.String("log", "", "Log directory")
+	backupDirectory := flag.String("backup", "", "Backup directory")
+	pidFile := flag.String("pid", "", "PID file path")
+	httpAddress := flag.String("address", "", "HTTP listen address")
+	httpPort := flag.Int("port", 0, "HTTP listen port")
+	dictAddress := flag.String("dict-address", "", "DICT TCP listen address")
+	dictPort := flag.Int("dict-port", 0, "DICT TCP listen port")
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.BoolVar(showVersion, "v", false, "print version and exit")
+	showStatus := flag.Bool("status", false, "check local HTTP and DICT listeners")
+	flag.Parse()
+	if !terminal.ValidateColorMode(*color) {
+		return errors.New("--color must be auto, yes, or no")
+	}
+	_ = terminal.ColorEnabled(*color, os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"))
+	if *shell != "" {
+		return writeCompletion(os.Stdout, *shell, filepath.Base(os.Args[0]))
+	}
+	if *showVersion {
+		fmt.Printf("dict %s (%s)\n", Version, CommitID)
+		return nil
+	}
+	paths, err := config.ResolvePaths(config.PathOptions{
+		Config: *configDirectory, Data: *dataDirectory, Cache: *cacheDirectory,
+		Log: *logDirectory, Backup: *backupDirectory, PID: *pidFile,
+	})
+	if err != nil {
+		return err
+	}
+	if err := paths.Ensure(); err != nil {
+		return err
+	}
+	configManager, err := config.NewManager(paths.Config, config.Defaults())
+	if err != nil {
+		return err
+	}
+	settings, err := configManager.Load()
+	if err != nil {
+		return err
+	}
+	configureTimezone()
+	defaultLanguage := settings.String("server.i18n.default_language", "en")
+	if !supportedLanguage(defaultLanguage) {
+		log.Printf("WARN: unsupported server.i18n.default_language; using en")
+		defaultLanguage = "en"
+	}
+	if *language != "" {
+		if supportedLanguage(*language) {
+			defaultLanguage = *language
+		} else {
+			log.Printf("WARN: unsupported --lang value; using the configured default language")
+		}
+	}
+	languagePinned := *language != "" && supportedLanguage(*language)
+	visited := make(map[string]bool)
+	flag.Visit(func(item *flag.Flag) { visited[item.Name] = true })
+	configuredMode := settings.String("server.mode", "production")
+	if _, err := mode.Parse(configuredMode); err != nil {
+		log.Printf("WARN: invalid server.mode; using production")
+		configuredMode = "production"
+	}
+	environmentMode := os.Getenv("MODE")
+	if environmentMode != "" {
+		if _, err := mode.Parse(environmentMode); err != nil {
+			log.Printf("WARN: invalid MODE environment value; using server.mode")
+			environmentMode = ""
+		}
+	}
+	var debugOverride *bool
+	if visited["debug"] {
+		debugOverride = debug
+	}
+	debugEnvironment, debugEnvironmentSet := os.LookupEnv("DEBUG")
+	resolvedMode, err := mode.Resolve(*modeFlag, environmentMode, configuredMode, debugOverride, debugEnvironment, debugEnvironmentSet)
+	if err != nil {
+		return err
+	}
+	if resolvedMode.Debug || resolvedMode.Mode == mode.Development {
+		log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
+	}
+	if !visited["address"] {
+		*httpAddress = envOr("LISTEN", settings.String("server.address", "[::]"))
+	}
+	if !visited["port"] {
+		*httpPort = envIntFallback(settings.Int("server.port", 64580), "PORT")
+	}
+	if !visited["dict-address"] {
+		*dictAddress = envOr("DICT_ADDRESS", settings.String("dictd.address", "[::]"))
+	}
+	if !visited["dict-port"] {
+		*dictPort = envInt("DICT_PORT", settings.Int("dictd.port", 2628))
+	}
+	if *showStatus {
+		return checkStatus(*httpPort, *dictPort)
+	}
+	if settings.Bool("server.pidfile", true) {
+		removePID, err := pid.Acquire(paths.PID, paths.System)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := removePID(); err != nil {
+				log.Printf("ERROR: %v", err)
+			}
+		}()
+	}
+	if *httpPort < 1 || *httpPort > 65535 || *dictPort < 1 || *dictPort > 65535 {
+		return errors.New("listener ports must be between 1 and 65535")
+	}
+	catalog, err := dictionary.New()
+	if err != nil {
+		return err
+	}
+	dictListener, err := net.Listen("tcp", listenerAddress(*dictAddress, *dictPort))
+	if err != nil {
+		return fmt.Errorf("listen for DICT on %s:%d: %w", *dictAddress, *dictPort, err)
+	}
+	defer func() { _ = dictListener.Close() }()
+	httpListener, err := net.Listen("tcp", listenerAddress(*httpAddress, *httpPort))
+	if err != nil {
+		return fmt.Errorf("listen for HTTP on %s:%d: %w", *httpAddress, *httpPort, err)
+	}
+	defer func() { _ = httpListener.Close() }()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dictServer := &dictd.Server{Catalog: catalog, CommandTimeout: 30 * time.Second, MaxResponse: 8 << 20}
+	webApp := &server.Server{Catalog: catalog, DICT: catalog, Language: defaultLanguage, Pages: pageSettings(settings)}
+	webServer := &http.Server{Handler: webApp.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	configManager.Watch(ctx, time.Second, func(values config.Values) {
+		webApp.SetPageSettings(pageSettings(values))
+		if !languagePinned {
+			reloadedLanguage := values.String("server.i18n.default_language", "en")
+			if supportedLanguage(reloadedLanguage) {
+				webApp.SetDefaultLanguage(reloadedLanguage)
+			} else {
+				log.Printf("WARN: unsupported server.i18n.default_language after reload; using en")
+				webApp.SetDefaultLanguage("en")
+			}
+		}
+		if values.Int("server.port", 64580) != settings.Int("server.port", 64580) || values.String("server.address", "[::]") != settings.String("server.address", "[::]") || values.Int("dictd.port", 2628) != settings.Int("dictd.port", 2628) || values.String("dictd.address", "[::]") != settings.String("dictd.address", "[::]") {
+			log.Printf("WARN: listener configuration changed; restart is required")
+		}
+		log.Printf("configuration reloaded")
+	})
+	connections := make(chan struct{}, 256)
+	go func() {
+		for {
+			conn, err := dictListener.Accept()
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Printf("DICT accept failed: %v", err)
+				}
+				return
+			}
+			select {
+			case connections <- struct{}{}:
+				go func() {
+					defer func() { <-connections }()
+					if err := dictServer.ServeConn(ctx, conn); err != nil && ctx.Err() == nil {
+						log.Printf("DICT connection failed: %v", err)
+					}
+				}()
+			default:
+				_ = conn.Close()
+			}
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = webServer.Shutdown(shutdownCtx)
+		_ = dictListener.Close()
+	}()
+	log.Printf("dict %s listening: HTTP %s, DICT %s", Version, httpListener.Addr(), dictListener.Addr())
+	err = webServer.Serve(httpListener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func configureTimezone() {
+	name := os.Getenv("TZ")
+	if name == "" {
+		name = "America/New_York"
+	}
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		log.Printf("WARN: invalid TZ value; using America/New_York")
+		location, _ = time.LoadLocation("America/New_York")
+	}
+	if location != nil {
+		time.Local = location
+	}
+}
+
+func pageSettings(values config.Values) server.PageSettings {
+	return server.PageSettings{
+		PrivacyContent: values.String("server.branding.content.privacy", ""),
+		TermsContent:   values.String("server.branding.content.terms", ""),
+		ContactName:    values.String("server.contact.general.name", ""),
+		ContactEmail:   values.String("server.contact.general.email", ""),
+		DataSold:       values.Bool("server.privacy.data.sold", false),
+		StoredOnServer: values.Bool("server.privacy.data.stored_on_server", false),
+		Retention:      values.String("server.privacy.retention.period", ""),
+		Sharing:        privacyEntries(values, "server.privacy.data.sharing", []string{"data", "when", "condition"}),
+		Cookies:        privacyCookieSettings(values),
+		ThirdParty:     privacyEntries(values, "server.privacy.third_party.services", []string{"name", "purpose", "data_sent", "policy_url"}),
+	}
+}
+
+func privacyCookieSettings(values config.Values) []string {
+	settings := make([]string, 0, 3)
+	for _, category := range []string{"essential", "preferences", "analytics"} {
+		value := values.String("server.privacy.cookies."+category, "")
+		if value != "" {
+			settings = append(settings, strings.ToUpper(category[:1])+category[1:]+": "+value)
+		}
+	}
+	return settings
+}
+
+func privacyEntries(values config.Values, path string, fields []string) []string {
+	var current any = map[string]any(values)
+	for _, part := range strings.Split(path, ".") {
+		mapping, ok := current.(map[string]any)
+		if !ok {
+			return nil
+		}
+		current = mapping[part]
+	}
+	entries, ok := current.([]any)
+	if !ok {
+		return nil
+	}
+	result := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		mapping, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		parts := make([]string, 0, len(fields))
+		for _, field := range fields {
+			if value, ok := mapping[field].(string); ok && strings.TrimSpace(value) != "" {
+				parts = append(parts, field+": "+value)
+			}
+		}
+		if len(parts) > 0 {
+			result = append(result, strings.Join(parts, "; "))
+		}
+	}
+	return result
+}
+
+func supportedLanguage(language string) bool {
+	for _, locale := range i18n.Supported() {
+		if locale.Language == language {
+			return true
+		}
+	}
+	return false
+}
+
+func writeCompletion(w io.Writer, shell, command string) error {
+	var script string
+	switch shell {
+	case "bash":
+		script = "complete -W '--help --version --mode --config --data --cache --log --backup --pid --address --port --dict-address --dict-port --status --color --lang' " + command + "\n"
+	case "zsh":
+		script = "#compdef " + command + "\n_arguments '*: :(--help --version --mode --config --data --cache --log --backup --pid --address --port --dict-address --dict-port --status --color --lang)'\n"
+	case "fish":
+		script = "complete -c " + command + " -l help -l version -l mode -l config -l data -l cache -l log -l backup -l pid -l address -l port -l dict-address -l dict-port -l status -l color -l lang\n"
+	default:
+		return errors.New("--shell must be bash, zsh, or fish")
+	}
+	_, err := io.WriteString(w, script)
+	return err
+}
+
+func listenerAddress(host string, port int) string {
+	host = strings.TrimPrefix(host, "[")
+	host = strings.TrimSuffix(host, "]")
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func envOr(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func envInt(name string, fallback int) int {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+func envIntFallback(fallback int, names ...string) int {
+	for _, name := range names {
+		if value := os.Getenv(name); value != "" {
+			parsed, err := strconv.Atoi(value)
+			if err == nil {
+				return parsed
+			}
+			return fallback
+		}
+	}
+	return fallback
+}
+
+func checkStatus(httpPort, dictPort int) error {
+	client := http.Client{Timeout: 3 * time.Second}
+	response, err := client.Get((&url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(httpPort)), Path: "/server/healthz"}).String())
+	if err != nil {
+		return fmt.Errorf("HTTP health check failed: %w", err)
+	}
+	if err := response.Body.Close(); err != nil {
+		return fmt.Errorf("close HTTP health response: %w", err)
+	}
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("HTTP health check returned %s", response.Status)
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(dictPort)), 3*time.Second)
+	if err != nil {
+		return fmt.Errorf("DICT health check failed: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		return err
+	}
+	line := make([]byte, 256)
+	n, err := bufio.NewReader(conn).Read(line)
+	if err != nil {
+		return fmt.Errorf("read DICT greeting: %w", err)
+	}
+	if n < 4 || string(line[:3]) != "220" {
+		return errors.New("DICT listener returned an invalid greeting")
+	}
+	return nil
+}

@@ -1,5 +1,4 @@
 # gitignore created on 12/03/26 at 09:28
-# Disable reminder in prompt
 ignoredirmessage
 
 # ignore .build_failed files
@@ -214,6 +213,13 @@ htmlcov/
 !inc/main.bash
 
 ### Project-specific patterns ###
+# Local Go build and release output lives outside the checkout.
+binaries/
+releases/
+
+# Runtime container data is never committed.
+volumes/
+
 # ignore commit message files
 **/.gitcommit
 
@@ -239,4 +245,3 @@ htmlcov/
 **/*.local.conf
 **/*.local.yaml
 **/*.local.yml
-
