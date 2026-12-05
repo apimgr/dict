@@ -51,7 +51,7 @@ func TestStartupDisplayURLUsesResolvedHostAndBaseURL(t *testing.T) {
 }
 
 func TestValidDisplayHostRejectsLocalAndPrivateAddresses(t *testing.T) {
-	for _, host := range []string{"localhost", "dict.localhost", "127.0.0.1", "192.168.1.10", "::1", "fe80::1"} {
+	for _, host := range []string{"localhost", "dict.localhost", "127.0.0.1", "192.168.1.10", "::1", "fe80::1", "one.example,two.example"} {
 		if validDisplayHost(host) {
 			t.Errorf("validDisplayHost(%q) = true", host)
 		}
@@ -60,6 +60,13 @@ func TestValidDisplayHostRejectsLocalAndPrivateAddresses(t *testing.T) {
 		if !validDisplayHost(host) {
 			t.Errorf("validDisplayHost(%q) = false", host)
 		}
+	}
+}
+
+func TestDisplayHostnameUsesFirstConfiguredDomain(t *testing.T) {
+	t.Setenv("DOMAIN", "dict.example.test,mirror.example.test")
+	if got := displayHostname(); got != "dict.example.test" {
+		t.Fatalf("displayHostname() = %q", got)
 	}
 }
 

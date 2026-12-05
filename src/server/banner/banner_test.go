@@ -74,8 +74,14 @@ func TestNoColorDumbAndDisabledEmojiUsePlainLayout(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := RenderServerStartupBanner(testInfo(), options)
-			if strings.Contains(got, "╭") || strings.Contains(got, "🚀") || strings.Contains(got, "\x1b[") {
+			if strings.Contains(got, "╭") || strings.Contains(got, "🚀") {
 				t.Fatalf("expected plain layout, got %q", got)
+			}
+			if options.NoColor && strings.Contains(got, "\x1b[") {
+				t.Fatalf("NO_COLOR did not suppress ANSI: %q", got)
+			}
+			if !options.NoColor && !strings.Contains(got, "\x1b[36m") {
+				t.Fatalf("plain layout did not follow the enabled color setting: %q", got)
 			}
 		})
 	}

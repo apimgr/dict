@@ -45,8 +45,9 @@ func Defaults() Values {
 				"db": 0, "username": "", "password": "", "tls": false,
 			},
 			"notifications": map[string]any{"email": map[string]any{
-				"smtp": map[string]any{"host": "", "port": 587, "username": "", "password": "", "tls": "auto"},
-				"from": map[string]any{"name": "dict", "email": ""},
+				"webui": map[string]any{"duration": 3, "warning_duration": 5},
+				"smtp":  map[string]any{"host": "", "port": 587, "username": "", "password": "", "tls": "auto"},
+				"from":  map[string]any{"name": "dict", "email": ""},
 			}},
 			"privacy": map[string]any{
 				"data":        map[string]any{"sold": false, "sharing": []any{}, "stored_on_server": false},
@@ -58,6 +59,7 @@ func Defaults() Values {
 			"contact": map[string]any{"general": map[string]any{"name": "", "email": ""}},
 			"pages":   map[string]any{"contact": map[string]any{"enabled": true, "captcha": false, "success_message": "Your message has been sent."}},
 		},
+		"web":   map[string]any{"ui": map[string]any{"theme": "dark", "accent": ""}},
 		"dictd": map[string]any{"address": "[::]", "port": 2628},
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -339,6 +340,57 @@ func TestGraphQLAndOpenAPIAgreeOnPublicFields(t *testing.T) {
 	}
 }
 
+func TestAutodiscoverReturnsOnlyValidatedPublicOrigins(t *testing.T) {
+	server := &Server{
+		Version:       "1.2.3",
+		PublicDomains: []string{"example.test", "other.test", "example.test"},
+	}
+	handler := server.Handler()
+	request := httptest.NewRequest(http.MethodGet, "/api/autodiscover", nil)
+	request.Host = "example.test"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("autodiscover status = %d", response.Code)
+	}
+	var result struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+			API     struct {
+				CurrentVersion string `json:"current_version"`
+			} `json:"api"`
+			URLs []string `json:"urls"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.OK || result.Data.Name != "dict" || result.Data.Version != "1.2.3" || result.Data.API.CurrentVersion != apiVersion {
+		t.Fatalf("unexpected discovery document: %+v", result)
+	}
+	if strings.Join(result.Data.URLs, ",") != "http://example.test,http://other.test" {
+		t.Fatalf("public origins = %#v", result.Data.URLs)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/autodiscover", nil)
+	request.Host = "untrusted.example"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if strings.Contains(response.Body.String(), "untrusted.example") {
+		t.Fatalf("unconfigured Host was published: %s", response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/autodiscover", nil)
+	request.Host = "private-service.onion"
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if strings.Contains(response.Body.String(), "example.test") || strings.Contains(response.Body.String(), "other.test") {
+		t.Fatalf("overlay request exposed clearnet origins: %s", response.Body.String())
+	}
+}
+
 func TestSourceArchiveRouteReturnsOriginalBytes(t *testing.T) {
 	server := testHandler(t)
 	request := httptest.NewRequest("GET", "/api/v1/sources/freedict-eng-fra-0.1.6/archive", nil)
@@ -490,6 +542,118 @@ func TestDefinitionAPIReturnsSourceAttribution(t *testing.T) {
 	for _, value := range []string{`"headword":"to"`, `"source":"freedict-eng-fra-0.1.6"`, `"license":"GPL-2.0-or-later"`} {
 		if !strings.Contains(response.Body.String(), value) {
 			t.Errorf("definition response missing %s: %s", value, response.Body.String())
+		}
+	}
+}
+
+func TestThemePreferencesRequireCSRFAndSetCookie(t *testing.T) {
+	handler := testHandler(t).Handler()
+	get := httptest.NewRecorder()
+	handler.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/?lang=en", nil))
+	csrf := get.Result().Cookies()
+	var token string
+	for _, cookie := range csrf {
+		if cookie.Name == "theme_csrf" {
+			token = cookie.Value
+		}
+	}
+	if token == "" {
+		t.Fatal("page did not set CSRF cookie")
+	}
+	request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("csrf_token="+url.QueryEscape(token)+"&theme=light&return_to=%2Fsearch%3Flang%3Den"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", "http://example.com")
+	request.AddCookie(&http.Cookie{Name: "theme_csrf", Value: token})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/search?lang=en" {
+		t.Fatalf("preference response = %d %q", response.Code, response.Header().Get("Location"))
+	}
+	found := false
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == "theme" && cookie.Value == "light" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("theme cookie was not set")
+	}
+}
+
+func TestRenderedThemeToggleUsesCurrentThemeAndNextMode(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.AddCookie(&http.Cookie{Name: "theme", Value: "light"})
+	response := httptest.NewRecorder()
+	testHandler(t).Handler().ServeHTTP(response, request)
+	for _, expected := range []string{`class="theme-light"`, `name="theme" value="auto"`, `name="csrf_token"`, `Change color theme`} {
+		if !strings.Contains(response.Body.String(), expected) {
+			t.Errorf("rendered page missing %q: %s", expected, response.Body.String())
+		}
+	}
+}
+
+func TestThemePreferencesRejectMissingCSRF(t *testing.T) {
+	response := httptest.NewRecorder()
+	testHandler(t).Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("theme=light")))
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func TestThemePreferencesRejectCrossOrigin(t *testing.T) {
+	handler := testHandler(t).Handler()
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	var token string
+	for _, cookie := range page.Result().Cookies() {
+		if cookie.Name == "theme_csrf" {
+			token = cookie.Value
+		}
+	}
+	request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("csrf_token="+url.QueryEscape(token)+"&theme=light"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", "http://attacker.example")
+	request.AddCookie(&http.Cookie{Name: "theme_csrf", Value: token})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func TestRuntimeCSSIncludesThemeAccentsAndETag(t *testing.T) {
+	app := testHandler(t)
+	app.SetPageSettings(PageSettings{Theme: "dark", Accent: "#336699", ToastDuration: 3, ToastWarning: 5})
+	handler := app.Handler()
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/static/css/runtime.css", nil))
+	body := response.Body.String()
+	for _, expected := range []string{"--toast-duration: 3s", "--toast-duration-warning: 5s", "--color-primary:", "html.theme-light", "html.theme-auto"} {
+		if !strings.Contains(body, expected) {
+			t.Errorf("runtime CSS missing %q", expected)
+		}
+	}
+	etag := response.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("runtime CSS missing ETag")
+	}
+	cached := httptest.NewRequest(http.MethodGet, "/static/css/runtime.css", nil)
+	cached.Header.Set("If-None-Match", etag)
+	notModified := httptest.NewRecorder()
+	handler.ServeHTTP(notModified, cached)
+	if notModified.Code != http.StatusNotModified {
+		t.Fatalf("conditional status = %d", notModified.Code)
+	}
+}
+
+func TestAdjustedAccentMeetsThemeContrast(t *testing.T) {
+	base, ok := parseHexColor("#336699")
+	if !ok {
+		t.Fatal("test accent did not parse")
+	}
+	for _, background := range []rgbColor{{40.0 / 255, 42.0 / 255, 54.0 / 255}, {1, 1, 1}} {
+		if ratio := contrastRatio(adjustContrast(base, background, background.r < .5), background); ratio < 4.5 {
+			t.Errorf("contrast ratio = %.2f, want at least 4.5", ratio)
 		}
 	}
 }

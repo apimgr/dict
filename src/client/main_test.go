@@ -147,15 +147,22 @@ func TestIsTerminalRejectsPipesAndReaders(t *testing.T) {
 func TestInteractiveSetupSavesValidatedServer(t *testing.T) {
 	path := t.TempDir() + "/cli.yml"
 	var output, stderr strings.Builder
-	input := strings.NewReader("http://127.0.0.1:1\nquit\n")
-	if err := runInteractive(input, &output, &stderr, "", "en", path, clientConfig{}); err != nil {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/autodiscover" {
+			t.Errorf("unexpected setup request path %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"data":{"name":"dict"}}`))
+	}))
+	defer server.Close()
+	input := strings.NewReader(server.URL + "\nquit\n")
+	if err := runInteractive(input, &output, &stderr, "", "en", path, clientConfig{}, "auto"); err != nil {
 		t.Fatal(err)
 	}
 	config, err := readConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.server != "http://127.0.0.1:1" {
+	if config.server != server.URL {
 		t.Fatalf("saved server = %q", config.server)
 	}
 	if stderr.Len() != 0 {

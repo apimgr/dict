@@ -11,16 +11,30 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	commonbanner "github.com/apimgr/dict/src/common/banner"
 	"github.com/apimgr/dict/src/common/i18n"
 	"github.com/apimgr/dict/src/common/terminal"
 )
 
 const projectName = "dict"
 
-var Version = "devel"
+var (
+	Version      = "devel"
+	CommitID     = "unknown"
+	BuildEpoch   = "0"
+	OfficialSite = ""
+	BuildDate    = "N/A"
+)
+
+func init() {
+	if epoch, err := strconv.ParseInt(BuildEpoch, 10, 64); err == nil && epoch > 0 {
+		BuildDate = time.Unix(epoch, 0).UTC().Format("2006-01-02")
+	}
+}
 
 type usageError struct {
 	message string
@@ -55,7 +69,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	flags := flag.NewFlagSet(projectName+"-cli", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	serverFlag := flags.String("server", "", "Server base URL")
+	serverFlag := flags.String("server", OfficialSite, "Server base URL")
 	shell := flags.String("shell", "", "Generate shell completions: bash, zsh, or fish")
 	debug := flags.Bool("debug", false, "Enable debug output")
 	color := terminal.AddColorFlag(flags)
@@ -106,40 +120,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		printHelp(stdout)
 		return nil
 	}
-	if len(commandArgs) == 0 {
-		if !isTerminal(stdin) {
-			return usageError{message: "interactive mode requires a terminal; configure server.primary in cli.yml, set DICT_SERVER_PRIMARY, or pass --server URL; run dict-cli --help for usage"}
+	serverFlagSet := false
+	flags.Visit(func(item *flag.Flag) {
+		if item.Name == "server" {
+			serverFlagSet = true
 		}
-		configPath, err := configPath()
-		if err != nil {
-			return err
-		}
-		config, err := readConfig(configPath)
-		if err != nil {
-			return err
-		}
-		serverURL := *serverFlag
-		if serverURL == "" {
-			serverURL = os.Getenv("DICT_SERVER_PRIMARY")
-		}
-		if serverURL == "" {
-			serverURL = config.server
-		}
-		if serverURL != "" {
-			parsed, err := validateServer(serverURL)
-			if err != nil {
-				return err
-			}
-			_, configErr := validateServer(config.server)
-			if *serverFlag != "" && configErr != nil {
-				config.server = parsed.String()
-				if err := writeConfig(configPath, config); err != nil {
-					return err
-				}
-			}
-			return runInteractive(stdin, stdout, stderr, parsed.String(), locale, configPath, config)
-		}
-		return runInteractive(stdin, stdout, stderr, "", locale, configPath, config)
+	})
+	interactive := len(commandArgs) == 0
+	if interactive && (!isTerminal(stdin) || !terminal.IsTerminal(stdout)) {
+		return usageError{message: "interactive mode requires a terminal; configure server.primary in cli.yml, set DICT_SERVER_PRIMARY, set DOMAIN, or pass --server URL; run dict-cli --help for usage"}
 	}
 	configPath, err := configPath()
 	if err != nil {
@@ -149,28 +138,39 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	serverURL := *serverFlag
-	if serverURL == "" {
-		serverURL = os.Getenv("DICT_SERVER_PRIMARY")
-	}
-	if serverURL == "" {
-		serverURL = config.server
-	}
-	if serverURL == "" {
-		return errors.New("no server configured; set DICT_SERVER_PRIMARY or pass --server URL")
-	}
-	parsed, err := validateServer(serverURL)
+	resolved, err := resolveServer(*serverFlag, serverFlagSet, config.server, OfficialSite)
 	if err != nil {
 		return err
 	}
-	_, configErr := validateServer(config.server)
-	if *serverFlag != "" && configErr != nil {
-		config.server = parsed.String()
-		if err := writeConfig(configPath, config); err != nil {
+	if resolved.url == nil {
+		if interactive {
+			return runInteractive(stdin, stdout, stderr, "", locale, configPath, config, *color)
+		}
+		if !isTerminal(stdin) || !terminal.IsTerminal(stdout) {
+			return usageError{message: noServerMessage(resolved.attempts)}
+		}
+		parsed, err := setupServer(bufio.NewReader(stdin), stdout, configPath, &config)
+		if err != nil {
 			return err
 		}
+		resolved.url = parsed
+	} else if resolved.source == "--server" {
+		validExisting := config.server != ""
+		if validExisting {
+			current, currentErr := validateServer(config.server)
+			validExisting = currentErr == nil && checkAutodiscover(current, 5*time.Second) == nil
+		}
+		if !validExisting {
+			config.server = resolved.url.String()
+			if err := writeConfig(configPath, config); err != nil {
+				return err
+			}
+		}
 	}
-	return requestAndPrint(parsed, commandArgs, *database, *strategy, *language, locale, *output, stdout)
+	if interactive {
+		return runInteractive(stdin, stdout, stderr, resolved.url.String(), locale, configPath, config, *color)
+	}
+	return requestAndPrint(resolved.url, commandArgs, *database, *strategy, *language, locale, *output, stdout)
 }
 
 func requestAndPrint(parsed *url.URL, commandArgs []string, database, strategy, language, locale, output string, stdout io.Writer) error {
@@ -400,31 +400,22 @@ func isTerminal(input io.Reader) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-func runInteractive(stdin io.Reader, stdout, stderr io.Writer, initialServer, locale, configFile string, config clientConfig) error {
+func runInteractive(stdin io.Reader, stdout, stderr io.Writer, initialServer, locale, configFile string, config clientConfig, colorMode string) error {
 	reader := bufio.NewReader(stdin)
 	serverURL := initialServer
 	if serverURL == "" {
-		_, _ = fmt.Fprint(stdout, "Server URL: ")
-		value, err := reader.ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		serverURL = strings.TrimSpace(value)
-		parsed, err := validateServer(serverURL)
+		parsed, err := setupServer(reader, stdout, configFile, &config)
 		if err != nil {
-			return errors.New("configure a valid server with --server URL or DICT_SERVER_PRIMARY to use the interactive client")
-		}
-		if _, configErr := validateServer(config.server); configErr != nil {
-			config.server = parsed.String()
-			if err := writeConfig(configFile, config); err != nil {
-				return err
-			}
+			return err
 		}
 		serverURL = parsed.String()
 	}
 	parsed, err := validateServer(serverURL)
 	if err != nil {
 		return errors.New("configure a server with --server URL or DICT_SERVER_PRIMARY to use the interactive client")
+	}
+	if err := printClientBanner(stdout, locale, filepath.Base(os.Args[0]), parsed.String(), colorMode); err != nil {
+		return fmt.Errorf("write CLI startup banner: %w", err)
 	}
 	_, _ = fmt.Fprintln(stdout, "Commands: dictionaries, define TERM, match TERM, entry DATABASE HEADWORD, quit")
 	for {
@@ -455,6 +446,63 @@ func runInteractive(stdin io.Reader, stdout, stderr io.Writer, initialServer, lo
 	}
 }
 
+func setupServer(reader *bufio.Reader, stdout io.Writer, configFile string, config *clientConfig) (*url.URL, error) {
+	_, _ = fmt.Fprint(stdout, "Server URL: ")
+	value, err := reader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	parsed, err := validateServer(strings.TrimSpace(value))
+	if err != nil {
+		return nil, errors.New("configure an absolute http or https server URL")
+	}
+	if err := checkAutodiscover(parsed, 5*time.Second); err != nil {
+		return nil, fmt.Errorf("server %q failed autodiscover check: %w", parsed.String(), err)
+	}
+	validExisting := false
+	if current, currentErr := validateServer(config.server); currentErr == nil {
+		validExisting = checkAutodiscover(current, 5*time.Second) == nil
+	}
+	if !validExisting {
+		config.server = parsed.String()
+		if err := writeConfig(configFile, *config); err != nil {
+			return nil, err
+		}
+	}
+	return parsed, nil
+}
+
+func noServerMessage(attempts []string) string {
+	tried := "none"
+	if len(attempts) > 0 {
+		tried = strings.Join(attempts, ", ")
+	}
+	return fmt.Sprintf("no verified dict server; URLs tried: %s; configure --server URL, DICT_SERVER_PRIMARY, DOMAIN, or server.primary in cli.yml", tried)
+}
+
+func printClientBanner(stdout io.Writer, language, binaryName, serverURL, colorMode string) error {
+	serverLabel := i18n.Text(language, "cli.banner_server_label")
+	versionLine := binaryName + " · " + Version
+	serverLine := serverLabel + ": " + serverURL
+	width := 80
+	if output, ok := stdout.(*os.File); ok {
+		width = terminal.Width(output)
+	}
+	options := commonbanner.RenderOptions{
+		Width: width, StdoutIsTTY: terminal.IsTerminal(stdout),
+		ColorEnabled: terminal.ColorEnabled(colorMode, stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM")),
+		NoColor:      os.Getenv("NO_COLOR") != "", TermDumb: os.Getenv("TERM") == "dumb",
+		EmojiEnabled: terminal.EmojiEnabled(stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM")),
+	}
+	return commonbanner.Print(stdout, commonbanner.Banner{
+		Groups: [][]commonbanner.Line{
+			{{Plain: versionLine, Fancy: "🚀 " + binaryName + " · 📦 " + Version}},
+			{{Plain: serverLine, Icon: "📡"}},
+		},
+		Micro: binaryName + " " + serverURL,
+	}, options)
+}
+
 func printHelp(w io.Writer) {
 	name := filepath.Base(os.Args[0])
 	_, _ = fmt.Fprintf(w, "%s %s - terminal client for the dict reference server\n\n", name, Version)
@@ -468,7 +516,11 @@ func printHelp(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  entry DATABASE HEADWORD            Read an exact entry")
 	_, _ = fmt.Fprintln(w, "  help                               Show this help")
 	_, _ = fmt.Fprintln(w, "\nOptions:")
-	_, _ = fmt.Fprintln(w, "  --server URL                       Server URL (or DICT_SERVER_PRIMARY)")
+	serverHelp := "Server URL, checked with /api/autodiscover"
+	if OfficialSite != "" {
+		serverHelp += " (default: " + strings.Join(strings.Fields(OfficialSite), " ") + ")"
+	}
+	_, _ = fmt.Fprintf(w, "  --server URL                       %s\n", serverHelp)
 	_, _ = fmt.Fprintln(w, "  --output text|json                 Select output format")
 	_, _ = fmt.Fprintln(w, "  --database NAME                    Restrict lookups to one database")
 	_, _ = fmt.Fprintln(w, "  --strategy NAME                    Select match strategy")

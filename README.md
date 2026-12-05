@@ -3,7 +3,9 @@
 `dict` is a self-hosted dictionary and lexical reference server written in Go.
 It provides an RFC 2229 DICT listener on TCP 2628, a server-rendered browser
 interface, a versioned JSON API, and a query-only GraphQL API. The UI supports
-English, Spanish, French, Arabic, German, and Italian. Arabic pages use
+English, Spanish, French, Arabic, German, and Italian, with dark, light, and
+system-matched themes. Compatible clients can identify the server through
+`GET /api/autodiscover`. Arabic pages use
 right-to-left direction. The HTTP listener defaults to port 64580 locally and
 can be configured independently from the DICT listener.
 Previously visited public browser pages remain available during network loss or

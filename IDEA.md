@@ -16,6 +16,7 @@ maintainer_name: apimgr
 
 - Replace `dictd` for native clients with an interoperable DICT service conforming to RFC 2229, including its definition, matching, and database discovery features.
 - Provide a browser interface for searching, reading, and browsing entries and sources in the bundled reference collection.
+- Let visitors choose a dark, light, or system-matched display theme, saved as a browser preference.
 - Keep previously visited public browser pages available during network loss or brief service interruptions, and show a localized recovery page when no cached copy is available. Private and form-bearing pages are never available offline.
 - Let visitors review each source's provenance and license and obtain the original source archive and notices needed to exercise the source's redistribution rights.
 - Provide a self-hosted alternative for dictionary, translation dictionary, thesaurus, and other lexical reference lookups. The intended collection includes monolingual dictionaries, bilingual dictionaries, wordnets and synonym networks, synonyms and related-word references, specialized glossaries, acronyms, word lists, and spell-checking lexicons where suitable redistributable sources exist.
@@ -79,6 +80,7 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 
 | Method | Path | Auth | Purpose | GraphQL field | Request / response summary |
 |--------|------|------|---------|---------------|----------------------------|
+| `GET` | `/api/autodiscover` | Public, machine-oriented | Identify this server for compatible clients | `-` | Returns the project name and version, current API version, available CLI versions, and public server origins. |
 | `GET` | `/api/{api_version}/homepage` | Public | Return the localized public homepage content | `-` | Uses the requested interface language and returns `title`, `description`, `actions`, and `sections`; the HTML homepage renders the same data. |
 | `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | `dictionaries` | Accepts optional `language` and `content_type` strings; returns database identities, languages, content types, sources, licenses, and attribution. |
 | `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | `definitions` | Requires a `term` string and accepts an optional `database` string; returns matching entries with source identity and attribution. |
@@ -98,6 +100,7 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 | `/server/privacy` | `GET` | Explain local search processing, the language preference, and operator-controlled logging and retention. |
 | `/server/terms` | `GET` | Explain permitted reference use, source-specific licenses, and the limits of the reference material. |
 | `/server/contact` | `GET` | Show the instance operator's configured public contact details, when provided. |
+| `/server/preferences` | `POST` | Save the visitor's selected display theme and return to the current page. |
 
 ### Researched reference data and terms
 

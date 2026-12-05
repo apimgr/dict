@@ -34,7 +34,7 @@ GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
 
 build: clean
 	@mkdir -p "$(BINDIR)" "$(GO_CACHE)" "$(GO_BUILD)"
-	@$(GO_DOCKER_RUN) -e BUILD_LDFLAGS="$(DEBUG_LDFLAGS)" casjaysdev/go:latest sh -c 'set -eu; go mod tidy; go mod download; go build -buildvcs=false -ldflags "$$BUILD_LDFLAGS" -o "$(BINDIR)/$(PROJECT_NAME)" ./src; go build -buildvcs=false -ldflags "-X main.Version=$(VERSION)" -o "$(BINDIR)/$(PROJECT_NAME)-cli" ./src/client; for platform in $$(echo "$(PLATFORMS)" | tr "," " "); do os=$${platform%/*}; arch=$${platform#*/}; ext=""; [ "$$os" != windows ] || ext=.exe; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -ldflags "$$BUILD_LDFLAGS" -o "$(BINDIR)/$(PROJECT_NAME)-$$os-$$arch$$ext" ./src; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -ldflags "-X main.Version=$(VERSION)" -o "$(BINDIR)/$(PROJECT_NAME)-cli-$$os-$$arch$$ext" ./src/client; done'
+	@$(GO_DOCKER_RUN) -e BUILD_LDFLAGS="$(DEBUG_LDFLAGS)" casjaysdev/go:latest sh -c 'set -eu; go mod tidy; go mod download; go build -buildvcs=false -ldflags "$$BUILD_LDFLAGS" -o "$(BINDIR)/$(PROJECT_NAME)" ./src; go build -buildvcs=false -ldflags "$$BUILD_LDFLAGS" -o "$(BINDIR)/$(PROJECT_NAME)-cli" ./src/client; for platform in $$(echo "$(PLATFORMS)" | tr "," " "); do os=$${platform%/*}; arch=$${platform#*/}; ext=""; [ "$$os" != windows ] || ext=.exe; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -ldflags "$$BUILD_LDFLAGS" -o "$(BINDIR)/$(PROJECT_NAME)-$$os-$$arch$$ext" ./src; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -ldflags "$$BUILD_LDFLAGS" -o "$(BINDIR)/$(PROJECT_NAME)-cli-$$os-$$arch$$ext" ./src/client; done'
 
 test:
 	@mkdir -p "$(GO_CACHE)" "$(GO_BUILD)"
@@ -44,7 +44,7 @@ test:
 
 release:
 	@mkdir -p "$(RELDIR)" "$(GO_CACHE)" "$(GO_BUILD)"
-	@$(GO_DOCKER_RUN) -e BUILD_LDFLAGS="$(LDFLAGS)" casjaysdev/go:latest sh -c 'set -eu; go mod tidy; go mod download; for platform in $$(echo "$(PLATFORMS)" | tr "," " "); do os=$${platform%/*}; arch=$${platform#*/}; ext=""; [ "$$os" != windows ] || ext=.exe; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -trimpath -ldflags "$$BUILD_LDFLAGS" -o "$(RELDIR)/$(PROJECT_NAME)-$$os-$$arch$$ext" ./src; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o "$(RELDIR)/$(PROJECT_NAME)-cli-$$os-$$arch$$ext" ./src/client; done'
+	@$(GO_DOCKER_RUN) -e BUILD_LDFLAGS="$(LDFLAGS)" casjaysdev/go:latest sh -c 'set -eu; go mod tidy; go mod download; for platform in $$(echo "$(PLATFORMS)" | tr "," " "); do os=$${platform%/*}; arch=$${platform#*/}; ext=""; [ "$$os" != windows ] || ext=.exe; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -trimpath -ldflags "$$BUILD_LDFLAGS" -o "$(RELDIR)/$(PROJECT_NAME)-$$os-$$arch$$ext" ./src; GOOS=$$os GOARCH=$$arch go build -buildvcs=false -trimpath -ldflags "$$BUILD_LDFLAGS" -o "$(RELDIR)/$(PROJECT_NAME)-cli-$$os-$$arch$$ext" ./src/client; done'
 	@printf '%s\n' "$(VERSION)" > "$(RELDIR)/version.txt"
 	@tar --exclude=.git --exclude=binaries --exclude=releases -czf "$(RELDIR)/$(PROJECT_NAME)-$(VERSION)-source.tar.gz" .
 	@cd "$(RELDIR)" && sha256sum * > sha256.txt && sha512sum * > sha512.txt

@@ -2,7 +2,9 @@
 package server
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -25,21 +27,28 @@ const apiVersion = "v1"
 
 // Server exposes the same catalog through HTML, JSON, and source archive routes.
 type Server struct {
-	Catalog    *dictionary.Catalog
-	DICT       dictd.Catalog
-	Language   string
-	AssetStamp string
-	Pages      PageSettings
-	schemaOnce sync.Once
-	schema     graphql.Schema
-	schemaErr  error
-	languageMu sync.RWMutex
-	language   string
-	pagesMu    sync.RWMutex
+	Catalog       *dictionary.Catalog
+	DICT          dictd.Catalog
+	Language      string
+	AssetStamp    string
+	Version       string
+	PublicDomains []string
+	Pages         PageSettings
+	schemaOnce    sync.Once
+	schema        graphql.Schema
+	schemaErr     error
+	languageMu    sync.RWMutex
+	language      string
+	pagesMu       sync.RWMutex
+	accentWarn    sync.Once
 }
 
 // PageSettings contains operator-provided legal and public contact text.
 type PageSettings struct {
+	Theme          string
+	Accent         string
+	ToastDuration  int
+	ToastWarning   int
 	PrivacyContent string
 	TermsContent   string
 	ContactName    string
@@ -71,8 +80,13 @@ type pageData struct {
 	Error           string
 	Homepage        homepageData
 	Theme           string
+	ThemeClass      string
+	NextTheme       string
+	CSRFToken       string
+	ReturnTo        string
 	OfflineVariant  string
 	AssetStamp      string
+	RuntimeStamp    string
 }
 
 type homepageData struct {
@@ -119,8 +133,8 @@ type lookupEntry struct {
 }
 
 var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"join": strings.Join, "urlquery": url.QueryEscape, "count": func(pattern string, n int) string { return fmt.Sprintf(pattern, n) }}).Parse(`<!doctype html>
-<html lang="{{.Lang}}" dir="{{.Dir}}"{{if .Theme}} data-theme="{{.Theme}}"{{end}}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="offline-variant" content="{{.OfflineVariant}}"><meta name="offline-title" content="{{index .T "offline.title"}}"><meta name="offline-heading" content="{{index .T "offline.heading"}}"><meta name="offline-message" content="{{index .T "offline.message"}}"><meta name="offline-unavailable-title" content="{{index .T "offline.unavailable_title"}}"><meta name="offline-unavailable-heading" content="{{index .T "offline.unavailable_heading"}}"><meta name="offline-unavailable-message" content="{{index .T "offline.unavailable_message"}}"><meta name="offline-back" content="{{index .T "offline.back"}}"><meta name="update-available" content="{{index .T "update.available"}}"><meta name="update-now" content="{{index .T "update.now"}}"><meta name="update-later" content="{{index .T "update.later"}}"><title>{{index .T .Title}} · dict</title><link rel="stylesheet" href="/static/site.css?v={{.AssetStamp}}"></head>
-<body><a class="skip-link" href="#main-content">{{index .T "access.skip_main"}}</a><a class="skip-link" href="#navigation">{{index .T "access.skip_navigation"}}</a><header class="site-header"><a class="site-brand" href="/?lang={{.Lang}}">dict</a><nav class="nav-links" id="navigation" aria-label="{{index .T "nav.primary"}}"><a href="/?lang={{.Lang}}">{{index .T "nav.home"}}</a><a href="/search?lang={{.Lang}}">{{index .T "nav.search"}}</a><a href="/dictionaries?lang={{.Lang}}">{{index .T "nav.dictionaries"}}</a></nav></header>
+<html lang="{{.Lang}}" dir="{{.Dir}}" class="theme-{{.ThemeClass}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="offline-variant" content="{{.OfflineVariant}}"><meta name="offline-title" content="{{index .T "offline.title"}}"><meta name="offline-heading" content="{{index .T "offline.heading"}}"><meta name="offline-message" content="{{index .T "offline.message"}}"><meta name="offline-unavailable-title" content="{{index .T "offline.unavailable_title"}}"><meta name="offline-unavailable-heading" content="{{index .T "offline.unavailable_heading"}}"><meta name="offline-unavailable-message" content="{{index .T "offline.unavailable_message"}}"><meta name="offline-back" content="{{index .T "offline.back"}}"><meta name="update-available" content="{{index .T "update.available"}}"><meta name="update-now" content="{{index .T "update.now"}}"><meta name="update-later" content="{{index .T "update.later"}}"><title>{{index .T .Title}} · dict</title><link rel="stylesheet" href="/static/site.css?v={{.AssetStamp}}"><link rel="stylesheet" href="/static/css/runtime.css?v={{.RuntimeStamp}}"></head>
+<body><a class="skip-link" href="#main-content">{{index .T "access.skip_main"}}</a><a class="skip-link" href="#navigation">{{index .T "access.skip_navigation"}}</a><header class="site-header"><a class="site-brand" href="/?lang={{.Lang}}">dict</a><nav class="nav-links" id="navigation" aria-label="{{index .T "nav.primary"}}"><a href="/?lang={{.Lang}}">{{index .T "nav.home"}}</a><a href="/search?lang={{.Lang}}">{{index .T "nav.search"}}</a><a href="/dictionaries?lang={{.Lang}}">{{index .T "nav.dictionaries"}}</a></nav><div class="site-header-actions"><form action="/server/preferences" method="POST" class="theme-toggle-form"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><button type="submit" class="theme-button" aria-label="{{index .T "theme.toggle"}}" title="{{index .T "theme.toggle"}}"><span class="icon-dark" aria-hidden="true">☾</span><span class="icon-light" aria-hidden="true">☀</span><span class="icon-auto" aria-hidden="true">◐</span></button></form></div></header>
 {{if eq .Page "home"}}<main id="main-content" class="site-main page-home"><div class="container stack"><header class="page-header text-center"><h1 class="page-title">{{.Homepage.Title}}</h1><p class="page-lead">{{.Homepage.Description}}</p>{{if .Homepage.Actions}}<div class="cluster">{{range .Homepage.Actions}}<a class="btn {{if .Primary}}btn-primary{{else}}btn-secondary{{end}} btn-lg" id="homepage-action-{{.ID}}" href="{{.URL}}">{{.Label}}</a>{{end}}</div>{{end}}</header>{{range .Homepage.Sections}}{{$section := .}}<section class="section-card stack" id="homepage-section-{{$section.ID}}" aria-labelledby="homepage-section-title-{{$section.ID}}"><h2 id="homepage-section-title-{{$section.ID}}">{{$section.Title}}</h2><p class="text-muted">{{$section.Description}}</p><ul class="hub-list grid">{{range $section.Items}}<li class="hub-item"><a class="hub-link" id="homepage-item-{{$section.ID}}-{{.ID}}" href="{{.URL}}"><span class="hub-title">{{.Label}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}</ul></section>{{end}}</div></main>{{else}}<main id="main-content" class="site-main"><div class="container stack"><header class="page-header"><h1 class="page-title">{{index .T .Title}}</h1></header>
 {{if eq .Page "about"}}<p>{{index .T "home.tagline"}}</p><p>{{index .T "about.description"}}</p><h2>{{index .T "about.features"}}</h2><ul><li>{{index .T "about.feature.dict"}}</li><li>{{index .T "about.feature.web"}}</li><li>{{index .T "about.feature.sources"}}</li><li>{{index .T "about.feature.offline"}}</li></ul><p><a href="/server/help?lang={{.Lang}}">{{index .T "nav.help"}}</a> · <a href="/server/docs/swagger?lang={{.Lang}}">{{index .T "help.openapi"}}</a></p><h2>{{index .T "footer.attributions"}}</h2>{{end}}
 {{if eq .Page "help"}}<p>{{index .T "help.intro"}}</p><h2>{{index .T "help.api"}}</h2><ul><li><code>GET /api/v1/dictionaries?language=en</code> — {{index .T "help.dictionaries"}}</li><li><code>GET /api/v1/definitions?term=hello</code> — {{index .T "help.definitions"}}</li><li><code>GET /api/v1/matches?term=hello&amp;strategy=prefix</code> — {{index .T "help.matches"}}</li><li><code>GET /api/v1/entries?database=eng-fra&amp;headword=hello</code> — {{index .T "help.entries"}}</li></ul><p><a href="/server/docs/swagger?lang={{.Lang}}">{{index .T "help.openapi"}}</a> · <a href="/server/docs/graphql?lang={{.Lang}}">{{index .T "help.graphql"}}</a></p><h2>{{index .T "help.dict_title"}}</h2><p><code>SHOW DB</code></p><p><code>DEFINE ! &quot;hello&quot;</code></p><p><code>QUIT</code></p><p>{{index .T "help.readonly"}}</p><h2>{{index .T "help.faq"}}</h2><dl><dt>{{index .T "help.faq.offline_question"}}</dt><dd>{{index .T "help.faq.offline_answer"}}</dd><dt>{{index .T "help.faq.readonly_question"}}</dt><dd>{{index .T "help.faq.readonly_answer"}}</dd></dl>{{end}}
@@ -147,7 +161,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Get("/server/privacy", s.privacyPage)
 	mux.Get("/server/terms", s.termsPage)
 	mux.Get("/server/contact", s.contactPage)
+	mux.Post("/server/preferences", s.savePreferences)
 	mux.Get("/api/"+apiVersion+"/dictionaries", s.apiDictionaries)
+	mux.Get("/api/autodiscover", s.apiAutodiscover)
 	mux.Get("/api/"+apiVersion+"/homepage", s.apiHomepage)
 	mux.Get("/api/"+apiVersion+"/definitions", s.apiDefinitions)
 	mux.Get("/api/"+apiVersion+"/matches", s.apiMatches)
@@ -167,6 +183,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Get("/server/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.Get("/api/"+apiVersion+"/server/healthz", s.healthAPI)
 	mux.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticContent))))
+	mux.Get("/static/css/runtime.css", s.runtimeCSS)
 	mux.HandleFunc("/service-worker.js", s.serviceWorker)
 	return securityHeaders(defaultLanguage(mux, s.currentLanguage))
 }
@@ -245,7 +262,7 @@ func (s *Server) homepage(messages map[string]string, language string) homepageD
 	}
 	return homepageData{
 		Title: title, Description: description,
-		Actions: []homepageAction{{ID: "search", Label: messages["homepage.actions.search.label"], URL: "/search?lang=" + url.QueryEscape(language), Primary: true}},
+		Actions:  []homepageAction{{ID: "search", Label: messages["homepage.actions.search.label"], URL: "/search?lang=" + url.QueryEscape(language), Primary: true}},
 		Sections: []homepageSection{},
 	}
 }
@@ -474,8 +491,17 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, data pageData) {
 	data.Lang = locale.Meta.Language
 	data.Dir = locale.Meta.Direction
 	data.T = locale.Messages
-	data.Theme, data.OfflineVariant = offlineVariant(r, data.Lang)
+	settings := s.currentPageSettings()
+	data.Theme, data.OfflineVariant = offlineVariant(r, data.Lang, settings.Theme)
+	data.ThemeClass = data.Theme
+	if data.ThemeClass == "" {
+		data.ThemeClass = "auto"
+	}
+	data.NextTheme = nextTheme(data.Theme)
+	data.CSRFToken = s.csrfToken(w, r)
+	data.ReturnTo = r.URL.RequestURI()
 	data.AssetStamp = buildAssetStamp(s.AssetStamp)
+	data.RuntimeStamp = runtimeAssetStamp(settings, data.AssetStamp)
 	if offlineEligible(data.Page) && !hasPrivateCookie(r) {
 		w.Header().Set("X-Offline-Cache", "public")
 		w.Header().Set("X-Offline-Variant", data.OfflineVariant)
@@ -493,6 +519,78 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, data pageData) {
 	if err := pageTemplate.Execute(w, data); err != nil {
 		http.Error(w, "page rendering failed", http.StatusInternalServerError)
 	}
+}
+
+func nextTheme(current string) string {
+	switch current {
+	case "dark":
+		return "light"
+	case "light":
+		return "auto"
+	default:
+		return "dark"
+	}
+}
+
+func (s *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
+	cookieName := csrfCookieName(r)
+	if cookie, err := r.Cookie(cookieName); err == nil && len(cookie.Value) == 64 {
+		return cookie.Value
+	}
+	var tokenBytes [32]byte
+	if _, err := rand.Read(tokenBytes[:]); err != nil {
+		return ""
+	}
+	token := hex.EncodeToString(tokenBytes[:])
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: 86400 * 365})
+	return token
+}
+
+func (s *Server) savePreferences(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !sameRequestOrigin(r) {
+		http.Error(w, "invalid request", http.StatusForbidden)
+		return
+	}
+	cookie, err := r.Cookie(csrfCookieName(r))
+	token := r.FormValue("csrf_token")
+	if err != nil || len(cookie.Value) != len(token) || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) != 1 {
+		http.Error(w, "invalid request", http.StatusForbidden)
+		return
+	}
+	theme := r.FormValue("theme")
+	if theme != "dark" && theme != "light" && theme != "auto" {
+		http.Error(w, "invalid theme", http.StatusBadRequest)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "theme", Value: theme, Path: "/", SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 86400 * 365})
+	destination := r.FormValue("return_to")
+	if !strings.HasPrefix(destination, "/") || strings.HasPrefix(destination, "//") || strings.ContainsAny(destination, "\\\r\n") {
+		destination = "/"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, destination, http.StatusSeeOther)
+}
+
+func csrfCookieName(r *http.Request) string {
+	if r.TLS != nil {
+		return "__Host-theme_csrf"
+	}
+	return "theme_csrf"
+}
+
+func sameRequestOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		if referer, err := url.Parse(r.Header.Get("Referer")); err == nil {
+			origin = referer.Scheme + "://" + referer.Host
+		}
+	}
+	parsed, err := url.Parse(origin)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && strings.EqualFold(parsed.Host, r.Host)
 }
 
 func (s *Server) serviceWorker(w http.ResponseWriter, r *http.Request) {
@@ -562,8 +660,11 @@ func hasPrivateCookie(r *http.Request) bool {
 	return false
 }
 
-func offlineVariant(r *http.Request, language string) (string, string) {
-	theme := "dark"
+func offlineVariant(r *http.Request, language, defaultTheme string) (string, string) {
+	theme := defaultTheme
+	if theme != "dark" && theme != "light" && theme != "auto" {
+		theme = "dark"
+	}
 	if cookie, err := r.Cookie("theme"); err == nil {
 		switch cookie.Value {
 		case "dark", "light", "auto":

@@ -67,7 +67,7 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished. The server
-  startup banner now renders the seven localized lines and width-based layouts;
+  and CLI now share the localized banner renderer and width-based layouts;
   finish cross-platform terminal-width detection and resize-watcher integration,
   synchronization with a shared console logger, overlay and SMTP startup
   integration, and first-start token disclosure when those subsystems exist.
@@ -83,18 +83,21 @@ and the first test/lint/build gates are not listed as unfinished work.
   currently provide baseline text and contact links.
 - [ ] Finish search and entry behavior required by `AI.md`.
 - [ ] Complete the shared template shell, navigation current-page and drawer
-  behavior, preferences/theme and cookie controls, and CSS catalog/layer lint
+  behavior, remaining preferences/cookie controls, and CSS catalog/layer lint
   required by the latest `AI.md`. The localized homepage API/HTML contract now
   includes the configured search action and an empty section list; the
   public-page service-worker cache, retry, variant, fallback, and update
   behavior includes one shared timeout budget for both navigation attempts.
+  The theme preference form now uses CSRF validation, a no-JS POST fallback,
+  live theme enhancement, and generated runtime CSS for accent contrast and
+  toast durations.
   Functional homepage component sections are not implemented; the current
   IDEA.md declares none. Consent controls and their checkbox contract,
   credential-safe copy controls, the feature-row class and stylesheet catalog
-  rules, generated `runtime.css`, required `X-Build` API/SSE responses, and
+  rules, required `X-Build` API/SSE responses, and
   page recovery checks remain. The latest theme JavaScript contract also
   requires posting the CSRF-protected preference form with `fetch` before
-  changing the live theme class; no theme preference route or form exists yet.
+  changing the live theme class; the theme toggle requirement is implemented.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
@@ -103,10 +106,13 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 5. Complete the client application
 
 - [ ] Implement the required first-run setup and interactive TUI/GUI behavior,
-  server selection, configuration, and complete CLI command/flag contract,
+  remaining configuration and complete CLI command/flag contract,
   including exactly `DICT_SERVER_PRIMARY`, `DICT_SERVER_TIMEOUT`, `DICT_TOKEN`,
   `DICT_OUTPUT_FORMAT`, `DICT_OUTPUT_COLOR`, and `DICT_DEBUG` as client
-  environment overrides; do not add a generic `DICT_*` mapping.
+  environment overrides; do not add a generic `DICT_*` mapping. The client
+  now checks candidates through `/api/autodiscover`, falls back through
+  configured sources, prompts interactively when needed, and prints the shared
+  startup banner in interactive mode.
 - [ ] Implement required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
   watchdog behavior, rollback, and minimum one-minute cache pruning interval.
@@ -116,7 +122,8 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 6. Finish release readiness
 
 - [ ] Complete required build metadata declarations for both server and client
-  binaries, including the build date expected by the Go conventions.
+  binaries; both now derive `BuildDate` from `BuildEpoch`, while the remaining
+  release metadata and artifact checks are unfinished.
 - [ ] Complete operational/security documentation, dependency and embedded
   asset attribution review, packaging, and release checks.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant

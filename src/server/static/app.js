@@ -30,6 +30,54 @@ function hasDirtyForm() {
   return Array.from(document.forms).some(function (form) { return form.dataset.dirty === 'true'; });
 }
 
+const themes = ['dark', 'light', 'auto'];
+
+function nextTheme(current) {
+  return themes[(themes.indexOf(current) + 1) % themes.length];
+}
+
+document.querySelectorAll('.theme-toggle-form').forEach(function (form) {
+  let pending = false;
+  form.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    if (pending) return;
+
+    const themeField = form.elements.namedItem('theme');
+    if (!themeField) {
+      form.submit();
+      return;
+    }
+
+    const classMatch = document.documentElement.className.match(/\btheme-(dark|light|auto)\b/);
+    const next = nextTheme(classMatch ? classMatch[1] : 'dark');
+    themeField.value = next;
+    pending = true;
+    const button = form.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        body: new FormData(form),
+        credentials: 'same-origin',
+        redirect: 'manual'
+      });
+      if (!response.ok && response.type !== 'opaqueredirect') {
+        throw new Error(String(response.status));
+      }
+
+      document.documentElement.classList.remove(...themes.map(function (theme) { return 'theme-' + theme; }));
+      document.documentElement.classList.add('theme-' + next);
+      themeField.value = nextTheme(next);
+      pending = false;
+      if (button) button.disabled = false;
+    } catch (error) {
+      pending = false;
+      form.submit();
+    }
+  });
+});
+
 document.addEventListener('input', function (event) {
   if (event.target.form) event.target.form.dataset.dirty = 'true';
 });

@@ -20,6 +20,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	commonbanner "github.com/apimgr/dict/src/common/banner"
 	"github.com/apimgr/dict/src/common/i18n"
 	"github.com/apimgr/dict/src/common/terminal"
 	"github.com/apimgr/dict/src/config"
@@ -36,7 +37,14 @@ var (
 	CommitID     = "unknown"
 	BuildEpoch   = "0"
 	OfficialSite = ""
+	BuildDate    = "N/A"
 )
+
+func init() {
+	if epoch, err := strconv.ParseInt(BuildEpoch, 10, 64); err == nil && epoch > 0 {
+		BuildDate = time.Unix(epoch, 0).UTC().Format("2006-01-02")
+	}
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -194,7 +202,8 @@ func run() error {
 	webApp := &server.Server{
 		Catalog: catalog, DICT: catalog, Language: defaultLanguage,
 		AssetStamp: Version + "-" + CommitID + "-" + BuildEpoch,
-		Pages:      pageSettings(settings),
+		Version:    Version, PublicDomains: publicDomainsFromEnvironment(),
+		Pages: pageSettings(settings),
 	}
 	webServer := &http.Server{Handler: webApp.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	if err := printStartupBanner(settings, resolvedMode, defaultLanguage, *color, colorSetting, emojiSetting, httpListener.Addr()); err != nil {
@@ -254,6 +263,16 @@ func run() error {
 	return err
 }
 
+func publicDomainsFromEnvironment() []string {
+	var domains []string
+	for _, domain := range strings.Split(os.Getenv("DOMAIN"), ",") {
+		if domain = strings.TrimSpace(domain); domain != "" {
+			domains = append(domains, domain)
+		}
+	}
+	return domains
+}
+
 func printStartupBanner(settings config.Values, resolvedMode mode.Settings, language, colorMode string, colorSetting, emojiSetting *bool, listener net.Addr) error {
 	labels := banner.Labels{
 		RunningInMode: i18n.Text(language, "cli.running_in_mode_label"),
@@ -288,11 +307,11 @@ func printStartupBanner(settings config.Values, resolvedMode mode.Settings, lang
 		NoColor:      os.Getenv("NO_COLOR") != "", TermDumb: os.Getenv("TERM") == "dumb",
 		EmojiEnabled: terminal.EmojiEnabled(os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"), emojiSetting),
 	}
-	_, err := io.WriteString(os.Stdout, banner.RenderServerStartupBanner(banner.ServerBannerInfo{
+	info := banner.ServerBannerInfo{
 		AppName: "dict", Version: Version, AppMode: appMode,
 		StartupDatetime: time.Now().Format("January 02, 2006 at 15:04:05 MST"), URLs: urls, Labels: labels,
-	}, options))
-	return err
+	}
+	return commonbanner.Print(os.Stdout, banner.ServerStartupBanner(info), options)
 }
 
 func startupDisplayURL(host string, listener net.Addr, baseURL string) (string, bool) {
@@ -314,7 +333,9 @@ func startupDisplayURL(host string, listener net.Addr, baseURL string) (string, 
 }
 
 func displayHostname() string {
-	for _, candidate := range []string{os.Getenv("DOMAIN"), systemHostname(), os.Getenv("HOSTNAME")} {
+	candidates := strings.Split(os.Getenv("DOMAIN"), ",")
+	candidates = append(candidates, systemHostname(), os.Getenv("HOSTNAME"))
+	for _, candidate := range candidates {
 		candidate = strings.TrimSpace(strings.Trim(candidate, "[]"))
 		if candidate == "" || strings.ContainsAny(candidate, "/@ \t\r\n") {
 			continue
@@ -333,7 +354,20 @@ func validDisplayHost(candidate string) bool {
 	if ip := net.ParseIP(candidate); ip != nil {
 		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
 	}
-	return !strings.Contains(candidate, ":")
+	if strings.Contains(candidate, ":") || len(candidate) > 253 || strings.HasPrefix(candidate, ".") || strings.HasSuffix(candidate, ".") {
+		return false
+	}
+	for _, label := range strings.Split(strings.ToLower(candidate), ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, char := range label {
+			if char < '0' && char != '-' || char > '9' && char < 'a' || char > 'z' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func systemHostname() string {
@@ -361,6 +395,10 @@ func configureTimezone() {
 
 func pageSettings(values config.Values) server.PageSettings {
 	return server.PageSettings{
+		Theme:          values.String("web.ui.theme", "dark"),
+		Accent:         values.String("web.ui.accent", ""),
+		ToastDuration:  values.Int("server.notifications.webui.duration", 3),
+		ToastWarning:   values.Int("server.notifications.webui.warning_duration", 5),
 		PrivacyContent: values.String("server.branding.content.privacy", ""),
 		TermsContent:   values.String("server.branding.content.terms", ""),
 		ContactName:    values.String("server.contact.general.name", ""),

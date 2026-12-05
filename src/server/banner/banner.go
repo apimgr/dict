@@ -1,12 +1,12 @@
-// Package banner renders the responsive server startup banner.
+// Package banner adapts server startup details to the shared banner renderer.
 package banner
 
 import (
 	"strings"
-	"unicode"
+
+	commonbanner "github.com/apimgr/dict/src/common/banner"
 )
 
-// ServerBannerInfo contains values resolved by the startup flow.
 type ServerBannerInfo struct {
 	AppName         string
 	Version         string
@@ -20,7 +20,6 @@ type ServerBannerInfo struct {
 	Labels          Labels
 }
 
-// Labels contains the localized labels used by the server banner.
 type Labels struct {
 	RunningInMode string
 	Onion         string
@@ -31,182 +30,74 @@ type Labels struct {
 	AdminToken    string
 }
 
-// RenderOptions describes the terminal state at the instant the banner prints.
-type RenderOptions struct {
-	Width        int
-	StdoutIsTTY  bool
-	ColorEnabled bool
-	NoColor      bool
-	TermDumb     bool
-	EmojiEnabled bool
-}
+type RenderOptions = commonbanner.RenderOptions
 
-type line struct {
-	plain string
-	fancy string
-	group int
-}
-
-// RenderServerStartupBanner renders the banner and optional first-run token line.
 func RenderServerStartupBanner(info ServerBannerInfo, options RenderOptions) string {
-	lines := bannerLines(info)
-	colorEnabled := options.ColorEnabled && options.StdoutIsTTY && !options.NoColor && !options.TermDumb && options.EmojiEnabled
-	var output strings.Builder
-	if plainLayout(options) {
-		writeLines(&output, lines, false, colorEnabled)
-	} else {
-		switch {
-		case options.Width < 40:
-			writeMicro(&output, info, colorEnabled)
-		case options.Width < 60:
-			writeLines(&output, lines, false, colorEnabled)
-		case options.Width < 80:
-			writeLines(&output, lines, true, colorEnabled)
-		default:
-			box, fits := renderBox(lines, options.Width, colorEnabled)
-			if fits {
-				output.WriteString(box)
-			} else {
-				writeLines(&output, lines, true, colorEnabled)
-			}
-		}
-	}
-	if token := oneLine(info.AdminToken); token != "" {
-		output.WriteString(colorize(label(info.Labels.AdminToken, "Admin token (shown once)")+": "+token, colorEnabled))
-		output.WriteByte('\n')
-	}
-	return output.String()
+	return commonbanner.Render(ServerStartupBanner(info), options)
 }
 
-func plainLayout(options RenderOptions) bool {
-	return !options.StdoutIsTTY || options.NoColor || options.TermDumb || !options.EmojiEnabled
-}
-
-func bannerLines(info ServerBannerInfo) []line {
-	mode := oneLine(info.AppMode)
-	modeIcon := "🔒"
-	if strings.HasPrefix(mode, "development") {
-		modeIcon = "🔧"
-	}
-	lines := []line{
-		{plain: oneLine(info.AppName) + " · " + oneLine(info.Version), fancy: "🚀 " + oneLine(info.AppName) + " · 📦 " + oneLine(info.Version), group: 0},
-		{plain: label(info.Labels.RunningInMode, "Running in mode") + ": " + mode, fancy: modeIcon + " " + label(info.Labels.RunningInMode, "Running in mode") + ": " + mode, group: 1},
-	}
-	for _, overlay := range []struct {
-		icon, label, fallback, value string
-	}{
-		{"🧅", info.Labels.Onion, "Tor", info.OnionURL},
-		{"🔗", info.Labels.I2P, "I2P", info.I2PURL},
-		{"📧", info.Labels.SMTP, "SMTP", info.SMTPAddress},
-	} {
-		if value := oneLine(overlay.value); value != "" {
-			plain := label(overlay.label, overlay.fallback) + ": " + value
-			lines = append(lines, line{plain: plain, fancy: overlay.icon + " " + plain, group: 2})
-		}
-	}
-	for _, rawURL := range info.URLs {
-		if value := oneLine(rawURL); value != "" {
-			plain := label(info.Labels.Listening, "Listening on") + " " + value
-			lines = append(lines, line{plain: plain, fancy: "📡 " + plain, group: 3})
-		}
-	}
-	started := label(info.Labels.Started, "Server started on") + " " + oneLine(info.StartupDatetime)
-	return append(lines, line{plain: started, fancy: "✅ " + started, group: 3})
-}
-
-func writeMicro(output *strings.Builder, info ServerBannerInfo, colorEnabled bool) {
-	name := oneLine(info.AppName)
-	for _, address := range info.URLs {
-		if address = oneLine(address); address != "" {
-			name += " " + address
+func ServerStartupBanner(info ServerBannerInfo) commonbanner.Banner {
+	firstURL := ""
+	for _, value := range info.URLs {
+		if value = oneLine(value); value != "" {
+			firstURL = value
 			break
 		}
 	}
-	output.WriteString(colorize(name, colorEnabled))
-	output.WriteByte('\n')
-}
-
-func writeLines(output *strings.Builder, lines []line, fancy, colorEnabled bool) {
-	for _, item := range lines {
-		if fancy {
-			output.WriteString(colorize(item.fancy, colorEnabled))
-		} else {
-			output.WriteString(colorize(item.plain, colorEnabled))
-		}
-		output.WriteByte('\n')
+	groups := [][]commonbanner.Line{
+		{{Plain: oneLine(info.AppName) + " · " + oneLine(info.Version), Fancy: "🚀 " + oneLine(info.AppName) + " · 📦 " + oneLine(info.Version)}},
+		{{Plain: label(info.Labels.RunningInMode, "Running in mode") + ": " + oneLine(info.AppMode), Icon: modeIcon(info.AppMode)}},
 	}
-}
-
-func renderBox(lines []line, width int, colorEnabled bool) (string, bool) {
-	inner := 0
-	for _, item := range lines {
-		if current := displayWidth(item.fancy); current > inner {
-			inner = current
+	var overlays []commonbanner.Line
+	for _, item := range []struct{ icon, value, text string }{
+		{"🧅", info.OnionURL, label(info.Labels.Onion, "Tor")},
+		{"🔗", info.I2PURL, label(info.Labels.I2P, "I2P")},
+		{"📧", info.SMTPAddress, label(info.Labels.SMTP, "SMTP")},
+	} {
+		if value := oneLine(item.value); value != "" {
+			text := item.text + ": " + value
+			overlays = append(overlays, commonbanner.Line{Plain: text, Icon: item.icon})
 		}
 	}
-	if width <= 0 || inner+6 > width {
-		return "", false
+	if len(overlays) > 0 {
+		groups = append(groups, overlays)
 	}
-	bar := strings.Repeat("─", inner+4)
-	var output strings.Builder
-	output.WriteString(colorize("╭"+bar+"╮", colorEnabled) + "\n")
-	previousGroup := lines[0].group
-	for index, item := range lines {
-		if index > 0 && item.group != previousGroup {
-			output.WriteString(colorize("├"+bar+"┤", colorEnabled) + "\n")
+	var footer []commonbanner.Line
+	for _, value := range info.URLs {
+		if value = oneLine(value); value != "" {
+			text := label(info.Labels.Listening, "Listening on") + " " + value
+			footer = append(footer, commonbanner.Line{Plain: text, Icon: "📡"})
 		}
-		padding := inner - displayWidth(item.fancy)
-		output.WriteString(colorize("│  "+item.fancy+strings.Repeat(" ", padding)+"  │", colorEnabled) + "\n")
-		previousGroup = item.group
 	}
-	output.WriteString(colorize("╰"+bar+"╯", colorEnabled) + "\n")
-	return output.String(), true
+	footer = append(footer, commonbanner.Line{Plain: label(info.Labels.Started, "Server started on") + " " + oneLine(info.StartupDatetime), Icon: "✅"})
+	groups = append(groups, footer)
+	var after []string
+	if token := oneLine(info.AdminToken); token != "" {
+		after = append(after, label(info.Labels.AdminToken, "Admin token (shown once)")+": "+token)
+	}
+	return commonbanner.Banner{Groups: groups, Micro: oneLine(info.AppName) + " " + firstURL, After: after}
 }
 
-func colorize(value string, enabled bool) string {
-	if !enabled {
-		return value
-	}
-	return "\x1b[36m" + value + "\x1b[0m"
+func DisplayWidth(value string) int {
+	return commonbanner.DisplayWidth(value)
 }
 
 func displayWidth(value string) int {
-	width := 0
-	for _, char := range value {
-		if unicode.Is(unicode.Mn, char) || unicode.Is(unicode.Me, char) || char == '\u200d' || char >= '\ufe00' && char <= '\ufe0f' {
-			continue
-		}
-		if unicode.IsControl(char) {
-			continue
-		}
-		if isWide(char) {
-			width += 2
-		} else {
-			width++
-		}
-	}
-	return width
+	return DisplayWidth(value)
 }
 
-func isWide(char rune) bool {
-	return char >= 0x1100 && char <= 0x115f ||
-		char == 0x2329 || char == 0x232a ||
-		char >= 0x2e80 && char <= 0xa4cf ||
-		char >= 0xac00 && char <= 0xd7a3 ||
-		char >= 0xf900 && char <= 0xfaff ||
-		char >= 0xfe10 && char <= 0xfe19 ||
-		char >= 0xfe30 && char <= 0xfe6f ||
-		char >= 0xff00 && char <= 0xff60 ||
-		char >= 0xffe0 && char <= 0xffe6 ||
-		char >= 0x1f300 && char <= 0x1faff ||
-		char >= 0x20000 && char <= 0x3fffd
+func modeIcon(value string) string {
+	if strings.HasPrefix(oneLine(value), "development") {
+		return "🔧"
+	}
+	return "🔒"
 }
 
 func oneLine(value string) string {
 	var output strings.Builder
 	space := false
 	for _, char := range strings.TrimSpace(value) {
-		if unicode.IsControl(char) || char == '\u2028' || char == '\u2029' {
+		if char < 0x20 || char == 0x7f || char == '\u2028' || char == '\u2029' {
 			if !space {
 				output.WriteByte(' ')
 				space = true
