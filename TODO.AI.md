@@ -74,7 +74,8 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished. The server
-  and CLI now share the localized banner renderer and width-based layouts;
+  and CLI now share the localized banner renderer and width-based layouts,
+  including tested narrow-terminal wrapping that preserves long URLs;
   finish cross-platform terminal-width detection and resize-watcher integration,
   synchronization with a shared console logger, overlay and SMTP startup
   integration, and first-start token disclosure once operator-token generation
