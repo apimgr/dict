@@ -77,6 +77,18 @@ func Supported() []Metadata {
 	return result
 }
 
+// Text returns one localized message, falling back to English for unknown languages or keys.
+func Text(language, key string) string {
+	locale, ok := registry[languageCode(language)]
+	if !ok {
+		locale = registry["en"]
+	}
+	if value := locale.Messages[key]; value != "" {
+		return value
+	}
+	return registry["en"].Messages[key]
+}
+
 // Resolve applies the query, cookie, Accept-Language, and English fallback order.
 func Resolve(r *http.Request) Locale {
 	if code := languageCode(r.URL.Query().Get("lang")); code != "" {

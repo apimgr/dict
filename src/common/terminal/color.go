@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/apimgr/dict/src/config"
@@ -15,6 +16,22 @@ func AddColorFlag(flags *flag.FlagSet) *string {
 
 func ColorEnabled(mode string, output io.Writer, noColor, term string, configured ...*bool) bool {
 	return ColorEnabledFor(mode, writerIsTerminal(output), noColor, term, configured...)
+}
+
+func IsTerminal(output io.Writer) bool {
+	return writerIsTerminal(output)
+}
+
+func Width(output *os.File) int {
+	if output != nil {
+		if width := widthFromTTY(output); width > 0 {
+			return width
+		}
+	}
+	if columns, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && columns > 0 {
+		return columns
+	}
+	return 80
 }
 
 func ColorEnabledFor(mode string, stdoutIsTerminal bool, noColor, term string, configured ...*bool) bool {

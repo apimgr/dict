@@ -28,6 +28,7 @@ import (
 	"github.com/apimgr/dict/src/mode"
 	"github.com/apimgr/dict/src/pid"
 	"github.com/apimgr/dict/src/server"
+	"github.com/apimgr/dict/src/server/banner"
 )
 
 var (
@@ -196,6 +197,9 @@ func run() error {
 		Pages:      pageSettings(settings),
 	}
 	webServer := &http.Server{Handler: webApp.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	if err := printStartupBanner(settings, resolvedMode, defaultLanguage, *color, colorSetting, emojiSetting, httpListener.Addr()); err != nil {
+		return fmt.Errorf("write startup banner: %w", err)
+	}
 	configManager.Watch(ctx, time.Second, func(values config.Values) {
 		webApp.SetPageSettings(pageSettings(values))
 		if !languagePinned {
@@ -248,6 +252,96 @@ func run() error {
 		return nil
 	}
 	return err
+}
+
+func printStartupBanner(settings config.Values, resolvedMode mode.Settings, language, colorMode string, colorSetting, emojiSetting *bool, listener net.Addr) error {
+	labels := banner.Labels{
+		RunningInMode: i18n.Text(language, "cli.running_in_mode_label"),
+		Onion:         i18n.Text(language, "cli.banner_onion_label"),
+		I2P:           i18n.Text(language, "cli.banner_i2p_label"),
+		SMTP:          i18n.Text(language, "cli.banner_smtp_label"),
+		Listening:     i18n.Text(language, "cli.banner_listening_label"),
+		Started:       i18n.Text(language, "cli.banner_started_label"),
+		AdminToken:    i18n.Text(language, "cli.banner_admin_token_label"),
+	}
+	host := displayHostname()
+	urls := []string(nil)
+	if host != "" {
+		if address, ok := startupDisplayURL(host, listener, settings.String("server.baseurl", "/")); ok {
+			urls = append(urls, address)
+		} else {
+			log.Printf("WARN: unable to resolve startup display URL port")
+		}
+	} else {
+		log.Printf("WARN: unable to resolve startup display hostname")
+	}
+	appMode := "production"
+	if resolvedMode.Mode == mode.Development {
+		appMode = "development"
+	}
+	if resolvedMode.Debug {
+		appMode += " [debugging]"
+	}
+	options := banner.RenderOptions{
+		Width: terminal.Width(os.Stdout), StdoutIsTTY: terminal.IsTerminal(os.Stdout),
+		ColorEnabled: terminal.ColorEnabled(colorMode, os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"), colorSetting),
+		NoColor:      os.Getenv("NO_COLOR") != "", TermDumb: os.Getenv("TERM") == "dumb",
+		EmojiEnabled: terminal.EmojiEnabled(os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"), emojiSetting),
+	}
+	_, err := io.WriteString(os.Stdout, banner.RenderServerStartupBanner(banner.ServerBannerInfo{
+		AppName: "dict", Version: Version, AppMode: appMode,
+		StartupDatetime: time.Now().Format("January 02, 2006 at 15:04:05 MST"), URLs: urls, Labels: labels,
+	}, options))
+	return err
+}
+
+func startupDisplayURL(host string, listener net.Addr, baseURL string) (string, bool) {
+	_, port, err := net.SplitHostPort(listener.String())
+	if err != nil || host == "" {
+		return "", false
+	}
+	address := "http://" + net.JoinHostPort(host, port)
+	if port == "80" {
+		address = "http://" + host
+		if strings.Contains(host, ":") {
+			address = "http://[" + host + "]"
+		}
+	}
+	if baseURL != "" && baseURL != "/" {
+		address += "/" + strings.Trim(baseURL, "/")
+	}
+	return address, true
+}
+
+func displayHostname() string {
+	for _, candidate := range []string{os.Getenv("DOMAIN"), systemHostname(), os.Getenv("HOSTNAME")} {
+		candidate = strings.TrimSpace(strings.Trim(candidate, "[]"))
+		if candidate == "" || strings.ContainsAny(candidate, "/@ \t\r\n") {
+			continue
+		}
+		if validDisplayHost(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func validDisplayHost(candidate string) bool {
+	if strings.EqualFold(candidate, "localhost") || strings.HasSuffix(strings.ToLower(candidate), ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(candidate); ip != nil {
+		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
+	}
+	return !strings.Contains(candidate, ":")
+}
+
+func systemHostname() string {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return hostname
 }
 
 func configureTimezone() {

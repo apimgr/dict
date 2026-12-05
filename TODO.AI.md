@@ -68,9 +68,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished. The server
   startup banner now renders the seven localized lines and width-based layouts;
-  finish live terminal-width/SIGWINCH detection, synchronization with a shared
-  console logger, overlay and SMTP startup integration, and first-start token
-  disclosure when those subsystems exist.
+  finish cross-platform terminal-width detection and resize-watcher integration,
+  synchronization with a shared console logger, overlay and SMTP startup
+  integration, and first-start token disclosure when those subsystems exist.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied.
 

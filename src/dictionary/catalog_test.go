@@ -4,7 +4,12 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/apimgr/dict/src/data"
 )
@@ -99,6 +104,68 @@ func TestEmbeddedCatalogLoadsUnchangedSource(t *testing.T) {
 	filename, archive, ok := catalog.Archive("eng-fra")
 	if !ok || filename != "eng-fra-0.1.6.src.tar.xz" || len(archive) == 0 {
 		t.Fatal("original FreeDict source archive is unavailable")
+	}
+}
+
+func TestRemoteSourceURLsAreAvailable(t *testing.T) {
+	catalog, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	first := catalog.Sources()[0]
+	probe, err := http.NewRequestWithContext(context.Background(), http.MethodHead, first.Origin, nil)
+	if err != nil {
+		t.Fatalf("invalid source URL %q: %v", first.Origin, err)
+	}
+	probeResponse, err := client.Do(probe)
+	if err != nil {
+		message := fmt.Sprintf("SKIP: network unavailable while checking embedded source URLs (%s at %s): %v", first.Key, first.Origin, err)
+		_, _ = fmt.Fprintln(os.Stderr, message)
+		t.Skip(message)
+	}
+	probeStatus := probeResponse.StatusCode
+	_ = probeResponse.Body.Close()
+	if probeStatus == http.StatusNotFound || probeStatus == http.StatusGone {
+		t.Fatalf("source %s URL is gone: %s returned HTTP %d", first.Key, first.Origin, probeStatus)
+	}
+	for _, source := range catalog.Sources() {
+		source := source
+		t.Run(source.Key, func(t *testing.T) {
+			t.Parallel()
+			request, err := http.NewRequestWithContext(context.Background(), http.MethodHead, source.Origin, nil)
+			if err != nil {
+				t.Fatalf("invalid source URL %q: %v", source.Origin, err)
+			}
+			request.Header.Set("User-Agent", "dict-source-url-check/1")
+			response, requestErr := client.Do(request)
+			if requestErr != nil {
+				t.Fatalf("check source %s at %s: %v", source.Key, source.Origin, requestErr)
+			}
+			status := response.StatusCode
+			_ = response.Body.Close()
+			if status == http.StatusNotFound || status == http.StatusGone {
+				t.Fatalf("source %s URL is gone: %s returned HTTP %d", source.Key, source.Origin, status)
+			}
+			if status >= http.StatusBadRequest {
+				request, err = http.NewRequestWithContext(context.Background(), http.MethodGet, source.Origin, nil)
+				if err != nil {
+					t.Fatalf("invalid source URL %q: %v", source.Origin, err)
+				}
+				request.Header.Set("Range", "bytes=0-15")
+				request.Header.Set("User-Agent", "dict-source-url-check/1")
+				response, requestErr = client.Do(request)
+				if requestErr != nil {
+					t.Fatalf("check source %s at %s with ranged GET: %v", source.Key, source.Origin, requestErr)
+				}
+				status = response.StatusCode
+				_, _ = io.CopyN(io.Discard, response.Body, 16)
+				_ = response.Body.Close()
+			}
+			if status == http.StatusNotFound || status == http.StatusGone {
+				t.Fatalf("source %s URL is gone: %s returned HTTP %d", source.Key, source.Origin, status)
+			}
+		})
 	}
 }
 

@@ -15,6 +15,24 @@ func TestRequiredLocalesHaveCompleteMessageParity(t *testing.T) {
 		if !ok || len(locale.Messages) != len(registry["en"].Messages) {
 			t.Errorf("locale %s is missing or incomplete", code)
 		}
+		for _, key := range []string{
+			"cli.running_in_mode_label", "cli.banner_onion_label", "cli.banner_i2p_label",
+			"cli.banner_smtp_label", "cli.banner_listening_label", "cli.banner_started_label",
+			"cli.banner_admin_token_label",
+		} {
+			if locale.Messages[key] == "" {
+				t.Errorf("locale %s is missing banner message %q", code, key)
+			}
+		}
+	}
+}
+
+func TestTextFallsBackToEnglish(t *testing.T) {
+	if got := Text("unsupported", "cli.banner_started_label"); got != registry["en"].Messages["cli.banner_started_label"] {
+		t.Fatalf("unknown-language fallback = %q", got)
+	}
+	if got := Text("fr", "missing.key"); got != "" {
+		t.Fatalf("unknown-key fallback = %q, want empty", got)
 	}
 }
 

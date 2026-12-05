@@ -74,6 +74,22 @@ func TestOutputEnvironmentAndConfigAreGated(t *testing.T) {
 	}
 }
 
+func TestWidthUsesEnvironmentWhenOutputIsNotATerminal(t *testing.T) {
+	output, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = output.Close() }()
+	t.Setenv("COLUMNS", "73")
+	if got := Width(output); got != 73 {
+		t.Fatalf("Width(file) = %d, want COLUMNS value 73", got)
+	}
+	t.Setenv("COLUMNS", "invalid")
+	if got := Width(output); got != 80 {
+		t.Fatalf("Width(file) with invalid COLUMNS = %d, want default 80", got)
+	}
+}
+
 func TestShellCompletion(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		if output, ok := ShellCompletion(shell, "dict", "--help --version"); !ok || output == "" {

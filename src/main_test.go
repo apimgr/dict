@@ -32,6 +32,37 @@ func TestEnvironmentDefaults(t *testing.T) {
 	}
 }
 
+func TestStartupDisplayURLUsesResolvedHostAndBaseURL(t *testing.T) {
+	listener, err := net.ResolveTCPAddr("tcp", "0.0.0.0:64580")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := startupDisplayURL("dict.example.test", listener, "/lexicon/")
+	if !ok || got != "http://dict.example.test:64580/lexicon" {
+		t.Fatalf("startup display URL = %q, %t", got, ok)
+	}
+	got, ok = startupDisplayURL("2001:db8::1", listener, "/")
+	if !ok || got != "http://[2001:db8::1]:64580" {
+		t.Fatalf("IPv6 startup display URL = %q, %t", got, ok)
+	}
+	if _, ok := startupDisplayURL("", listener, "/"); ok {
+		t.Fatal("startup display URL should remain unresolved without a host")
+	}
+}
+
+func TestValidDisplayHostRejectsLocalAndPrivateAddresses(t *testing.T) {
+	for _, host := range []string{"localhost", "dict.localhost", "127.0.0.1", "192.168.1.10", "::1", "fe80::1"} {
+		if validDisplayHost(host) {
+			t.Errorf("validDisplayHost(%q) = true", host)
+		}
+	}
+	for _, host := range []string{"dict.example.test", "203.0.113.8", "2001:db8::1"} {
+		if !validDisplayHost(host) {
+			t.Errorf("validDisplayHost(%q) = false", host)
+		}
+	}
+}
+
 func TestUnlistedProjectEnvironmentDoesNotOverrideDictListenerDefaults(t *testing.T) {
 	t.Setenv("DICT_ADDRESS", "127.0.0.1")
 	t.Setenv("DICT_PORT", "1234")

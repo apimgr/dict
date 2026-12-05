@@ -47,15 +47,15 @@ func TestHomepageAPIAndHTMLShareLocalizedContent(t *testing.T) {
 	var result struct {
 		OK   bool `json:"ok"`
 		Data struct {
-			Title       string            `json:"title"`
-			Description string            `json:"description"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
 			Actions     []struct {
 				ID      string `json:"id"`
 				Label   string `json:"label"`
 				URL     string `json:"url"`
 				Primary bool   `json:"primary"`
 			} `json:"actions"`
-			Sections    []json.RawMessage `json:"sections"`
+			Sections []json.RawMessage `json:"sections"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
@@ -170,6 +170,20 @@ func TestServiceWorkerRetriesNavigationAndBuildsOfflinePage(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		if !strings.Contains(response.Body.String(), page.asset) {
 			t.Errorf("%s did not use its configured asset stamp", page.path)
+		}
+	}
+}
+
+func TestStylesUseSharedFontTokens(t *testing.T) {
+	request := httptest.NewRequest("GET", "/static/site.css", nil)
+	response := httptest.NewRecorder()
+	testHandler(t).Handler().ServeHTTP(response, request)
+	if response.Code != 200 {
+		t.Fatalf("stylesheet status = %d", response.Code)
+	}
+	for _, marker := range []string{"--font-sans:", "--font-mono:", "--font-serif:", "font-family: var(--font-mono)"} {
+		if !strings.Contains(response.Body.String(), marker) {
+			t.Errorf("stylesheet is missing shared font token %q", marker)
 		}
 	}
 }
@@ -297,7 +311,7 @@ func TestGraphQLAndOpenAPIAgreeOnPublicFields(t *testing.T) {
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	var document struct {
-		Paths map[string]map[string]map[string]interface{} `json:"paths"`
+		Paths      map[string]map[string]map[string]interface{} `json:"paths"`
 		Components struct {
 			Schemas map[string]struct {
 				Required []string `json:"required"`
