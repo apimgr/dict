@@ -427,20 +427,21 @@ func configureTimezone() {
 
 func pageSettings(values config.Values) server.PageSettings {
 	return server.PageSettings{
-		Theme:          values.String("web.ui.theme", "dark"),
-		Accent:         values.String("web.ui.accent", ""),
-		ToastDuration:  values.Int("server.notifications.webui.duration", 3),
-		ToastWarning:   values.Int("server.notifications.webui.warning_duration", 5),
-		PrivacyContent: values.String("server.branding.content.privacy", ""),
-		TermsContent:   values.String("server.branding.content.terms", ""),
-		ContactName:    values.String("server.contact.general.name", ""),
-		ContactEmail:   values.String("server.contact.general.email", ""),
-		DataSold:       values.Bool("server.privacy.data.sold", false),
-		StoredOnServer: values.Bool("server.privacy.data.stored_on_server", false),
-		Retention:      values.String("server.privacy.retention.period", ""),
-		Sharing:        privacyEntries(values, "server.privacy.data.sharing", []string{"data", "when", "condition"}),
-		Cookies:        privacyCookieSettings(values),
-		ThirdParty:     privacyEntries(values, "server.privacy.third_party.services", []string{"name", "purpose", "data_sent", "policy_url"}),
+		Theme:            values.String("web.ui.theme", "dark"),
+		Accent:           values.String("web.ui.accent", ""),
+		ToastDuration:    values.Int("server.notifications.webui.duration", 3),
+		ToastWarning:     values.Int("server.notifications.webui.warning_duration", 5),
+		SubmitCacheLimit: values.Int("server.forms.submit_cache_limit", 10000),
+		PrivacyContent:   values.String("server.branding.content.privacy", ""),
+		TermsContent:     values.String("server.branding.content.terms", ""),
+		ContactName:      values.String("server.contact.general.name", ""),
+		ContactEmail:     values.String("server.contact.general.email", ""),
+		DataSold:         values.Bool("server.privacy.data.sold", false),
+		StoredOnServer:   values.Bool("server.privacy.data.stored_on_server", false),
+		Retention:        values.String("server.privacy.retention.period", ""),
+		Sharing:          privacyEntries(values, "server.privacy.data.sharing", []string{"data", "when", "condition"}),
+		Cookies:          privacyCookieSettings(values),
+		ThirdParty:       privacyEntries(values, "server.privacy.third_party.services", []string{"name", "purpose", "data_sent", "policy_url"}),
 	}
 }
 

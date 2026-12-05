@@ -157,6 +157,7 @@ complete schema validation required by `AI.md`.
 | `server.pages.contact.enabled` | boolean | `true` | Contact-page setting. |
 | `server.pages.contact.captcha` | boolean | `false` | Contact CAPTCHA setting. |
 | `server.pages.contact.success_message` | string | `Your message has been sent.` | Contact form success text. |
+| `server.forms.submit_cache_limit` | integer | `10000` | Maximum number of processed form submit IDs retained for ten-minute replay; `0` disables the cap. When full, new state-changing submissions receive `503` until expired entries are removed. |
 | `dictd.address` | string | `[::]` | DICT listener address. |
 | `dictd.port` | integer | `2628` | DICT listener port. |
 

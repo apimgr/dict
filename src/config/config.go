@@ -61,6 +61,7 @@ func Defaults() Values {
 			},
 			"contact": map[string]any{"general": map[string]any{"name": "", "email": ""}},
 			"pages":   map[string]any{"contact": map[string]any{"enabled": true, "captcha": false, "success_message": "Your message has been sent."}},
+			"forms":   map[string]any{"submit_cache_limit": 10000},
 		},
 		"web":   map[string]any{"ui": map[string]any{"theme": "dark", "accent": ""}},
 		"dictd": map[string]any{"address": "[::]", "port": 2628},
@@ -924,6 +925,9 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 	case "server.cache.db":
 		database, ok := value.(int)
 		return ok && database >= 0
+	case "server.forms.submit_cache_limit":
+		limit, ok := value.(int)
+		return ok && limit >= 0
 	case "server.mode":
 		mode, ok := value.(string)
 		if !ok {

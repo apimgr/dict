@@ -513,6 +513,45 @@ func TestHTTPRoutesValidateAndServeDocumentation(t *testing.T) {
 	}
 }
 
+func TestSearchAndDictionaryFormsUsePostRedirectGet(t *testing.T) {
+	handler := testHandler(t).Handler()
+	for _, check := range []struct {
+		path string
+		form url.Values
+		want []string
+	}{
+		{path: "/search", form: url.Values{"term": {"hello world"}, "database": {"eng-fra"}, "strategy": {"prefix"}, "lang": {"fr"}}, want: []string{"term=hello+world", "database=eng-fra", "strategy=prefix", "lang=fr"}},
+		{path: "/dictionaries", form: url.Values{"language": {"en"}, "content_type": {"dictionary"}, "lang": {"fr"}}, want: []string{"language=en", "content_type=dictionary", "lang=fr"}},
+	} {
+		request := httptest.NewRequest(http.MethodPost, check.path, strings.NewReader(check.form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusSeeOther {
+			t.Errorf("POST %s status = %d, want %d", check.path, response.Code, http.StatusSeeOther)
+		}
+		if !strings.HasPrefix(response.Header().Get("Location"), check.path+"?") {
+			t.Errorf("POST %s redirect = %q", check.path, response.Header().Get("Location"))
+		}
+		for _, expected := range check.want {
+			if !strings.Contains(response.Header().Get("Location"), expected) {
+				t.Errorf("POST %s redirect %q does not contain %q", check.path, response.Header().Get("Location"), expected)
+			}
+		}
+	}
+	for _, path := range []string{"/", "/search", "/dictionaries"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		body := response.Body.String()
+		if !strings.Contains(strings.ToLower(body), `method="post"`) {
+			t.Errorf("%s form does not use a POST fallback", path)
+		}
+		if strings.Contains(body, `<button type="submit"`) && !strings.Contains(body, `data-loading-text=`) {
+			t.Errorf("%s submit button has no loading text", path)
+		}
+	}
+}
+
 func TestGraphQLRejectsInvalidRequests(t *testing.T) {
 	server := testHandler(t)
 	handler := server.Handler()
@@ -560,7 +599,7 @@ func TestThemePreferencesRequireCSRFAndSetCookie(t *testing.T) {
 	if token == "" {
 		t.Fatal("page did not set CSRF cookie")
 	}
-	request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("csrf_token="+url.QueryEscape(token)+"&theme=light&return_to=%2Fsearch%3Flang%3Den"))
+	request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("csrf_token="+url.QueryEscape(token)+"&submit_id="+strings.Repeat("a", 64)+"&theme=light&return_to=%2Fsearch%3Flang%3Den"))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "http://example.com")
 	request.AddCookie(&http.Cookie{Name: "theme_csrf", Value: token})
@@ -580,12 +619,117 @@ func TestThemePreferencesRequireCSRFAndSetCookie(t *testing.T) {
 	}
 }
 
+func TestThemePreferenceSubmitIDReplaysOriginalResult(t *testing.T) {
+	handler := testHandler(t).Handler()
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/?lang=en", nil))
+	csrf := ""
+	for _, cookie := range page.Result().Cookies() {
+		if cookie.Name == "theme_csrf" {
+			csrf = cookie.Value
+		}
+	}
+	submitID := htmlInputValue(t, page.Body.String(), "submit_id")
+	if csrf == "" {
+		t.Fatal("page did not set CSRF cookie")
+	}
+	post := func(theme string) *httptest.ResponseRecorder {
+		form := url.Values{"csrf_token": {csrf}, "submit_id": {submitID}, "theme": {theme}, "return_to": {"/search?lang=en"}}
+		request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader(form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("Origin", "http://example.com")
+		request.AddCookie(&http.Cookie{Name: "theme_csrf", Value: csrf})
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	first := post("light")
+	second := post("dark")
+	for _, response := range []*httptest.ResponseRecorder{first, second} {
+		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/search?lang=en" {
+			t.Fatalf("submit result = %d %q", response.Code, response.Header().Get("Location"))
+		}
+		found := false
+		for _, cookie := range response.Result().Cookies() {
+			if cookie.Name == "theme" && cookie.Value == "light" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("submit result did not replay the first theme: %v", response.Result().Cookies())
+		}
+	}
+}
+
+func TestSubmitCacheLimitRejectsNewIDsButKeepsReplayResults(t *testing.T) {
+	app := testHandler(t)
+	app.SetPageSettings(PageSettings{SubmitCacheLimit: 1})
+	handler := app.Handler()
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	token := ""
+	for _, cookie := range page.Result().Cookies() {
+		if cookie.Name == "theme_csrf" {
+			token = cookie.Value
+		}
+	}
+	firstID := htmlInputValue(t, page.Body.String(), "submit_id")
+	if token == "" {
+		t.Fatal("page did not set CSRF cookie")
+	}
+	post := func(id, theme string) *httptest.ResponseRecorder {
+		form := url.Values{"csrf_token": {token}, "submit_id": {id}, "theme": {theme}, "return_to": {"/"}}
+		request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader(form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("Origin", "http://example.com")
+		request.AddCookie(&http.Cookie{Name: "theme_csrf", Value: token})
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	if response := post(firstID, "light"); response.Code != http.StatusSeeOther {
+		t.Fatalf("first submit status = %d", response.Code)
+	}
+	secondID, err := newSubmitID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := post(secondID, "dark"); response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("new submit at capacity status = %d, want %d", response.Code, http.StatusServiceUnavailable)
+	}
+	replay := post(firstID, "dark")
+	if replay.Code != http.StatusSeeOther {
+		t.Fatalf("replay status = %d, want %d", replay.Code, http.StatusSeeOther)
+	}
+	for _, cookie := range replay.Result().Cookies() {
+		if cookie.Name == "theme" && cookie.Value == "light" {
+			return
+		}
+	}
+	t.Fatal("replay at capacity did not return the original result")
+}
+
+func htmlInputValue(t *testing.T, body, name string) string {
+	t.Helper()
+	marker := `name="` + name + `" value="`
+	start := strings.Index(body, marker)
+	if start < 0 {
+		t.Fatalf("page does not contain hidden %s field", name)
+	}
+	start += len(marker)
+	end := strings.IndexByte(body[start:], '"')
+	if end < 0 {
+		t.Fatalf("hidden %s field has no closing quote", name)
+	}
+	return body[start : start+end]
+}
+
 func TestRenderedThemeToggleUsesCurrentThemeAndNextMode(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.AddCookie(&http.Cookie{Name: "theme", Value: "light"})
 	response := httptest.NewRecorder()
 	testHandler(t).Handler().ServeHTTP(response, request)
-	for _, expected := range []string{`class="theme-light"`, `name="theme" value="auto"`, `name="csrf_token"`, `Change color theme`} {
+	for _, expected := range []string{`class="theme-light"`, `name="theme" value="auto"`, `name="csrf_token"`, `data-form-error`, `Could not save your preference`, `Change color theme`} {
 		if !strings.Contains(response.Body.String(), expected) {
 			t.Errorf("rendered page missing %q: %s", expected, response.Body.String())
 		}
@@ -597,6 +741,28 @@ func TestThemePreferencesRejectMissingCSRF(t *testing.T) {
 	testHandler(t).Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("theme=light")))
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func TestThemePreferencesRejectMissingSubmitID(t *testing.T) {
+	handler := testHandler(t).Handler()
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	var token string
+	for _, cookie := range page.Result().Cookies() {
+		if cookie.Name == "theme_csrf" {
+			token = cookie.Value
+		}
+	}
+	form := url.Values{"csrf_token": {token}, "theme": {"light"}, "return_to": {"/"}}
+	request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", "http://example.com")
+	request.AddCookie(&http.Cookie{Name: "theme_csrf", Value: token})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
 	}
 }
 

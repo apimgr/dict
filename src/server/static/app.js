@@ -31,6 +31,91 @@ function hasDirtyForm() {
 }
 
 const themes = ['dark', 'light', 'auto'];
+const idleButtonContents = new WeakMap();
+const inputBusyPresentations = new WeakMap();
+
+function submitControls(form) {
+  return Array.from(form.querySelectorAll('[type="submit"]'));
+}
+
+function controlText(control) {
+  return control instanceof HTMLInputElement ? control.value : control.textContent;
+}
+
+function setFormBusy(form, busy) {
+  const error = form.querySelector('[data-form-error]');
+  if (busy && error) {
+    error.hidden = true;
+    error.textContent = '';
+  }
+  submitControls(form).forEach(function (control) {
+    if (busy) {
+      if (!Object.prototype.hasOwnProperty.call(control.dataset, 'idleText')) {
+        control.dataset.idleText = controlText(control);
+        if (control instanceof HTMLButtonElement) {
+          idleButtonContents.set(control, Array.from(control.childNodes, function (node) { return node.cloneNode(true); }));
+        }
+      }
+      control.style.minWidth = control.offsetWidth + 'px';
+      control.setAttribute('aria-busy', 'true');
+      control.setAttribute('aria-disabled', 'true');
+      if (control instanceof HTMLInputElement) {
+        const status = document.createElement('span');
+        status.className = 'btn submit-input-status';
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        status.setAttribute('aria-busy', 'true');
+        status.textContent = control.dataset.loadingText || control.dataset.idleText;
+        status.style.width = control.offsetWidth + 'px';
+        inputBusyPresentations.set(control, { display: control.style.display, status: status });
+        control.style.display = 'none';
+        control.insertAdjacentElement('afterend', status);
+      } else if (control.dataset.loadingText) {
+        control.textContent = control.dataset.loadingText;
+      }
+    } else {
+      control.removeAttribute('aria-busy');
+      control.removeAttribute('aria-disabled');
+      if (Object.prototype.hasOwnProperty.call(control.dataset, 'idleText')) {
+        if (control instanceof HTMLInputElement) {
+          const presentation = inputBusyPresentations.get(control);
+          if (presentation) {
+            control.style.display = presentation.display;
+            presentation.status.remove();
+          }
+          inputBusyPresentations.delete(control);
+        } else if (idleButtonContents.has(control)) {
+          control.replaceChildren(...idleButtonContents.get(control).map(function (node) { return node.cloneNode(true); }));
+        } else {
+          control.textContent = control.dataset.idleText;
+        }
+        idleButtonContents.delete(control);
+        delete control.dataset.idleText;
+      }
+      control.style.minWidth = '';
+    }
+  });
+  if (busy) form.dataset.submitting = 'true';
+  else delete form.dataset.submitting;
+}
+
+document.addEventListener('submit', function (event) {
+  const form = event.target;
+  if (!form || typeof form.querySelectorAll !== 'function') return;
+  if (form.dataset.submitting === 'true') {
+    event.preventDefault();
+    return;
+  }
+  setFormBusy(form, true);
+}, true);
+
+window.addEventListener('pageshow', function (event) {
+  if (event.persisted) {
+    document.querySelectorAll('form[data-submitting="true"]').forEach(function (form) {
+      setFormBusy(form, false);
+    });
+  }
+});
 
 function nextTheme(current) {
   return themes[(themes.indexOf(current) + 1) % themes.length];
@@ -40,7 +125,7 @@ document.querySelectorAll('.theme-toggle-form').forEach(function (form) {
   let pending = false;
   form.addEventListener('submit', async function (event) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || form.dataset.submitting !== 'true') return;
 
     const themeField = form.elements.namedItem('theme');
     if (!themeField) {
@@ -52,27 +137,37 @@ document.querySelectorAll('.theme-toggle-form').forEach(function (form) {
     const next = nextTheme(classMatch ? classMatch[1] : 'dark');
     themeField.value = next;
     pending = true;
-    const button = form.querySelector('button[type="submit"]');
-    if (button) button.disabled = true;
 
     try {
       const response = await fetch(form.action, {
         method: 'POST',
         body: new FormData(form),
-        credentials: 'same-origin',
-        redirect: 'manual'
+        credentials: 'same-origin'
       });
-      if (!response.ok && response.type !== 'opaqueredirect') {
-        throw new Error(String(response.status));
+      if (!response.ok) {
+        pending = false;
+        setFormBusy(form, false);
+        const errorMessage = form.querySelector('[data-form-error]');
+        if (errorMessage) {
+          errorMessage.textContent = errorMessage.dataset.message;
+          errorMessage.hidden = false;
+        }
+        return;
       }
+      const resultPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const nextSubmitID = resultPage.querySelector('.theme-toggle-form [name="submit_id"]');
+      const submitID = form.elements.namedItem('submit_id');
+      if (!nextSubmitID || !submitID || !nextSubmitID.value) throw new Error('missing submit id');
+      submitID.value = nextSubmitID.value;
 
       document.documentElement.classList.remove(...themes.map(function (theme) { return 'theme-' + theme; }));
       document.documentElement.classList.add('theme-' + next);
       themeField.value = nextTheme(next);
       pending = false;
-      if (button) button.disabled = false;
+      setFormBusy(form, false);
     } catch (error) {
       pending = false;
+      setFormBusy(form, false);
       form.submit();
     }
   });

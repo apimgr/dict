@@ -94,7 +94,9 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 |------|--------|-------------|
 | `/` | `GET` | Show the localized homepage using the same title, description, actions, and sections as the homepage API. |
 | `/search` | `GET` | Search bundled sources by term, with optional database and matching-strategy filters, and display results. |
+| `/search` | `POST` | Accept search form values and redirect to the server-rendered GET result page. |
 | `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
+| `/dictionaries` | `POST` | Accept dictionary filter form values and redirect to the server-rendered GET page. |
 | `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
 | `/dictionaries/{database}/source` | `GET` | Review the selected source's provenance, license, and attribution, and download its original source archive. |
 | `/server/privacy` | `GET` | Explain local search processing, the language preference, and operator-controlled logging and retention. |

@@ -52,7 +52,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   place; Unix-socket `CACHE_HOST` is stored separately from its username,
   password, and database, and ignores `CACHE_PORT`; the DB_HOST/DB_TOKEN
   mapping is aligned. Database schema type mapping and the post-2038 timestamp
-  round-trip remain unimplemented with the database layer. Every-start
+  round-trip remain unimplemented with the database layer. Malformed
+  `server.token` and unreadable `secrets.yml` must keep startup available, fail
+  operator authentication closed, and report `server_token_invalid` or
+  `secrets_unreadable` health reasons; those credential and health states are
+  not implemented. Every-start
   environment precedence, credential migration, and the SQLite mirror's outage journal,
   replay, conflict handling, and recovery sync remain. SQLite URL resolution
   to a plain path, query rejection, transaction rollback guarantees, and
@@ -69,8 +73,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   and write the credential-free `token.merged` audit event. The global
   operator `server.token` is also not generated or persisted yet, so its raw
   value cannot be disclosed once after the first-start banner; later starts
-  must print no token line. No owner, token, or database implementation exists
-  yet.
+  must print no token line. Invalid tokens must fail closed while health
+  reports `server_token_invalid`; unreadable secrets must report
+  `secrets_unreadable`. No owner, token, or database implementation exists yet.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished. The server
@@ -81,7 +86,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   integration, and first-start token disclosure once operator-token generation
   is implemented.
 - [ ] Complete provider CI/test/release workflows after all implementation
-  gates and workflow requirements are satisfied.
+  gates and workflow requirements are satisfied. Expand tests to the new
+  spec-driven contract: every observable ordered sequence, checklist behavior,
+  MUST/NEVER rule, error, default, limit and UI state needs a rule-named test;
+  current tests cover only the implemented portions.
 
 ## 4. Complete the browser and API experience
 
@@ -99,7 +107,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   behavior includes one shared timeout budget for both navigation attempts.
   The theme preference form now uses CSRF validation, a no-JS POST fallback,
   live theme enhancement, and generated runtime CSS for accent contrast and
-  toast durations.
+  toast durations. Search and dictionary filters now use POST/Redirect/GET;
+  current submit buttons share the localized busy state, and the theme form
+  replays a processed submit ID for ten minutes with a configurable cache cap.
+  Browser-level tests for the JavaScript states remain, and future contact,
+  consent and preference forms must use this same contract.
   Functional homepage component sections are not implemented; the current
   IDEA.md declares none. Consent controls and their checkbox contract,
   credential-safe copy controls, the feature-row class and stylesheet catalog

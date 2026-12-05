@@ -40,7 +40,7 @@ func Render(value Banner, options RenderOptions) string {
 	case plain || options.Width >= 40 && options.Width < 60:
 		writeGroups(&output, value.Groups, false, color)
 	case options.Width < 40:
-		writeLine(&output, value.Micro, color)
+		writeMicro(&output, value.Micro, options.Width, color)
 	case options.Width < 80:
 		writeGroups(&output, value.Groups, true, color)
 	default:
@@ -62,6 +62,40 @@ func Print(output io.Writer, value Banner, options RenderOptions) error {
 	defer ConsoleMu.Unlock()
 	_, err := io.WriteString(output, Render(value, options))
 	return err
+}
+
+func writeMicro(output *strings.Builder, value string, width int, color bool) {
+	value = oneLine(value)
+	if width <= 0 || DisplayWidth(value) <= width {
+		writeLine(output, value, color)
+		return
+	}
+
+	separator := strings.LastIndexByte(value, ' ')
+	if separator <= 0 || separator == len(value)-1 {
+		writeWrapped(output, value, width, color)
+		return
+	}
+	writeWrapped(output, value[:separator], width, color)
+	writeWrapped(output, value[separator+1:], width, color)
+}
+
+func writeWrapped(output *strings.Builder, value string, width int, color bool) {
+	var line strings.Builder
+	lineWidth := 0
+	for _, char := range value {
+		charWidth := DisplayWidth(string(char))
+		if lineWidth > 0 && lineWidth+charWidth > width {
+			writeLine(output, line.String(), color)
+			line.Reset()
+			lineWidth = 0
+		}
+		line.WriteRune(char)
+		lineWidth += charWidth
+	}
+	if line.Len() > 0 {
+		writeLine(output, line.String(), color)
+	}
 }
 
 func DisplayWidth(value string) int {

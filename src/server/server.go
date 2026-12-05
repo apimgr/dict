@@ -2,6 +2,7 @@
 package server
 
 import (
+	"container/list"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -15,6 +16,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/apimgr/dict/src/common/i18n"
 	"github.com/apimgr/dict/src/dictd"
@@ -27,38 +29,53 @@ const apiVersion = "v1"
 
 // Server exposes the same catalog through HTML, JSON, and source archive routes.
 type Server struct {
-	Catalog       *dictionary.Catalog
-	DICT          dictd.Catalog
-	Language      string
-	AssetStamp    string
-	Version       string
-	PublicDomains []string
-	Pages         PageSettings
-	schemaOnce    sync.Once
-	schema        graphql.Schema
-	schemaErr     error
-	languageMu    sync.RWMutex
-	language      string
-	pagesMu       sync.RWMutex
-	accentWarn    sync.Once
+	Catalog         *dictionary.Catalog
+	DICT            dictd.Catalog
+	Language        string
+	AssetStamp      string
+	Version         string
+	PublicDomains   []string
+	Pages           PageSettings
+	schemaOnce      sync.Once
+	schema          graphql.Schema
+	schemaErr       error
+	languageMu      sync.RWMutex
+	language        string
+	pagesMu         sync.RWMutex
+	accentWarn      sync.Once
+	submitMu        sync.Mutex
+	submissions     map[string]*list.Element
+	submissionOrder list.List
+}
+
+type submissionResult struct {
+	theme       string
+	destination string
+	expires     time.Time
+}
+
+type cachedSubmission struct {
+	id     string
+	result submissionResult
 }
 
 // PageSettings contains operator-provided legal and public contact text.
 type PageSettings struct {
-	Theme          string
-	Accent         string
-	ToastDuration  int
-	ToastWarning   int
-	PrivacyContent string
-	TermsContent   string
-	ContactName    string
-	ContactEmail   string
-	DataSold       bool
-	StoredOnServer bool
-	Retention      string
-	Sharing        []string
-	Cookies        []string
-	ThirdParty     []string
+	Theme            string
+	Accent           string
+	ToastDuration    int
+	ToastWarning     int
+	SubmitCacheLimit int
+	PrivacyContent   string
+	TermsContent     string
+	ContactName      string
+	ContactEmail     string
+	DataSold         bool
+	StoredOnServer   bool
+	Retention        string
+	Sharing          []string
+	Cookies          []string
+	ThirdParty       []string
 }
 
 type pageData struct {
@@ -83,6 +100,7 @@ type pageData struct {
 	ThemeClass      string
 	NextTheme       string
 	CSRFToken       string
+	SubmitID        string
 	ReturnTo        string
 	OfflineVariant  string
 	AssetStamp      string
@@ -134,15 +152,15 @@ type lookupEntry struct {
 
 var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"join": strings.Join, "urlquery": url.QueryEscape, "count": func(pattern string, n int) string { return fmt.Sprintf(pattern, n) }}).Parse(`<!doctype html>
 <html lang="{{.Lang}}" dir="{{.Dir}}" class="theme-{{.ThemeClass}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="offline-variant" content="{{.OfflineVariant}}"><meta name="offline-title" content="{{index .T "offline.title"}}"><meta name="offline-heading" content="{{index .T "offline.heading"}}"><meta name="offline-message" content="{{index .T "offline.message"}}"><meta name="offline-unavailable-title" content="{{index .T "offline.unavailable_title"}}"><meta name="offline-unavailable-heading" content="{{index .T "offline.unavailable_heading"}}"><meta name="offline-unavailable-message" content="{{index .T "offline.unavailable_message"}}"><meta name="offline-back" content="{{index .T "offline.back"}}"><meta name="update-available" content="{{index .T "update.available"}}"><meta name="update-now" content="{{index .T "update.now"}}"><meta name="update-later" content="{{index .T "update.later"}}"><title>{{index .T .Title}} · dict</title><link rel="stylesheet" href="/static/site.css?v={{.AssetStamp}}"><link rel="stylesheet" href="/static/css/runtime.css?v={{.RuntimeStamp}}"></head>
-<body><a class="skip-link" href="#main-content">{{index .T "access.skip_main"}}</a><a class="skip-link" href="#navigation">{{index .T "access.skip_navigation"}}</a><header class="site-header"><a class="site-brand" href="/?lang={{.Lang}}">dict</a><nav class="nav-links" id="navigation" aria-label="{{index .T "nav.primary"}}"><a href="/?lang={{.Lang}}">{{index .T "nav.home"}}</a><a href="/search?lang={{.Lang}}">{{index .T "nav.search"}}</a><a href="/dictionaries?lang={{.Lang}}">{{index .T "nav.dictionaries"}}</a></nav><div class="site-header-actions"><form action="/server/preferences" method="POST" class="theme-toggle-form"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><button type="submit" class="theme-button" aria-label="{{index .T "theme.toggle"}}" title="{{index .T "theme.toggle"}}"><span class="icon-dark" aria-hidden="true">☾</span><span class="icon-light" aria-hidden="true">☀</span><span class="icon-auto" aria-hidden="true">◐</span></button></form></div></header>
+<body><a class="skip-link" href="#main-content">{{index .T "access.skip_main"}}</a><a class="skip-link" href="#navigation">{{index .T "access.skip_navigation"}}</a><header class="site-header"><a class="site-brand" href="/?lang={{.Lang}}">dict</a><nav class="nav-links" id="navigation" aria-label="{{index .T "nav.primary"}}"><a href="/?lang={{.Lang}}">{{index .T "nav.home"}}</a><a href="/search?lang={{.Lang}}">{{index .T "nav.search"}}</a><a href="/dictionaries?lang={{.Lang}}">{{index .T "nav.dictionaries"}}</a></nav><div class="site-header-actions"><form action="/server/preferences" method="POST" class="theme-toggle-form"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="submit_id" value="{{.SubmitID}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><button type="submit" class="btn theme-button" data-loading-text="{{index .T "theme.saving"}}" aria-label="{{index .T "theme.toggle"}}" title="{{index .T "theme.toggle"}}"><span class="icon-dark" aria-hidden="true">☾</span><span class="icon-light" aria-hidden="true">☀</span><span class="icon-auto" aria-hidden="true">◐</span></button><p class="form-error" data-form-error data-message="{{index .T "theme.error"}}" role="alert" hidden></p></form></div></header>
 {{if eq .Page "home"}}<main id="main-content" class="site-main page-home"><div class="container stack"><header class="page-header text-center"><h1 class="page-title">{{.Homepage.Title}}</h1><p class="page-lead">{{.Homepage.Description}}</p>{{if .Homepage.Actions}}<div class="cluster">{{range .Homepage.Actions}}<a class="btn {{if .Primary}}btn-primary{{else}}btn-secondary{{end}} btn-lg" id="homepage-action-{{.ID}}" href="{{.URL}}">{{.Label}}</a>{{end}}</div>{{end}}</header>{{range .Homepage.Sections}}{{$section := .}}<section class="section-card stack" id="homepage-section-{{$section.ID}}" aria-labelledby="homepage-section-title-{{$section.ID}}"><h2 id="homepage-section-title-{{$section.ID}}">{{$section.Title}}</h2><p class="text-muted">{{$section.Description}}</p><ul class="hub-list grid">{{range $section.Items}}<li class="hub-item"><a class="hub-link" id="homepage-item-{{$section.ID}}-{{.ID}}" href="{{.URL}}"><span class="hub-title">{{.Label}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}</ul></section>{{end}}</div></main>{{else}}<main id="main-content" class="site-main"><div class="container stack"><header class="page-header"><h1 class="page-title">{{index .T .Title}}</h1></header>
 {{if eq .Page "about"}}<p>{{index .T "home.tagline"}}</p><p>{{index .T "about.description"}}</p><h2>{{index .T "about.features"}}</h2><ul><li>{{index .T "about.feature.dict"}}</li><li>{{index .T "about.feature.web"}}</li><li>{{index .T "about.feature.sources"}}</li><li>{{index .T "about.feature.offline"}}</li></ul><p><a href="/server/help?lang={{.Lang}}">{{index .T "nav.help"}}</a> · <a href="/server/docs/swagger?lang={{.Lang}}">{{index .T "help.openapi"}}</a></p><h2>{{index .T "footer.attributions"}}</h2>{{end}}
 {{if eq .Page "help"}}<p>{{index .T "help.intro"}}</p><h2>{{index .T "help.api"}}</h2><ul><li><code>GET /api/v1/dictionaries?language=en</code> — {{index .T "help.dictionaries"}}</li><li><code>GET /api/v1/definitions?term=hello</code> — {{index .T "help.definitions"}}</li><li><code>GET /api/v1/matches?term=hello&amp;strategy=prefix</code> — {{index .T "help.matches"}}</li><li><code>GET /api/v1/entries?database=eng-fra&amp;headword=hello</code> — {{index .T "help.entries"}}</li></ul><p><a href="/server/docs/swagger?lang={{.Lang}}">{{index .T "help.openapi"}}</a> · <a href="/server/docs/graphql?lang={{.Lang}}">{{index .T "help.graphql"}}</a></p><h2>{{index .T "help.dict_title"}}</h2><p><code>SHOW DB</code></p><p><code>DEFINE ! &quot;hello&quot;</code></p><p><code>QUIT</code></p><p>{{index .T "help.readonly"}}</p><h2>{{index .T "help.faq"}}</h2><dl><dt>{{index .T "help.faq.offline_question"}}</dt><dd>{{index .T "help.faq.offline_answer"}}</dd><dt>{{index .T "help.faq.readonly_question"}}</dt><dd>{{index .T "help.faq.readonly_answer"}}</dd></dl>{{end}}
 {{if eq .Page "privacy"}}<section><h2>{{index .T "privacy.processing_title"}}</h2><p>{{index .T "privacy.processing"}}</p><p>{{index .T "privacy.logs"}}</p>{{if .Pages.StoredOnServer}}<p>{{index .T "privacy.stored_yes"}}</p>{{else}}<p>{{index .T "privacy.stored_no"}}</p>{{end}}<h2>{{index .T "privacy.cookies_title"}}</h2><p>{{index .T "privacy.cookies"}}</p>{{if .Pages.Cookies}}<ul aria-label="{{index .T "privacy.cookies_title"}}">{{range .Pages.Cookies}}<li>{{.}}</li>{{end}}</ul>{{end}}<h2>{{index .T "privacy.sharing_title"}}</h2><p>{{index .T "privacy.sharing"}}</p>{{if .Pages.Sharing}}<ul aria-label="{{index .T "privacy.sharing_title"}}">{{range .Pages.Sharing}}<li>{{.}}</li>{{end}}</ul>{{end}}{{if .Pages.ThirdParty}}<ul aria-label="{{index .T "privacy.sharing_title"}}">{{range .Pages.ThirdParty}}<li>{{.}}</li>{{end}}</ul>{{end}}<p>{{if .Pages.DataSold}}{{index .T "privacy.sold_yes"}}{{else}}{{index .T "privacy.sold_no"}}{{end}}</p><h2>{{index .T "privacy.retention_title"}}</h2><p>{{if .Pages.Retention}}{{.Pages.Retention}}{{else}}{{index .T "privacy.retention"}}{{end}}</p>{{if .Pages.PrivacyContent}}<h2>{{index .T "privacy.operator_content"}}</h2><p>{{.Pages.PrivacyContent}}</p>{{end}}</section>{{end}}
 {{if eq .Page "terms"}}<section>{{if .Pages.TermsContent}}<p>{{.Pages.TermsContent}}</p>{{else}}<h2>{{index .T "terms.use_title"}}</h2><p>{{index .T "terms.use"}}</p><h2>{{index .T "terms.sources_title"}}</h2><p>{{index .T "terms.sources"}}</p><h2>{{index .T "terms.warranty_title"}}</h2><p>{{index .T "terms.warranty"}}</p>{{end}}</section>{{end}}
 {{if eq .Page "contact"}}<section><p>{{index .T "contact.intro"}}</p>{{if .Pages.ContactName}}<p>{{.Pages.ContactName}}</p>{{end}}{{if .Pages.ContactEmail}}<p><a href="mailto:{{.Pages.ContactEmail}}">{{.Pages.ContactEmail}}</a></p>{{else}}<p>{{index .T "contact.unconfigured"}}</p>{{end}}<p><a href="/server/help?lang={{.Lang}}">{{index .T "nav.help"}}</a></p></section>{{end}}
-{{if eq .Page "search"}}<form action="/search" method="get"><input type="hidden" name="lang" value="{{.Lang}}"><label>{{index .T "search.term"}} <input name="term" value="{{.Term}}" required maxlength="256"></label><label>{{index .T "search.database"}} <select name="database"><option value="*">{{index .T "search.all"}}</option>{{range .Dictionaries}}<option value="{{.Name}}" {{if eq $.Database .Name}}selected{{end}}>{{.Name}} — {{.Description}}</option>{{end}}</select></label><label>{{index .T "search.match"}} <select name="strategy"><option value="exact">{{index .T "search.exact"}}</option><option value="prefix">{{index .T "search.prefix"}}</option><option value="substring">{{index .T "search.substring"}}</option><option value="suffix">{{index .T "search.suffix"}}</option><option value="lev">{{index .T "search.approximate"}}</option></select></label><button class="btn btn-primary">{{index .T "search.submit"}}</button></form>{{end}}
-{{if eq .Page "dictionaries"}}<form action="/dictionaries" method="get"><input type="hidden" name="lang" value="{{.Lang}}"><label>{{index .T "dictionaries.language"}} <input name="language" value="{{.LanguageFilter}}" maxlength="8"></label><label>{{index .T "dictionaries.content_type"}} <input name="content_type" value="{{.ContentFilter}}" maxlength="32"></label><button class="btn btn-primary">{{index .T "dictionaries.filter"}}</button></form>{{end}}
+{{if eq .Page "search"}}<form action="/search" method="post"><input type="hidden" name="lang" value="{{.Lang}}"><label>{{index .T "search.term"}} <input name="term" value="{{.Term}}" required maxlength="256"></label><label>{{index .T "search.database"}} <select name="database"><option value="*">{{index .T "search.all"}}</option>{{range .Dictionaries}}<option value="{{.Name}}" {{if eq $.Database .Name}}selected{{end}}>{{.Name}} — {{.Description}}</option>{{end}}</select></label><label>{{index .T "search.match"}} <select name="strategy"><option value="exact">{{index .T "search.exact"}}</option><option value="prefix">{{index .T "search.prefix"}}</option><option value="substring">{{index .T "search.substring"}}</option><option value="suffix">{{index .T "search.suffix"}}</option><option value="lev">{{index .T "search.approximate"}}</option></select></label><button type="submit" class="btn btn-primary" data-loading-text="{{index .T "search.loading"}}">{{index .T "search.submit"}}</button></form>{{end}}
+{{if eq .Page "dictionaries"}}<form action="/dictionaries" method="post"><input type="hidden" name="lang" value="{{.Lang}}"><label>{{index .T "dictionaries.language"}} <input name="language" value="{{.LanguageFilter}}" maxlength="8"></label><label>{{index .T "dictionaries.content_type"}} <input name="content_type" value="{{.ContentFilter}}" maxlength="32"></label><button type="submit" class="btn btn-primary" data-loading-text="{{index .T "dictionaries.loading"}}">{{index .T "dictionaries.filter"}}</button></form>{{end}}
 {{if .Error}}<p role="status">{{index .T .Error}}</p>{{end}}
 {{if .Dictionaries}}<ul>{{range .Dictionaries}}<li><strong>{{.Name}}</strong> — {{.Description}} ({{join .Languages ", "}}; {{.License}}) <a href="/dictionaries/{{.Name}}/source?lang={{$.Lang}}">{{index $.T "dictionaries.source_license"}}</a></li>{{end}}</ul>{{end}}
 {{if .Entries}}<ol>{{range .Entries}}<li><h2><a href="/entry?database={{urlquery .Database}}&amp;headword={{urlquery .Word}}&amp;lang={{$.Lang}}">{{.Word}}</a></h2><p>{{.Database}} · {{.License}} · {{.Attribution}}</p><pre>{{.Text}}</pre></li>{{end}}</ol>{{end}}
@@ -153,7 +171,9 @@ func (s *Server) Handler() http.Handler {
 	mux := chi.NewRouter()
 	mux.Get("/", s.home)
 	mux.Get("/search", s.searchPage)
+	mux.Post("/search", s.searchSubmit)
 	mux.Get("/dictionaries", s.dictionariesPage)
+	mux.Post("/dictionaries", s.dictionariesSubmit)
 	mux.Get("/entry", s.entryPage)
 	mux.Get("/dictionaries/{database}/source", s.sourcePage)
 	mux.Get("/server/about", s.aboutPage)
@@ -279,11 +299,41 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, data)
 }
 
+func (s *Server) searchSubmit(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	values := url.Values{}
+	for _, key := range []string{"term", "database", "strategy", "lang"} {
+		if value := strings.TrimSpace(r.FormValue(key)); value != "" {
+			values.Set(key, value)
+		}
+	}
+	http.Redirect(w, r, "/search?"+values.Encode(), http.StatusSeeOther)
+}
+
 func (s *Server) dictionariesPage(w http.ResponseWriter, r *http.Request) {
 	language := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("language")))
 	contentType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("content_type")))
 	sources := filterSources(s.Catalog.Sources(), language, contentType)
 	s.render(w, r, pageData{Page: "dictionaries", Title: "dictionaries.title", Dictionaries: sources, LanguageFilter: language, ContentFilter: contentType})
+}
+
+func (s *Server) dictionariesSubmit(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	values := url.Values{}
+	for _, key := range []string{"language", "content_type", "lang"} {
+		if value := strings.TrimSpace(r.FormValue(key)); value != "" {
+			values.Set(key, value)
+		}
+	}
+	http.Redirect(w, r, "/dictionaries?"+values.Encode(), http.StatusSeeOther)
 }
 
 func filterSources(sources []dictionary.Source, language, contentType string) []dictionary.Source {
@@ -487,6 +537,12 @@ func (s *Server) selected(name string) []dictd.Database {
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, data pageData) {
+	submitID, err := newSubmitID()
+	if err != nil {
+		http.Error(w, "page rendering failed", http.StatusInternalServerError)
+		return
+	}
+	data.SubmitID = submitID
 	locale := i18n.Resolve(r)
 	data.Lang = locale.Meta.Language
 	data.Dir = locale.Meta.Direction
@@ -547,6 +603,7 @@ func (s *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
 }
 
 func (s *Server) savePreferences(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
@@ -561,18 +618,70 @@ func (s *Server) savePreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", http.StatusForbidden)
 		return
 	}
+	submitID := r.FormValue("submit_id")
+	if !validSubmitID(submitID) {
+		http.Error(w, "invalid submit id", http.StatusBadRequest)
+		return
+	}
+	s.submitMu.Lock()
+	defer s.submitMu.Unlock()
+	now := time.Now()
+	if s.submissions == nil {
+		s.submissions = make(map[string]*list.Element)
+	}
+	for front := s.submissionOrder.Front(); front != nil; front = s.submissionOrder.Front() {
+		entry := front.Value.(cachedSubmission)
+		if now.Before(entry.result.expires) {
+			break
+		}
+		delete(s.submissions, entry.id)
+		s.submissionOrder.Remove(front)
+	}
+	if previous, ok := s.submissions[submitID]; ok {
+		entry := previous.Value.(cachedSubmission)
+		writePreferenceResult(w, r, entry.result)
+		return
+	}
 	theme := r.FormValue("theme")
 	if theme != "dark" && theme != "light" && theme != "auto" {
 		http.Error(w, "invalid theme", http.StatusBadRequest)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "theme", Value: theme, Path: "/", SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 86400 * 365})
+	limit := s.currentPageSettings().SubmitCacheLimit
+	if limit > 0 && len(s.submissions) >= limit {
+		http.Error(w, "submission replay capacity reached", http.StatusServiceUnavailable)
+		return
+	}
 	destination := r.FormValue("return_to")
 	if !strings.HasPrefix(destination, "/") || strings.HasPrefix(destination, "//") || strings.ContainsAny(destination, "\\\r\n") {
 		destination = "/"
 	}
+	result := submissionResult{theme: theme, destination: destination, expires: now.Add(10 * time.Minute)}
+	entry := cachedSubmission{id: submitID, result: result}
+	s.submissions[submitID] = s.submissionOrder.PushBack(entry)
+	writePreferenceResult(w, r, result)
+}
+
+func writePreferenceResult(w http.ResponseWriter, r *http.Request, result submissionResult) {
+	http.SetCookie(w, &http.Cookie{Name: "theme", Value: result.theme, Path: "/", SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 86400 * 365})
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, destination, http.StatusSeeOther)
+	http.Redirect(w, r, result.destination, http.StatusSeeOther)
+}
+
+func newSubmitID() (string, error) {
+	var value [32]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value[:]), nil
+}
+
+func validSubmitID(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == 32
 }
 
 func csrfCookieName(r *http.Request) string {

@@ -394,7 +394,7 @@ func TestLoadIgnoresUnparseableDropIn(t *testing.T) {
 
 func TestLoadValidatesKnownValuesAgainstDefaults(t *testing.T) {
 	dir := t.TempDir()
-	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: invalid\n")
+	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: invalid\n  forms:\n    submit_cache_limit: -1\n")
 	defaults := Defaults()
 	settings, err := Load(dir, defaults)
 	if err != nil {
@@ -402,6 +402,21 @@ func TestLoadValidatesKnownValuesAgainstDefaults(t *testing.T) {
 	}
 	if got, want := settings.Int("server.port", 0), defaults.Int("server.port", 0); got != want {
 		t.Fatalf("invalid server.port = %d, want default %d", got, want)
+	}
+	if got, want := settings.Int("server.forms.submit_cache_limit", 0), defaults.Int("server.forms.submit_cache_limit", 0); got != want {
+		t.Fatalf("invalid submit cache limit = %d, want default %d", got, want)
+	}
+}
+
+func TestSubmitCacheLimitZeroDisablesTheCap(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  forms:\n    submit_cache_limit: 0\n")
+	settings, err := Load(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.Int("server.forms.submit_cache_limit", -1); got != 0 {
+		t.Fatalf("submit cache limit = %d, want unlimited value 0", got)
 	}
 }
 

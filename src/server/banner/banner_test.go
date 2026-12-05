@@ -95,6 +95,25 @@ func TestMicroLayoutUsesAppNameAndFirstFullURL(t *testing.T) {
 	}
 }
 
+func TestMicroLayoutWrapsLongURLWithoutOverflow(t *testing.T) {
+	info := testInfo()
+	info.URLs = []string{"https://dictionary.example.test/very/long/path"}
+	const width = 12
+	got := RenderServerStartupBanner(info, testOptions(width))
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) < 3 || lines[0] != "dict" {
+		t.Fatalf("micro layout should put the name and wrapped URL on separate lines: %q", got)
+	}
+	for _, line := range lines {
+		if displayWidth(line) > width {
+			t.Errorf("micro line width %d exceeds terminal width %d: %q", displayWidth(line), width, line)
+		}
+	}
+	if joined := strings.Join(lines[1:], ""); joined != info.URLs[0] {
+		t.Errorf("wrapped URL = %q, want complete URL %q", joined, info.URLs[0])
+	}
+}
+
 func TestMinimalAndCompactLayoutsUseWidthBoundaries(t *testing.T) {
 	for _, width := range []int{40, 59} {
 		got := RenderServerStartupBanner(testInfo(), testOptions(width))
