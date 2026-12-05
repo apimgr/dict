@@ -98,10 +98,28 @@ func run() error {
 	if err := paths.Ensure(); err != nil {
 		return err
 	}
-	configManager, err := config.NewManager(paths.Config, config.Defaults())
+	visited := make(map[string]bool)
+	flag.Visit(func(item *flag.Flag) { visited[item.Name] = true })
+	defaults := config.Defaults()
+	initialPort := defaults.Int("server.port", 80)
+	if visited["port"] {
+		if validPort(*httpPort) {
+			initialPort = *httpPort
+		} else {
+			log.Printf("WARN: invalid --port value; using the lower-priority port source")
+			visited["port"] = false
+		}
+	}
+	if !visited["port"] {
+		if port, err := strconv.Atoi(os.Getenv("PORT")); err == nil && validPort(port) {
+			initialPort = port
+		}
+	}
+	configManager, err := config.NewManager(paths.Config, defaults)
 	if err != nil {
 		return err
 	}
+	configManager.SetInitialPort(initialPort)
 	settings, err := configManager.Load()
 	if err != nil {
 		return err
@@ -132,8 +150,6 @@ func run() error {
 		}
 	}
 	languagePinned := *language != "" && supportedLanguage(*language)
-	visited := make(map[string]bool)
-	flag.Visit(func(item *flag.Flag) { visited[item.Name] = true })
 	configuredMode := settings.String("server.mode", "production")
 	if _, err := mode.Parse(configuredMode); err != nil {
 		log.Printf("WARN: invalid server.mode; using production")
@@ -162,7 +178,7 @@ func run() error {
 		*httpAddress = listenAddressFromEnvironment(settings.String("server.address", "[::]"))
 	}
 	if !visited["port"] {
-		*httpPort = httpPortFromEnvironment(settings.Int("server.port", 64580))
+		*httpPort = httpPortFromEnvironment(settings.Int("server.port", initialPort))
 	}
 	*dictAddress, *dictPort = dictListenerDefaults(settings, *dictAddress, *dictPort, visited["dict-address"], visited["dict-port"])
 	if *showStatus {
@@ -220,7 +236,7 @@ func run() error {
 				webApp.SetDefaultLanguage("en")
 			}
 		}
-		if values.Int("server.port", 64580) != settings.Int("server.port", 64580) || values.String("server.address", "[::]") != settings.String("server.address", "[::]") || values.Int("dictd.port", 2628) != settings.Int("dictd.port", 2628) || values.String("dictd.address", "[::]") != settings.String("dictd.address", "[::]") {
+		if values.Int("server.port", initialPort) != settings.Int("server.port", initialPort) || values.String("server.address", "[::]") != settings.String("server.address", "[::]") || values.Int("dictd.port", 2628) != settings.Int("dictd.port", 2628) || values.String("dictd.address", "[::]") != settings.String("dictd.address", "[::]") {
 			log.Printf("WARN: listener configuration changed; restart is required")
 		}
 		log.Printf("configuration reloaded")
@@ -283,15 +299,22 @@ func printStartupBanner(settings config.Values, resolvedMode mode.Settings, lang
 		Started:       i18n.Text(language, "cli.banner_started_label"),
 		AdminToken:    i18n.Text(language, "cli.banner_admin_token_label"),
 	}
-	host := displayHostname()
+	host, invalidHostEnvironment := displayHostname()
 	urls := []string(nil)
+	if invalidHostEnvironment {
+		if host == "" {
+			log.Printf("WARN: invalid DOMAIN or HOSTNAME value ignored; unable to resolve startup hostname")
+		} else {
+			log.Printf("WARN: invalid DOMAIN or HOSTNAME value ignored during hostname resolution")
+		}
+	}
 	if host != "" {
 		if address, ok := startupDisplayURL(host, listener, settings.String("server.baseurl", "/")); ok {
 			urls = append(urls, address)
 		} else {
 			log.Printf("WARN: unable to resolve startup display URL port")
 		}
-	} else {
+	} else if !invalidHostEnvironment {
 		log.Printf("WARN: unable to resolve startup display hostname")
 	}
 	appMode := "production"
@@ -332,19 +355,28 @@ func startupDisplayURL(host string, listener net.Addr, baseURL string) (string, 
 	return address, true
 }
 
-func displayHostname() string {
-	candidates := strings.Split(os.Getenv("DOMAIN"), ",")
-	candidates = append(candidates, systemHostname(), os.Getenv("HOSTNAME"))
-	for _, candidate := range candidates {
+func displayHostname() (string, bool) {
+	invalidEnvironmentValue := false
+	for _, candidate := range strings.Split(os.Getenv("DOMAIN"), ",") {
 		candidate = strings.TrimSpace(strings.Trim(candidate, "[]"))
-		if candidate == "" || strings.ContainsAny(candidate, "/@ \t\r\n") {
+		if candidate == "" {
 			continue
 		}
 		if validDisplayHost(candidate) {
-			return candidate
+			return candidate, invalidEnvironmentValue
 		}
+		invalidEnvironmentValue = true
 	}
-	return ""
+	if candidate := systemHostname(); validDisplayHost(candidate) {
+		return candidate, invalidEnvironmentValue
+	}
+	if candidate := strings.TrimSpace(os.Getenv("HOSTNAME")); candidate != "" {
+		if validDisplayHost(candidate) {
+			return candidate, invalidEnvironmentValue
+		}
+		invalidEnvironmentValue = true
+	}
+	return "", invalidEnvironmentValue
 }
 
 func validDisplayHost(candidate string) bool {
@@ -499,11 +531,14 @@ func httpPortFromEnvironment(fallback int) int {
 		return fallback
 	}
 	parsed, err := strconv.Atoi(value)
-	if err != nil {
+	if err != nil || !validPort(parsed) {
+		log.Printf("WARN: invalid PORT value; using the configured port")
 		return fallback
 	}
 	return parsed
 }
+
+func validPort(port int) bool { return port >= 1 && port <= 65535 }
 
 func dictListenerDefaults(settings config.Values, address string, port int, addressSet, portSet bool) (string, int) {
 	if !addressSet {

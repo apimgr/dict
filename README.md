@@ -6,8 +6,10 @@ interface, a versioned JSON API, and a query-only GraphQL API. The UI supports
 English, Spanish, French, Arabic, German, and Italian, with dark, light, and
 system-matched themes. Compatible clients can identify the server through
 `GET /api/autodiscover`. Arabic pages use
-right-to-left direction. The HTTP listener defaults to port 64580 locally and
-can be configured independently from the DICT listener.
+right-to-left direction. Outside an application container, the HTTP listener
+selects and persists an unused port in the 64000–64999 range; in an application
+container it listens on port 80. It can be configured independently from the
+DICT listener.
 Previously visited public browser pages remain available during network loss or
 brief service interruptions when a cached copy exists; otherwise the interface
 shows a localized recovery page.

@@ -138,6 +138,31 @@ func IsContainer() bool {
 	return false
 }
 
+// IsApplicationContainer reports Docker, Podman, and Kubernetes containers.
+func IsApplicationContainer() bool {
+	containerValue := strings.ToLower(os.Getenv("container") + " " + os.Getenv("CONTAINER"))
+	markers := false
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			markers = true
+		}
+	}
+	cgroup, _ := os.ReadFile("/proc/1/cgroup")
+	return applicationContainerFromHints(containerValue, markers, string(cgroup))
+}
+
+func applicationContainerFromHints(environment string, marker bool, cgroup string) bool {
+	if marker {
+		return true
+	}
+	for _, name := range []string{"docker", "podman", "kubernetes", "containerd", "kubepods", "libpod"} {
+		if strings.Contains(environment, name) || strings.Contains(strings.ToLower(cgroup), name) {
+			return true
+		}
+	}
+	return false
+}
+
 func removeStale(path string) (bool, int, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, 0, fmt.Errorf("remove stale PID file: %w", err)

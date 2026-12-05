@@ -114,7 +114,7 @@ complete schema validation required by `AI.md`.
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `server.address` | string | `[::]` | HTTP bind address. |
-| `server.port` | integer | `64580` | HTTP bind port. |
+| `server.port` | integer | Random unused port from `64000`–`64999` on hosts; `80` in application containers | HTTP bind port. The first-run selection is written to `server.yml` and reused on later starts. |
 | `server.pidfile` | boolean | `true` | Enable PID-file management. |
 | `server.mode` | string | `production` | Application mode. |
 | `server.i18n.default_language` | string | `en` | Default interface locale. |

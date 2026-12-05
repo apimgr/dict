@@ -30,6 +30,14 @@ func TestEnvironmentDefaults(t *testing.T) {
 	if got := httpPortFromEnvironment(9); got != 9 {
 		t.Fatalf("invalid PORT fallback = %d", got)
 	}
+	t.Setenv("PORT", "0")
+	if got := httpPortFromEnvironment(9); got != 9 {
+		t.Fatalf("zero PORT fallback = %d", got)
+	}
+	t.Setenv("PORT", "65536")
+	if got := httpPortFromEnvironment(9); got != 9 {
+		t.Fatalf("out-of-range PORT fallback = %d", got)
+	}
 }
 
 func TestStartupDisplayURLUsesResolvedHostAndBaseURL(t *testing.T) {
@@ -65,7 +73,7 @@ func TestValidDisplayHostRejectsLocalAndPrivateAddresses(t *testing.T) {
 
 func TestDisplayHostnameUsesFirstConfiguredDomain(t *testing.T) {
 	t.Setenv("DOMAIN", "dict.example.test,mirror.example.test")
-	if got := displayHostname(); got != "dict.example.test" {
+	if got, invalid := displayHostname(); got != "dict.example.test" || invalid {
 		t.Fatalf("displayHostname() = %q", got)
 	}
 }

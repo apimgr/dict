@@ -3,12 +3,16 @@ package config
 import (
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apimgr/dict/src/pid"
 )
 
 func TestLoadMergesFilesInPrecedenceOrder(t *testing.T) {
@@ -391,12 +395,61 @@ func TestLoadIgnoresUnparseableDropIn(t *testing.T) {
 func TestLoadValidatesKnownValuesAgainstDefaults(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: invalid\n")
-	settings, err := Load(dir, Defaults())
+	defaults := Defaults()
+	settings, err := Load(dir, defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := settings.Int("server.port", 0); got != 64580 {
-		t.Fatalf("invalid server.port = %d, want default", got)
+	if got, want := settings.Int("server.port", 0), defaults.Int("server.port", 0); got != want {
+		t.Fatalf("invalid server.port = %d, want default %d", got, want)
+	}
+}
+
+func TestDefaultHTTPPortUsesContainerOrUnusedRandomPort(t *testing.T) {
+	if got := Defaults().Int("server.port", 0); pid.IsApplicationContainer() && got != 80 {
+		t.Fatalf("application container configured default = %d, want 80", got)
+	} else if !pid.IsApplicationContainer() && (got < 64000 || got > 64999) {
+		t.Fatalf("host configured default = %d, want 64000-64999", got)
+	}
+	if pid.IsApplicationContainer() {
+		if got := defaultHTTPPort(); got != 80 {
+			t.Fatalf("application container default port = %d, want 80", got)
+		}
+		return
+	}
+	port := randomUnusedHTTPPort()
+	if port < 64000 || port > 64999 {
+		t.Fatalf("random port = %d, want 64000-64999", port)
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("selected port %d was not unused: %v", port, err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitialPortOverrideIsPersisted(t *testing.T) {
+	dir := t.TempDir()
+	manager, err := NewManager(dir, Values{"server": map[string]any{"address": "[::]", "port": 64580}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetInitialPort(62001)
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.Int("server.port", 0); got != 62001 {
+		t.Fatalf("first-run port = %d, want 62001", got)
+	}
+	reloaded, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Int("server.port", 0); got != 62001 {
+		t.Fatalf("persisted port = %d, want 62001", got)
 	}
 }
 

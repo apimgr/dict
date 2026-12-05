@@ -40,7 +40,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   Mode/debug precedence and aliases, directory flags and precedence,
   Unix PID creation/stale detection/identity checks/cleanup, container and
   Windows PID skips, and the local HTTP/DICT status probe are implemented;
-  finish PID ownership/platform status details and full signal-handler behavior.
+  the first-run HTTP port now selects and persists an unused 64000–64999 port
+  outside application containers (port 80 inside them), including valid
+  first-run `--port` and `PORT` overrides. Finish dual-port handling, port
+  migration for existing incomplete config, PID ownership/platform status
+  details, and full signal-handler behavior.
 - [ ] Complete security, logging, health, limits, database/cache connection
   handling, maintenance behavior, time-zone handling, NEL sampling, and
   operator documentation required by `AI.md`. The `DB_*` and `CACHE_*`
@@ -62,15 +66,19 @@ and the first test/lint/build gates are not listed as unfinished work.
   `AI.md`, including restore-with-link as one database transaction: move the
   current owner's resources, relink its tokens and primary token, resolve
   per-owner uniqueness conflicts, enforce the linked-token limit atomically,
-  and write the credential-free `token.merged` audit event. No owner, token,
-  or database implementation exists yet.
+  and write the credential-free `token.merged` audit event. The global
+  operator `server.token` is also not generated or persisted yet, so its raw
+  value cannot be disclosed once after the first-start banner; later starts
+  must print no token line. No owner, token, or database implementation exists
+  yet.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished. The server
   and CLI now share the localized banner renderer and width-based layouts;
   finish cross-platform terminal-width detection and resize-watcher integration,
   synchronization with a shared console logger, overlay and SMTP startup
-  integration, and first-start token disclosure when those subsystems exist.
+  integration, and first-start token disclosure once operator-token generation
+  is implemented.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied.
 

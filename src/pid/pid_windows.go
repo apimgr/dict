@@ -10,3 +10,6 @@ func Acquire(string, bool) (func() error, error) { return func() error { return 
 
 // IsContainer reports false because Windows service lifecycle is managed by SCM.
 func IsContainer() bool { return false }
+
+// IsApplicationContainer reports false because Windows container defaults are configured by the host.
+func IsApplicationContainer() bool { return false }

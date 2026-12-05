@@ -2,10 +2,13 @@
 package config
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log"
+	"math/big"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,10 +33,10 @@ var warnedConfigurationPaths sync.Map
 
 // Defaults returns the built-in listener and interface defaults.
 func Defaults() Values {
-	i2pEnabled := pid.IsContainer()
+	i2pEnabled := pid.IsApplicationContainer()
 	return Values{
 		"server": map[string]any{
-			"address": "[::]", "port": 64580, "pidfile": true, "mode": "production",
+			"address": "[::]", "port": defaultHTTPPort(), "pidfile": true, "mode": "production",
 			"i2p":      map[string]any{"enabled": i2pEnabled},
 			"i18n":     map[string]any{"default_language": "en", "available_languages": []any{"en", "es", "fr", "de", "it", "ar"}},
 			"branding": map[string]any{"title": "dict", "tagline": "Self-hosted lexical reference", "content": map[string]any{"privacy": "", "terms": ""}},
@@ -64,6 +67,32 @@ func Defaults() Values {
 	}
 }
 
+func defaultHTTPPort() int {
+	if pid.IsApplicationContainer() {
+		return 80
+	}
+	return randomUnusedHTTPPort()
+}
+
+func randomUnusedHTTPPort() int {
+	start, err := rand.Int(rand.Reader, big.NewInt(1000))
+	if err != nil {
+		start = big.NewInt(580)
+	}
+	for offset := int64(0); offset < 1000; offset++ {
+		port := 64000 + int((start.Int64()+offset)%1000)
+		listener, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
+		if err != nil {
+			continue
+		}
+		if err := listener.Close(); err == nil {
+			return port
+		}
+	}
+	log.Printf("WARN: no unused port found in 64000-64999; using 64580")
+	return 64580
+}
+
 // Directory resolves the configuration directory using the documented defaults.
 func Directory() (string, error) {
 	paths, err := ResolvePaths(PathOptions{})
@@ -81,10 +110,11 @@ func Load(directory string, defaults Values) (Values, error) {
 
 // Manager keeps the last successfully parsed copy of each configuration file.
 type Manager struct {
-	directory string
-	defaults  Values
-	mu        sync.Mutex
-	lastGood  map[string]Values
+	directory   string
+	defaults    Values
+	initialPort int
+	mu          sync.Mutex
+	lastGood    map[string]Values
 }
 
 // NewManager creates a reusable configuration loader for startup and reloads.
@@ -93,7 +123,21 @@ func NewManager(directory string, defaults Values) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{directory: dir, defaults: Values(cloneMap(map[string]any(defaults))), lastGood: make(map[string]Values)}, nil
+	initialPort := defaults.Int("server.port", 0)
+	if initialPort < 1 || initialPort > 65535 {
+		initialPort = defaultHTTPPort()
+	}
+	return &Manager{directory: dir, defaults: Values(cloneMap(map[string]any(defaults))), initialPort: initialPort, lastGood: make(map[string]Values)}, nil
+}
+
+// SetInitialPort chooses the port written when this manager creates server.yml.
+func (m *Manager) SetInitialPort(port int) {
+	if port < 1 || port > 65535 {
+		return
+	}
+	m.mu.Lock()
+	m.initialPort = port
+	m.mu.Unlock()
 }
 
 // Load merges the current files using the required precedence order.
@@ -114,7 +158,7 @@ func (m *Manager) Load() (Values, error) {
 			return nil, err
 		}
 	}
-	if err := writeInitialConfigFiles(dir); err != nil {
+	if err := writeInitialConfigFiles(dir, m.initialPort); err != nil {
 		return nil, fmt.Errorf("initialize server configuration: %w", err)
 	}
 
@@ -332,7 +376,7 @@ func logConfigurationSymlink(path, resolved string) {
 	warnConfigurationPath("symlink:"+path, "INFO: resolved app path %s -> %s", path, resolved)
 }
 
-func writeInitialConfigFiles(directory string) error {
+func writeInitialConfigFiles(directory string, initialPort int) error {
 	serverPath := filepath.Join(directory, "server.yml")
 	serverExists, err := initialFileExists(serverPath)
 	if err != nil {
@@ -346,7 +390,10 @@ func writeInitialConfigFiles(directory string) error {
 	if serverExists && secretsExist {
 		return nil
 	}
-	serverValues := map[string]any{"server": map[string]any{"address": "[::]", "port": 64580}}
+	if initialPort < 1 || initialPort > 65535 {
+		initialPort = defaultHTTPPort()
+	}
+	serverValues := map[string]any{"server": map[string]any{"address": "[::]", "port": initialPort}}
 	secretValues := make(map[string]any)
 	if !serverExists {
 		seedInitOnlyValues(serverValues, secretValues)
@@ -401,7 +448,7 @@ func seedInitOnlyValues(serverValues, secretValues map[string]any) {
 	seedDatabaseEnvironment(serverValues, secretValues)
 	seedCacheEnvironment(serverValues, secretValues)
 	if value := os.Getenv("I2P_ENABLED"); value != "" {
-		defaultValue := pid.IsContainer()
+		defaultValue := pid.IsApplicationContainer()
 		if enabled, err := ParseBool(value, defaultValue); err == nil {
 			setNested(serverValues, "server.i2p.enabled", enabled)
 		} else {
