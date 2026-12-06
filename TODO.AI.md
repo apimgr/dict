@@ -107,15 +107,21 @@ and the first test/lint/build gates are not listed as unfinished work.
   behavior includes one shared timeout budget for both navigation attempts.
   The theme preference form now uses CSRF validation, a no-JS POST fallback,
   live theme enhancement, and generated runtime CSS for accent contrast and
-  toast durations. Search and dictionary filters now use POST/Redirect/GET;
-  current submit buttons share the localized busy state, and the theme form
-  replays a processed submit ID for ten minutes with a configurable cache cap.
+  toast durations. The homepage now places the shared GET search form in its
+  hero, and search and dictionary filters use the shared form, filter, and
+  result patterns; pagination styles are cataloged but result paging is not
+  implemented. POST handlers remain available for Redirect/GET submissions.
+  Current submit buttons share the localized busy state, and the
+  theme form replays a processed submit ID for ten minutes with a configurable
+  cache cap. The shared patterns still need their complete state gallery and
+  browser-level layout coverage.
   Browser-level tests for the JavaScript states remain, and future contact,
   consent and preference forms must use this same contract.
   Functional homepage component sections are not implemented; the current
   IDEA.md declares none. Consent controls and their checkbox contract,
-  credential-safe copy controls, the feature-row class and stylesheet catalog
-  rules, required `X-Build` API/SSE responses, and
+  credential-safe copy controls, the feature-row class, complete component
+  stylesheet catalog and `/debug/components` gallery, required `X-Build`
+  API/SSE responses, and
   page recovery checks remain. The latest theme JavaScript contract also
   requires posting the CSRF-protected preference form with `fetch` before
   changing the live theme class; the theme toggle requirement is implemented.

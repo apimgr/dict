@@ -66,16 +66,19 @@ func TestHomepageAPIAndHTMLShareLocalizedContent(t *testing.T) {
 		t.Fatalf("homepage response is incomplete: %s", response.Body.String())
 	}
 	action := result.Data.Actions[0]
-	if action.ID != "search" || action.URL != "/search?lang=fr" || action.Label != "Rechercher dans les dictionnaires" || !action.Primary {
+	if action.ID != "search" || action.URL != "/search?lang=fr" || action.Label != "Rechercher dans les dictionnaires" || action.Primary {
 		t.Fatalf("homepage action is incorrect: %#v", action)
 	}
 	request = httptest.NewRequest("GET", "/?lang=fr", nil)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	for _, markup := range []string{`class="site-main page-home"`, `class="page-header text-center"`, `class="page-title">` + result.Data.Title, `class="page-lead">` + result.Data.Description, `class="btn btn-primary btn-lg" id="homepage-action-search" href="/search?lang=fr">` + action.Label + `</a>`} {
+	for _, markup := range []string{`class="site-main page-home"`, `class="page-header page-header--hero text-center stack"`, `class="page-title">` + result.Data.Title, `class="page-lead">` + result.Data.Description, `class="search-form search-form--lead" role="search" method="get" action="/search"`, `name="q" type="search"`, `class="btn btn-secondary btn-lg" id="homepage-action-search" href="/search?lang=fr">` + action.Label + `</a>`} {
 		if !strings.Contains(response.Body.String(), markup) {
 			t.Errorf("localized homepage is missing %q", markup)
 		}
+	}
+	if strings.Contains(response.Body.String(), `class="result-list"`) {
+		t.Fatal("homepage unexpectedly rendered the dictionary result list")
 	}
 }
 
@@ -83,7 +86,7 @@ func TestHomepageLocaleKeysExistInEveryShippedLanguage(t *testing.T) {
 	for _, language := range i18n.Supported() {
 		request := httptest.NewRequest("GET", "/?lang="+language.Language, nil)
 		messages := i18n.Resolve(request).Messages
-		for _, key := range []string{"homepage.title", "homepage.description", "homepage.actions.search.label", "access.skip_main", "access.skip_navigation", "offline.title", "offline.heading", "offline.message", "offline.unavailable_title", "offline.unavailable_heading", "offline.unavailable_message", "offline.back", "update.available", "update.now", "update.later"} {
+		for _, key := range []string{"homepage.title", "homepage.description", "homepage.actions.search.label", "search.reset", "search.results_count", "access.skip_main", "access.skip_navigation", "offline.title", "offline.heading", "offline.message", "offline.unavailable_title", "offline.unavailable_heading", "offline.unavailable_message", "offline.back", "update.available", "update.now", "update.later"} {
 			if messages[key] == "" {
 				t.Errorf("homepage or offline translation %q is missing for %s", key, language.Language)
 			}
@@ -267,6 +270,9 @@ func TestDictionaryPageFiltersByLanguageAndContentType(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if strings.Contains(response.Body.String(), "eng-ces") {
 		t.Fatal("content type filter included a nonmatching source")
+	}
+	if !strings.Contains(response.Body.String(), `class="empty-state"`) || !strings.Contains(response.Body.String(), "No dictionaries match these filters.") {
+		t.Fatal("empty dictionary filter did not render its localized empty state")
 	}
 }
 
@@ -513,7 +519,7 @@ func TestHTTPRoutesValidateAndServeDocumentation(t *testing.T) {
 	}
 }
 
-func TestSearchAndDictionaryFormsUsePostRedirectGet(t *testing.T) {
+func TestSearchAndDictionaryFormsAcceptPostRedirectGet(t *testing.T) {
 	handler := testHandler(t).Handler()
 	for _, check := range []struct {
 		path string
@@ -543,11 +549,36 @@ func TestSearchAndDictionaryFormsUsePostRedirectGet(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		body := response.Body.String()
-		if !strings.Contains(strings.ToLower(body), `method="post"`) {
-			t.Errorf("%s form does not use a POST fallback", path)
+		if !strings.Contains(strings.ToLower(body), `method="get"`) {
+			t.Errorf("%s form does not use a GET fallback", path)
 		}
 		if strings.Contains(body, `<button type="submit"`) && !strings.Contains(body, `data-loading-text=`) {
 			t.Errorf("%s submit button has no loading text", path)
+		}
+		if path == "/search" && strings.Contains(body, `class="result-list"`) {
+			t.Error("empty search page unexpectedly rendered the dictionary catalog")
+		}
+	}
+}
+
+func TestSearchGETFormUsesSharedComponentsAndPreservesQuery(t *testing.T) {
+	handler := testHandler(t).Handler()
+	request := httptest.NewRequest(http.MethodGet, "/search?q=hello&database=eng-fra&strategy=prefix&lang=en", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("search status = %d", response.Code)
+	}
+	for _, markup := range []string{
+		`class="search-form" role="search" action="/search" method="get"`,
+		`id="search-q" name="q" type="search" value="hello"`,
+		`id="search-database" name="database"`,
+		`id="search-strategy" name="strategy"`,
+		`value="prefix" selected`,
+		`class="result-list"`,
+	} {
+		if !strings.Contains(response.Body.String(), markup) {
+			t.Errorf("search response is missing shared pattern markup %q", markup)
 		}
 	}
 }

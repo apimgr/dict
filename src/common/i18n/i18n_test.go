@@ -19,7 +19,8 @@ func TestRequiredLocalesHaveCompleteMessageParity(t *testing.T) {
 			"cli.running_in_mode_label", "cli.banner_onion_label", "cli.banner_i2p_label",
 			"cli.banner_smtp_label", "cli.banner_listening_label", "cli.banner_started_label",
 			"cli.banner_admin_token_label", "cli.banner_server_label",
-			"search.loading", "dictionaries.loading", "theme.saving", "theme.error",
+			"search.loading", "search.reset", "search.results_count",
+			"dictionaries.loading", "dictionaries.empty", "theme.saving", "theme.error",
 		} {
 			if locale.Messages[key] == "" {
 				t.Errorf("locale %s is missing banner message %q", code, key)
