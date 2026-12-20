@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -9,6 +10,8 @@ import (
 	"net/http/pprof"
 	"os"
 	"path/filepath"
+	"runtime"
+	runtimepprof "runtime/pprof"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -29,9 +32,30 @@ func (s *Server) registerDebugRoutes(router chi.Router) {
 		debug.Post("/pprof/symbol", pprof.Symbol)
 		debug.Get("/pprof/trace", pprof.Trace)
 		debug.Get("/vars", s.debugVars)
+		debug.Get("/memory", s.debugMemory)
+		debug.Get("/goroutines", s.debugGoroutines)
 		for _, profile := range []string{"heap", "goroutine", "allocs", "block", "mutex", "threadcreate"} {
 			debug.Get("/pprof/"+profile, pprof.Handler(profile).ServeHTTP)
 		}
+	})
+}
+
+func (s *Server) debugMemory(w http.ResponseWriter, _ *http.Request) {
+	var statistics runtime.MemStats
+	runtime.ReadMemStats(&statistics)
+	writeJSON(w, http.StatusOK, statistics)
+}
+
+func (s *Server) debugGoroutines(w http.ResponseWriter, _ *http.Request) {
+	var stacks bytes.Buffer
+	profile := runtimepprof.Lookup("goroutine")
+	if profile == nil || profile.WriteTo(&stacks, 0) != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count":  runtime.NumGoroutine(),
+		"stacks": stacks.String(),
 	})
 }
 

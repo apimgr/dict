@@ -119,6 +119,24 @@ the shared truthy and falsey values. The server and client parse this policy;
 higher-priority environment or CLI value is set. Applying colors and emoji
 consistently to command output remains unfinished.
 
+## Debug diagnostics
+
+`--debug` or a truthy `DEBUG` enables the root `/debug/*` endpoints. `MODE=debug`
+selects debug mode and enables the debug flag by default; an explicit
+`--debug=false` or `DEBUG=false` disables the endpoints. Every debug endpoint
+requires `Authorization: Bearer <server.token>`. The currently implemented
+endpoints are:
+
+| Endpoint | Purpose |
+|----------|---------|
+| `/debug/pprof` and `/debug/pprof/*` | Go runtime profiles; the command-line endpoint reports only the binary name. |
+| `/debug/vars` | Runtime variables with command-line arguments redacted. |
+| `/debug/memory` | Runtime memory statistics. |
+| `/debug/goroutines` | Goroutine count and stack summary. |
+
+Debug mode does not disable authentication or other security checks. The debug
+flag has no `server.yml` setting and must be enabled per run.
+
 ## Implemented configuration defaults
 
 The following settings currently have built-in defaults and type validation.

@@ -918,7 +918,7 @@ func TestDebugPPROFRequiresEnabledFlagAndOperatorToken(t *testing.T) {
 	}
 	app.SetOperatorToken(token, true)
 	handler := app.Handler()
-	for _, route := range []string{"/debug/pprof", "/debug/vars"} {
+	for _, route := range []string{"/debug/pprof", "/debug/vars", "/debug/memory", "/debug/goroutines"} {
 		for _, authorization := range []string{"", "Bearer wrong"} {
 			request := httptest.NewRequest(http.MethodGet, route, nil)
 			request.Header.Set("Authorization", authorization)
@@ -949,6 +949,15 @@ func TestDebugPPROFRequiresEnabledFlagAndOperatorToken(t *testing.T) {
 	}
 	if strings.Contains(response.Body.String(), "secret-value") || strings.Contains(response.Body.String(), "--token") || !strings.Contains(response.Body.String(), `"cmdline":"dict"`) {
 		t.Fatalf("expvar did not redact command arguments: %q", response.Body.String())
+	}
+	for _, route := range []string{"/debug/memory", "/debug/goroutines"} {
+		request := httptest.NewRequest(http.MethodGet, route, nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK || !json.Valid(response.Body.Bytes()) {
+			t.Errorf("authenticated %s status/body = %d/%q", route, response.Code, response.Body.String())
+		}
 	}
 
 	request = httptest.NewRequest(http.MethodGet, "/api/v1/debug/pprof", nil)
