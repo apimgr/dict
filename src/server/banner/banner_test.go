@@ -22,7 +22,6 @@ func testInfo() ServerBannerInfo {
 			SMTP:          "SMTP",
 			Listening:     "Listening on",
 			Started:       "Server started on",
-			AdminToken:    "Admin token (shown once)",
 		},
 	}
 }
@@ -154,16 +153,35 @@ func TestBoxFallsBackWhenLongURLDoesNotFit(t *testing.T) {
 	}
 }
 
-func TestAdminTokenFollowsBannerOutsideBoxWithoutTruncation(t *testing.T) {
+func TestAdminTokenIsInsideBannerWithoutTruncation(t *testing.T) {
 	info := testInfo()
 	info.AdminToken = "adm_" + strings.Repeat("a", 32)
 	got := RenderServerStartupBanner(info, testOptions(120))
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-	if lines[len(lines)-1] != "Admin token (shown once): "+info.AdminToken {
-		t.Fatalf("token line = %q", lines[len(lines)-1])
+	tokenLine := "token: " + info.AdminToken + " (shown once)"
+	insideBox := false
+	for _, line := range lines {
+		if strings.Contains(line, tokenLine) {
+			insideBox = strings.Contains(line, "│")
+		}
 	}
-	if strings.Count(got, info.AdminToken) != 1 || strings.Contains(lines[len(lines)-1], "│") {
-		t.Fatalf("token must appear exactly once outside the box: %q", got)
+	if strings.Count(got, info.AdminToken) != 1 || !insideBox {
+		t.Fatalf("token must appear exactly once inside the box: %q", got)
+	}
+}
+
+func TestAdminTokenSmallLayoutIsOneUnwrappedBannerLine(t *testing.T) {
+	info := testInfo()
+	info.AdminToken = "adm_" + strings.Repeat("a", 32)
+	options := testOptions(32)
+	got := RenderServerStartupBanner(info, options)
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	want := "token: " + info.AdminToken + " (shown once)"
+	if lines[len(lines)-1] != want {
+		t.Fatalf("small token line = %q, want %q", lines[len(lines)-1], want)
+	}
+	if strings.Count(got, info.AdminToken) != 1 {
+		t.Fatalf("small token line was wrapped or duplicated: %q", got)
 	}
 }
 

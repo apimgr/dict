@@ -121,6 +121,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	disclosedToken := ""
+	if configManager.ServerTokenGenerated() {
+		disclosedToken = settings.String("server.token", "")
+	}
 	pathOptions := configuredPathOptions(config.PathOptions{
 		Config: *configDirectory, Data: *dataDirectory, Cache: *cacheDirectory,
 		Log: *logDirectory, Backup: *backupDirectory, PID: *pidFile,
@@ -225,16 +229,18 @@ func run() error {
 	dictServer := &dictd.Server{Catalog: catalog, CommandTimeout: 30 * time.Second, MaxResponse: 8 << 20}
 	webApp := &server.Server{
 		Catalog: catalog, DICT: catalog, Language: defaultLanguage,
-		DebugEnabled: resolvedMode.Debug, OperatorToken: settings.String("server.token", ""),
-		AssetStamp: Version + "-" + CommitID + "-" + BuildEpoch,
-		Version:    Version, PublicDomains: publicDomainsFromEnvironment(),
+		DebugEnabled: resolvedMode.Debug,
+		AssetStamp:   Version + "-" + CommitID + "-" + BuildEpoch,
+		Version:      Version, PublicDomains: publicDomainsFromEnvironment(),
 		Pages: pageSettings(settings),
 	}
+	webApp.SetOperatorToken(settings.String("server.token", ""), configManager.ServerTokenValid())
 	webServer := &http.Server{Handler: webApp.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
-	if err := printStartupBanner(settings, resolvedMode, defaultLanguage, *color, colorSetting, emojiSetting, httpListener.Addr()); err != nil {
+	if err := printStartupBanner(settings, resolvedMode, defaultLanguage, *color, colorSetting, emojiSetting, httpListener.Addr(), disclosedToken); err != nil {
 		return fmt.Errorf("write startup banner: %w", err)
 	}
 	configManager.Watch(ctx, time.Second, func(values config.Values) {
+		webApp.SetOperatorToken(values.String("server.token", ""), configManager.ServerTokenValid())
 		webApp.SetPageSettings(pageSettings(values))
 		if !languagePinned {
 			reloadedLanguage := values.String("server.i18n.default_language", "en")
@@ -314,7 +320,7 @@ func publicDomainsFromEnvironment() []string {
 	return domains
 }
 
-func printStartupBanner(settings config.Values, resolvedMode mode.Settings, language, colorMode string, colorSetting, emojiSetting *bool, listener net.Addr) error {
+func printStartupBanner(settings config.Values, resolvedMode mode.Settings, language, colorMode string, colorSetting, emojiSetting *bool, listener net.Addr, disclosedToken string) error {
 	labels := banner.Labels{
 		RunningInMode: i18n.Text(language, "cli.running_in_mode_label"),
 		Onion:         i18n.Text(language, "cli.banner_onion_label"),
@@ -322,7 +328,6 @@ func printStartupBanner(settings config.Values, resolvedMode mode.Settings, lang
 		SMTP:          i18n.Text(language, "cli.banner_smtp_label"),
 		Listening:     i18n.Text(language, "cli.banner_listening_label"),
 		Started:       i18n.Text(language, "cli.banner_started_label"),
-		AdminToken:    i18n.Text(language, "cli.banner_admin_token_label"),
 	}
 	host, invalidHostEnvironment := displayHostname()
 	urls := []string(nil)
@@ -357,7 +362,8 @@ func printStartupBanner(settings config.Values, resolvedMode mode.Settings, lang
 	}
 	info := banner.ServerBannerInfo{
 		AppName: "dict", Version: Version, AppMode: appMode,
-		StartupDatetime: time.Now().Format("January 02, 2006 at 15:04:05 MST"), URLs: urls, Labels: labels,
+		StartupDatetime: time.Now().Format("January 02, 2006 at 15:04:05 MST"), URLs: urls,
+		AdminToken: disclosedToken, Labels: labels,
 	}
 	return commonbanner.Print(os.Stdout, banner.ServerStartupBanner(info), options)
 }

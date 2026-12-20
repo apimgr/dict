@@ -17,9 +17,10 @@ type Line struct {
 }
 
 type Banner struct {
-	Groups [][]Line
-	Micro  string
-	After  []string
+	Groups     [][]Line
+	Micro      string
+	MicroAfter []string
+	After      []string
 }
 
 type RenderOptions struct {
@@ -41,6 +42,9 @@ func Render(value Banner, options RenderOptions) string {
 		writeGroups(&output, value.Groups, false, color)
 	case options.Width < 40:
 		writeMicro(&output, value.Micro, options.Width, color)
+		for _, line := range value.MicroAfter {
+			writeLine(&output, line, color)
+		}
 	case options.Width < 80:
 		writeGroups(&output, value.Groups, true, color)
 	default:

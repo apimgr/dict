@@ -27,7 +27,6 @@ type Labels struct {
 	SMTP          string
 	Listening     string
 	Started       string
-	AdminToken    string
 }
 
 type RenderOptions = commonbanner.RenderOptions
@@ -70,12 +69,20 @@ func ServerStartupBanner(info ServerBannerInfo) commonbanner.Banner {
 		}
 	}
 	footer = append(footer, commonbanner.Line{Plain: label(info.Labels.Started, "Server started on") + " " + oneLine(info.StartupDatetime), Icon: "✅"})
-	groups = append(groups, footer)
-	var after []string
+	tokenLine := ""
 	if token := oneLine(info.AdminToken); token != "" {
-		after = append(after, label(info.Labels.AdminToken, "Admin token (shown once)")+": "+token)
+		tokenLine = "token: " + token + " (shown once)"
+		footer = append(footer[:len(footer)-1], commonbanner.Line{Plain: tokenLine, Icon: "🔑"}, footer[len(footer)-1])
 	}
-	return commonbanner.Banner{Groups: groups, Micro: oneLine(info.AppName) + " " + firstURL, After: after}
+	groups = append(groups, footer)
+	return commonbanner.Banner{Groups: groups, Micro: oneLine(info.AppName) + " " + firstURL, MicroAfter: nonEmptyLines(tokenLine)}
+}
+
+func nonEmptyLines(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return []string{value}
 }
 
 func DisplayWidth(value string) int {

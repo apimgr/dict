@@ -44,6 +44,204 @@ func TestLoadMergesFilesInPrecedenceOrder(t *testing.T) {
 	}
 }
 
+func TestManagerGeneratesAndReusesOperatorToken(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6100\n")
+	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server: {}\n")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := first.String("server.token", "")
+	if !validServerToken(token) || !manager.ServerTokenGenerated() || !manager.ServerTokenValid() {
+		t.Fatalf("generated operator token valid = %t, generated = %t", manager.ServerTokenValid(), manager.ServerTokenGenerated())
+	}
+	path := filepath.Join(dir, "secrets.yml")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("secrets.yml mode = %04o, want 0600", info.Mode().Perm())
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(contents), token) {
+		t.Fatal("generated operator token was not persisted in secrets.yml")
+	}
+	second, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := second.String("server.token", ""); got != token || manager.ServerTokenGenerated() || !manager.ServerTokenValid() {
+		t.Fatalf("reused token valid = %t, generated = %t", manager.ServerTokenValid(), manager.ServerTokenGenerated())
+	}
+	writeConfig(t, path, "server:\n  token: \"\"\n")
+	cleared, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cleared.String("server.token", ""); got != "" || manager.ServerTokenGenerated() || manager.ServerTokenValid() {
+		t.Fatalf("hot reload unexpectedly regenerated a cleared token; valid = %t, generated = %t", manager.ServerTokenValid(), manager.ServerTokenGenerated())
+	}
+	restarted, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartedSettings, err := restarted.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := restartedSettings.String("server.token", ""); !validServerToken(got) || got == token || !restarted.ServerTokenGenerated() {
+		t.Fatalf("restart token generated = %t, valid = %t", restarted.ServerTokenGenerated(), validServerToken(got))
+	}
+}
+
+func TestManagerPreservesInvalidTokenAndUnreadableSecrets(t *testing.T) {
+	t.Run("invalid token", func(t *testing.T) {
+		dir := t.TempDir()
+		writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6100\n")
+		writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  token: adm_invalid\n")
+		manager, err := NewManager(dir, Defaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, err := manager.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := settings.String("server.token", ""); got != "adm_invalid" || manager.ServerTokenGenerated() || manager.ServerTokenValid() {
+			t.Fatalf("invalid token is valid = %t, generated = %t", manager.ServerTokenValid(), manager.ServerTokenGenerated())
+		}
+	})
+
+	t.Run("unparseable secrets", func(t *testing.T) {
+		dir := t.TempDir()
+		writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6100\n")
+		secretsPath := filepath.Join(dir, "secrets.yml")
+		const content = "server: [unparseable\n"
+		writeConfig(t, secretsPath, content)
+		manager, err := NewManager(dir, Defaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, err := manager.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := settings.String("server.token", ""); got != "" || manager.ServerTokenGenerated() || manager.ServerTokenValid() {
+			t.Fatalf("token after invalid secrets is valid = %t, generated = %t", manager.ServerTokenValid(), manager.ServerTokenGenerated())
+		}
+		if got, err := os.ReadFile(secretsPath); err != nil || string(got) != content {
+			t.Fatalf("unparseable secrets changed: contents = %q, error = %v", got, err)
+		}
+	})
+}
+
+func TestManagerMovesLegacyTokenAndPreservesSecretFileText(t *testing.T) {
+	dir := t.TempDir()
+	serverPath := filepath.Join(dir, "server.yml")
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	const legacy = "# Keep this setting while migration runs.\nserver:\n  port: 6100\n  token: adm_0123456789abcdefghijklmnopqrstuv\nweb:\n  title: keep-me\n"
+	const secretFile = "# Existing operator note.\nother:\n  setting: retained\nserver: {}\n"
+	writeConfig(t, serverPath, legacy)
+	writeConfig(t, secretsPath, secretFile)
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "adm_0123456789abcdefghijklmnopqrstuv"
+	if got := settings.String("server.token", ""); got != token {
+		t.Fatalf("migrated token = %q", got)
+	}
+	serverContents, err := os.ReadFile(serverPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(serverContents), token) || !strings.Contains(string(serverContents), "# Keep this setting") || !strings.Contains(string(serverContents), "title: keep-me") {
+		t.Fatalf("legacy source was not safely migrated: %q", serverContents)
+	}
+	secretContents, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(secretContents), token) || !strings.Contains(string(secretContents), "# Existing operator note.") || !strings.Contains(string(secretContents), "setting: retained") {
+		t.Fatalf("secrets migration changed unrelated content: %q", secretContents)
+	}
+	backupContents, err := os.ReadFile(serverPath + ".bak")
+	if err != nil || string(backupContents) != legacy {
+		t.Fatalf("legacy source backup = %q, error = %v", backupContents, err)
+	}
+}
+
+func TestManagerRemovesEveryLegacyTokenWhenSecretAlreadyExists(t *testing.T) {
+	dir := t.TempDir()
+	serverPath := filepath.Join(dir, "server.yml")
+	dropinPath := filepath.Join(dir, "server.d", "20-legacy.yml")
+	writeConfig(t, serverPath, "server:\n  token: adm_0123456789abcdefghijklmnopqrstuv\n  port: 6100\n")
+	writeConfig(t, dropinPath, "server:\n  token: adm_abcdefghijklmnopqrstuvwxyz012345\n")
+	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  token: adm_0123456789ABCDEFGHIJKLMNOPQRSTUV\n")
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.token", ""); got != "adm_0123456789ABCDEFGHIJKLMNOPQRSTUV" {
+		t.Fatalf("secrets token lost precedence during cleanup: %q", got)
+	}
+	for _, source := range []string{serverPath, dropinPath} {
+		contents, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(contents), "adm_") {
+			t.Errorf("legacy token remains in %s: %q", source, contents)
+		}
+		if _, err := os.Stat(source + ".bak"); err != nil {
+			t.Errorf("backup missing for %s: %v", source, err)
+		}
+	}
+}
+
+func TestFlowStyleTokenChangesPreserveSiblingSettings(t *testing.T) {
+	dir := t.TempDir()
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	writeConfig(t, secretsPath, "server: {token: \"\", port: 6123}\nother: retained\n")
+	if err := writeSecretToken(secretsPath, "adm_0123456789abcdefghijklmnopqrstuv"); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(contents), "port: 6123") || !strings.Contains(string(contents), "other: retained") {
+		t.Fatalf("flow-style token update lost sibling settings: %q", contents)
+	}
+	if err := removeYAMLKey(secretsPath, "server.token"); err != nil {
+		t.Fatal(err)
+	}
+	contents, err = os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(contents), "adm_0123456789") || !strings.Contains(string(contents), "port: 6123") || !strings.Contains(string(contents), "other: retained") {
+		t.Fatalf("flow-style token removal lost sibling settings: %q", contents)
+	}
+}
+
 func TestEmptyAndInvalidOverridesFallThroughUnlessEmptyIsConfigured(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  address: 127.0.0.1\n  port: 6100\n  database:\n    url: file:/base.db\nbranding:\n  content:\n    privacy: base policy\nweb:\n  labels: [base]\n")

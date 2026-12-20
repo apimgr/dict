@@ -115,11 +115,15 @@ func Load(directory string, defaults Values) (Values, error) {
 
 // Manager keeps the last successfully parsed copy of each configuration file.
 type Manager struct {
-	directory   string
-	defaults    Values
-	initialPort int
-	mu          sync.Mutex
-	lastGood    map[string]Values
+	directory            string
+	defaults             Values
+	initialPort          int
+	mu                   sync.Mutex
+	lastGood             map[string]Values
+	loadedOnce           bool
+	serverTokenGenerated bool
+	serverTokenValid     bool
+	secretsUnavailable   bool
 }
 
 // NewManager creates a reusable configuration loader for startup and reloads.
@@ -149,6 +153,9 @@ func (m *Manager) SetInitialPort(port int) {
 func (m *Manager) Load() (Values, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.serverTokenGenerated = false
+	m.serverTokenValid = false
+	m.secretsUnavailable = false
 	dir := m.directory
 	defaults := m.defaults
 	if err := ensurePrivateDirectory(dir); err != nil {
@@ -191,8 +198,11 @@ func (m *Manager) Load() (Values, error) {
 			paths = append(paths, path)
 		}
 	}
-	paths = append(paths, filepath.Join(dir, "secrets.yml"))
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	paths = append(paths, secretsPath)
 	active := make(map[string]bool, len(paths))
+	var legacyTokenSources []string
+	secretTokenFound := false
 	for _, path := range paths {
 		active[path] = true
 		values, err := loadFile(path, map[string]any(defaults))
@@ -202,12 +212,15 @@ func (m *Manager) Load() (Values, error) {
 		}
 		if err != nil {
 			log.Printf("ERROR: ignoring invalid configuration file %s: %v", path, err)
-			if errors.Is(err, errUnsafeConfigPermissions) && (path == filepath.Join(dir, "server.yml") || path == filepath.Join(dir, "secrets.yml")) {
+			if errors.Is(err, errUnsafeConfigPermissions) && path == filepath.Join(dir, "server.yml") {
 				return nil, fmt.Errorf("unusable configuration file %s: %w", path, err)
 			}
 			if previous, exists := m.lastGood[path]; exists {
 				values = cloneMap(map[string]any(previous))
 			} else {
+				if path == secretsPath {
+					m.secretsUnavailable = true
+				}
 				continue
 			}
 		} else {
@@ -215,6 +228,9 @@ func (m *Manager) Load() (Values, error) {
 		}
 		if path == filepath.Join(dir, "secrets.yml") {
 			values = filterSecretValues(values, "")
+			secretTokenFound = Values(values).String("server.token", "") != ""
+		} else if Values(values).String("server.token", "") != "" {
+			legacyTokenSources = append(legacyTokenSources, path)
 		}
 		merge(result, values, map[string]any(defaults))
 	}
@@ -223,7 +239,398 @@ func (m *Manager) Load() (Values, error) {
 			delete(m.lastGood, path)
 		}
 	}
+	if m.secretsUnavailable {
+		deleteNested(result, "server.token")
+	} else {
+		token := Values(result).String("server.token", "")
+		if token != "" && len(legacyTokenSources) > 0 {
+			previousSecrets, readErr := os.ReadFile(secretsPath)
+			secretsExisted := readErr == nil
+			if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+				return nil, fmt.Errorf("read secrets file for token migration: %w", readErr)
+			}
+			if !secretTokenFound {
+				if writeErr := writeSecretToken(secretsPath, token); writeErr != nil {
+					log.Printf("ERROR: cannot migrate server.token to secrets.yml: %v", writeErr)
+					legacyTokenSources = nil
+				}
+			}
+			if len(legacyTokenSources) > 0 {
+				originalSources := make(map[string][]byte, len(legacyTokenSources))
+				var migrationErr error
+				for _, source := range legacyTokenSources {
+					original, sourceErr := os.ReadFile(source)
+					if sourceErr != nil {
+						migrationErr = sourceErr
+						break
+					}
+					originalSources[source] = original
+					if sourceErr = removeYAMLKey(source, "server.token"); sourceErr != nil {
+						migrationErr = sourceErr
+						break
+					}
+				}
+				if migrationErr != nil {
+					var rollbackErr error
+					for source, original := range originalSources {
+						if restoreErr := writeConfigAtomic(source, original); restoreErr != nil {
+							rollbackErr = errors.Join(rollbackErr, fmt.Errorf("restore %s: %w", source, restoreErr))
+						}
+					}
+					if !secretTokenFound {
+						if secretsExisted {
+							if restoreErr := writeConfigAtomic(secretsPath, previousSecrets); restoreErr != nil {
+								rollbackErr = errors.Join(rollbackErr, fmt.Errorf("restore %s: %w", secretsPath, restoreErr))
+							}
+						} else {
+							if removeErr := os.Remove(secretsPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+								rollbackErr = errors.Join(rollbackErr, fmt.Errorf("remove new %s: %w", secretsPath, removeErr))
+							}
+						}
+					}
+					if rollbackErr != nil {
+						return nil, fmt.Errorf("token migration failed and rollback was incomplete: %w", rollbackErr)
+					}
+					log.Printf("ERROR: cannot migrate legacy server.token: %v", migrationErr)
+				} else if previous, exists := m.lastGood[secretsPath]; exists {
+					setNested(map[string]any(previous), "server.token", token)
+				}
+			}
+		}
+		if token == "" && !m.loadedOnce {
+			generated, generateErr := generateServerToken()
+			if generateErr != nil {
+				log.Printf("ERROR: cannot generate server.token")
+			} else if writeErr := writeSecretToken(secretsPath, generated); writeErr != nil {
+				log.Printf("ERROR: cannot persist generated server.token: %v", writeErr)
+			} else {
+				setNested(result, "server.token", generated)
+				if previous, exists := m.lastGood[secretsPath]; exists {
+					setNested(map[string]any(previous), "server.token", generated)
+				}
+				m.serverTokenGenerated = true
+				m.serverTokenValid = true
+			}
+		} else if validServerToken(token) {
+			m.serverTokenValid = true
+		} else if token != "" {
+			warnConfigurationPath("invalid-server-token:"+dir, "ERROR: invalid server.token; operator authentication is unavailable")
+		}
+	}
+	m.loadedOnce = true
 	return result, nil
+}
+
+func (m *Manager) ServerTokenGenerated() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.serverTokenGenerated
+}
+
+func (m *Manager) ServerTokenValid() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.serverTokenValid
+}
+
+func generateServerToken() (string, error) {
+	const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	token := strings.Builder{}
+	token.Grow(36)
+	token.WriteString("adm_")
+	for range 32 {
+		index, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		if err != nil {
+			return "", err
+		}
+		token.WriteByte(alphabet[index.Int64()])
+	}
+	return token.String(), nil
+}
+
+func validServerToken(token string) bool {
+	if len(token) != 36 || !strings.HasPrefix(token, "adm_") {
+		return false
+	}
+	for _, character := range token[4:] {
+		if !strings.ContainsRune("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", character) {
+			return false
+		}
+	}
+	return true
+}
+
+func writeSecretToken(path, token string) error {
+	resolved, err := resolvePathForCreate(path)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var root yaml.Node
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &root); err != nil {
+			return err
+		}
+	}
+	if len(root.Content) > 0 && root.Content[0].Kind != yaml.MappingNode {
+		return errors.New("secrets configuration root must be a YAML mapping")
+	}
+	var serverMap *yaml.Node
+	if len(root.Content) > 0 {
+		serverMap, err = mappingValue(root.Content[0], "server")
+	}
+	if err != nil {
+		return err
+	}
+	if serverMap != nil && serverMap.Kind != yaml.MappingNode {
+		return errors.New("secrets server setting must be a YAML mapping")
+	}
+	var tokenNode *yaml.Node
+	if serverMap != nil {
+		tokenNode, err = mappingValue(serverMap, "token")
+		if err != nil {
+			return err
+		}
+	}
+	lines := strings.SplitAfter(string(data), "\n")
+	if tokenNode != nil {
+		lineIndex := tokenNode.Line - 1
+		if lineIndex < 0 || lineIndex >= len(lines) {
+			return errors.New("server.token has invalid YAML location")
+		}
+		line := strings.TrimSuffix(lines[lineIndex], "\n")
+		if serverMap != nil && serverMap.Style&yaml.FlowStyle != 0 {
+			updated, replaceErr := replaceFlowScalar(line, tokenNode, token)
+			if replaceErr != nil {
+				return replaceErr
+			}
+			lines[lineIndex] = updated + "\n"
+			return writeConfigAtomic(resolved, []byte(strings.Join(lines, "")))
+		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+		comment := ""
+		if commentIndex := strings.Index(line, " #"); commentIndex >= 0 {
+			comment = line[commentIndex:]
+		}
+		lines[lineIndex] = indent + "token: " + strconv.Quote(token) + comment + "\n"
+	} else if serverMap != nil && serverMap.Style&yaml.FlowStyle != 0 {
+		lineIndex := serverMap.Line - 1
+		if lineIndex < 0 || lineIndex >= len(lines) {
+			return errors.New("server mapping has invalid YAML location")
+		}
+		line := strings.TrimSuffix(lines[lineIndex], "\n")
+		closing := strings.LastIndex(line, "}")
+		if closing < 0 {
+			return errors.New("server flow mapping has no closing brace")
+		}
+		insertion := "token: " + strconv.Quote(token)
+		if len(serverMap.Content) > 0 {
+			insertion = ", " + insertion
+		}
+		lines[lineIndex] = line[:closing] + insertion + line[closing:] + "\n"
+	} else if serverMap != nil {
+		lineIndex := serverMap.Line
+		for lineIndex < len(lines) && strings.HasPrefix(lines[lineIndex], "  ") {
+			lineIndex++
+		}
+		lines = append(lines[:lineIndex], append([]string{"  token: " + strconv.Quote(token) + "\n"}, lines[lineIndex:]...)...)
+	} else {
+		if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
+			lines[len(lines)-1] += "\n"
+		}
+		lines = append(lines, "server:\n", "  token: "+strconv.Quote(token)+"\n")
+	}
+	return writeConfigAtomic(resolved, []byte(strings.Join(lines, "")))
+}
+
+func removeYAMLKey(path, dottedKey string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return err
+	}
+	if len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
+		return errors.New("configuration root must be a YAML mapping")
+	}
+	current := root.Content[0]
+	parts := strings.Split(dottedKey, ".")
+	var target *yaml.Node
+	var parent *yaml.Node
+	var keyNode *yaml.Node
+	for index, part := range parts {
+		parent = current
+		keyNode = nil
+		for pair := 0; pair+1 < len(current.Content); pair += 2 {
+			if current.Content[pair].Value == part {
+				keyNode = current.Content[pair]
+				break
+			}
+		}
+		target, err = mappingValue(current, part)
+		if err != nil || target == nil {
+			return err
+		}
+		if index < len(parts)-1 {
+			current = target
+		}
+	}
+	lineIndex := target.Line - 1
+	lines := strings.SplitAfter(string(data), "\n")
+	if lineIndex < 0 || lineIndex >= len(lines) {
+		return errors.New("configuration key has invalid YAML location")
+	}
+	if parent.Style&yaml.FlowStyle != 0 {
+		line := strings.TrimSuffix(lines[lineIndex], "\n")
+		updated, removeErr := removeFlowEntry(line, keyNode, target)
+		if removeErr != nil {
+			return removeErr
+		}
+		lines[lineIndex] = updated + "\n"
+	} else {
+		lines = append(lines[:lineIndex], lines[lineIndex+1:]...)
+	}
+	backup := path + ".bak"
+	if err := writeConfigAtomic(backup, data); err != nil {
+		return fmt.Errorf("backup configuration file: %w", err)
+	}
+	return writeConfigAtomic(path, []byte(strings.Join(lines, "")))
+}
+
+func replaceFlowScalar(line string, node *yaml.Node, value string) (string, error) {
+	start := node.Column - 1
+	if start < 0 || start >= len(line) {
+		return "", errors.New("flow scalar has invalid YAML location")
+	}
+	end, err := flowScalarEnd(line, start)
+	if err != nil {
+		return "", err
+	}
+	return line[:start] + strconv.Quote(value) + line[end:], nil
+}
+
+func removeFlowEntry(line string, key, value *yaml.Node) (string, error) {
+	start := key.Column - 1
+	valueEnd, err := flowScalarEnd(line, value.Column-1)
+	if err != nil || start < 0 || valueEnd < start {
+		return "", errors.New("flow mapping entry has invalid YAML location")
+	}
+	end := valueEnd
+	for end < len(line) && line[end] == ' ' {
+		end++
+	}
+	if end < len(line) && line[end] == ',' {
+		end++
+		for end < len(line) && line[end] == ' ' {
+			end++
+		}
+	} else {
+		for start > 0 && line[start-1] == ' ' {
+			start--
+		}
+		if start > 0 && line[start-1] == ',' {
+			start--
+		}
+	}
+	return line[:start] + line[end:], nil
+}
+
+func flowScalarEnd(line string, start int) (int, error) {
+	if start < 0 || start >= len(line) {
+		return 0, errors.New("flow scalar has invalid YAML location")
+	}
+	quote := byte(0)
+	if line[start] == '\'' || line[start] == '"' {
+		quote = line[start]
+		for index := start + 1; index < len(line); index++ {
+			if line[index] == quote {
+				if quote == '\'' && index+1 < len(line) && line[index+1] == quote {
+					index++
+					continue
+				}
+				return index + 1, nil
+			}
+			if quote == '"' && line[index] == '\\' {
+				index++
+			}
+		}
+		return 0, errors.New("unterminated quoted flow scalar")
+	}
+	for index := start; index < len(line); index++ {
+		if line[index] == ',' || line[index] == '}' || line[index] == ' ' || line[index] == '#' {
+			return index, nil
+		}
+	}
+	return len(line), nil
+}
+
+func mappingValue(mapping *yaml.Node, key string) (*yaml.Node, error) {
+	var result *yaml.Node
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value != key {
+			continue
+		}
+		if result != nil {
+			return nil, fmt.Errorf("duplicate YAML key %s", key)
+		}
+		result = mapping.Content[i+1]
+	}
+	return result, nil
+}
+
+func writeConfigAtomic(path string, data []byte) error {
+	directory := filepath.Dir(path)
+	file, err := os.CreateTemp(directory, ".config-*")
+	if err != nil {
+		return err
+	}
+	tempPath := file.Name()
+	defer func() { _ = os.Remove(tempPath) }()
+	if err := file.Chmod(0600); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tempPath, path); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dirHandle, err := os.Open(directory)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dirHandle.Close() }()
+	return dirHandle.Sync()
+}
+
+func deleteNested(values map[string]any, path string) {
+	parts := strings.Split(path, ".")
+	current := values
+	for _, part := range parts[:len(parts)-1] {
+		next, ok := current[part].(map[string]any)
+		if !ok {
+			return
+		}
+		current = next
+	}
+	delete(current, parts[len(parts)-1])
 }
 
 func filterSecretValues(values map[string]any, prefix string) map[string]any {

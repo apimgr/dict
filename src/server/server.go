@@ -29,25 +29,41 @@ const apiVersion = "v1"
 
 // Server exposes the same catalog through HTML, JSON, and source archive routes.
 type Server struct {
-	Catalog         *dictionary.Catalog
-	DICT            dictd.Catalog
-	DebugEnabled    bool
-	OperatorToken   string
-	Language        string
-	AssetStamp      string
-	Version         string
-	PublicDomains   []string
-	Pages           PageSettings
-	schemaOnce      sync.Once
-	schema          graphql.Schema
-	schemaErr       error
-	languageMu      sync.RWMutex
-	language        string
-	pagesMu         sync.RWMutex
-	accentWarn      sync.Once
-	submitMu        sync.Mutex
-	submissions     map[string]*list.Element
-	submissionOrder list.List
+	Catalog            *dictionary.Catalog
+	DICT               dictd.Catalog
+	DebugEnabled       bool
+	Language           string
+	AssetStamp         string
+	Version            string
+	PublicDomains      []string
+	Pages              PageSettings
+	schemaOnce         sync.Once
+	schema             graphql.Schema
+	schemaErr          error
+	languageMu         sync.RWMutex
+	language           string
+	pagesMu            sync.RWMutex
+	accentWarn         sync.Once
+	submitMu           sync.Mutex
+	operatorTokenMu    sync.RWMutex
+	operatorToken      string
+	operatorTokenValid bool
+	submissions        map[string]*list.Element
+	submissionOrder    list.List
+}
+
+// SetOperatorToken updates the credential used by operator protected routes.
+func (s *Server) SetOperatorToken(token string, valid bool) {
+	s.operatorTokenMu.Lock()
+	s.operatorToken = token
+	s.operatorTokenValid = valid
+	s.operatorTokenMu.Unlock()
+}
+
+func (s *Server) operatorTokenSnapshot() (string, bool) {
+	s.operatorTokenMu.RLock()
+	defer s.operatorTokenMu.RUnlock()
+	return s.operatorToken, s.operatorTokenValid
 }
 
 type submissionResult struct {
