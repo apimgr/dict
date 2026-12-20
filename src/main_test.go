@@ -88,6 +88,41 @@ func TestUnlistedProjectEnvironmentDoesNotOverrideDictListenerDefaults(t *testin
 	}
 }
 
+func TestConfiguredDirectoryPathsFollowFlagAndEnvironmentPrecedence(t *testing.T) {
+	values := config.Values{
+		"data":   map[string]any{"dir": "/config/data"},
+		"cache":  map[string]any{"dir": "/config/cache"},
+		"log":    map[string]any{"dir": "/config/log"},
+		"backup": map[string]any{"dir": "/config/backup"},
+	}
+	t.Run("configuration values", func(t *testing.T) {
+		for _, name := range []string{"DATA_DIR", "CACHE_DIR", "LOG_DIR", "BACKUP_DIR"} {
+			t.Setenv(name, "")
+		}
+		options := configuredPathOptions(config.PathOptions{}, values)
+		if options.Data != "/config/data" || options.Cache != "/config/cache" || options.Log != "/config/log" || options.Backup != "/config/backup" {
+			t.Fatalf("config directory options = %+v", options)
+		}
+	})
+	t.Run("environment and flags", func(t *testing.T) {
+		t.Setenv("DATA_DIR", "/env/data")
+		t.Setenv("CACHE_DIR", "")
+		t.Setenv("LOG_DIR", "")
+		t.Setenv("BACKUP_DIR", "")
+		options := configuredPathOptions(config.PathOptions{Cache: "/flag/cache"}, values)
+		if options.Data != "" || options.Cache != "/flag/cache" || options.Log != "/config/log" || options.Backup != "/config/backup" {
+			t.Fatalf("higher-priority directory options = %+v", options)
+		}
+		paths, err := config.ResolvePaths(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if paths.Data != "/env/data" || paths.Cache != "/flag/cache" {
+			t.Fatalf("resolved higher-priority paths = %+v", paths)
+		}
+	})
+}
+
 func TestConfigureTimezoneUsesEnvironmentAndDefault(t *testing.T) {
 	previous := time.Local
 	defer func() { time.Local = previous }()

@@ -95,9 +95,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := paths.Ensure(); err != nil {
-		return err
-	}
 	visited := make(map[string]bool)
 	flag.Visit(func(item *flag.Flag) { visited[item.Name] = true })
 	defaults := config.Defaults()
@@ -122,6 +119,17 @@ func run() error {
 	configManager.SetInitialPort(initialPort)
 	settings, err := configManager.Load()
 	if err != nil {
+		return err
+	}
+	pathOptions := configuredPathOptions(config.PathOptions{
+		Config: *configDirectory, Data: *dataDirectory, Cache: *cacheDirectory,
+		Log: *logDirectory, Backup: *backupDirectory, PID: *pidFile,
+	}, settings)
+	paths, err = config.ResolvePaths(pathOptions)
+	if err != nil {
+		return err
+	}
+	if err := paths.Ensure(); err != nil {
 		return err
 	}
 	configuredColor, colorConfigured := settings.OptionalBool("output.color")
@@ -278,6 +286,22 @@ func run() error {
 		return nil
 	}
 	return err
+}
+
+func configuredPathOptions(options config.PathOptions, values config.Values) config.PathOptions {
+	if options.Data == "" && os.Getenv("DATA_DIR") == "" {
+		options.Data = values.String("data.dir", "")
+	}
+	if options.Cache == "" && os.Getenv("CACHE_DIR") == "" {
+		options.Cache = values.String("cache.dir", "")
+	}
+	if options.Log == "" && os.Getenv("LOG_DIR") == "" {
+		options.Log = values.String("log.dir", "")
+	}
+	if options.Backup == "" && os.Getenv("BACKUP_DIR") == "" {
+		options.Backup = values.String("backup.dir", "")
+	}
+	return options
 }
 
 func publicDomainsFromEnvironment() []string {

@@ -90,7 +90,7 @@ file:
 
 | Variable | Purpose |
 |----------|---------|
-| `CONFIG_DIR`, `DATA_DIR`, `CACHE_DIR`, `LOG_DIR`, `BACKUP_DIR` | Select runtime directories; a corresponding command-line flag takes precedence. |
+| `CONFIG_DIR`, `DATA_DIR`, `CACHE_DIR`, `LOG_DIR`, `BACKUP_DIR` | Select runtime directories; the matching flag takes precedence, followed by the environment variable, the `data.dir`, `cache.dir`, `log.dir`, or `backup.dir` setting where applicable, then the platform default. `CONFIG_DIR` has no file setting because it locates `server.yml`. |
 | `PID_FILE` | Select the PID file path. |
 | `DOMAIN` | Override the public host name. |
 | `LISTEN`, `PORT` | Override the HTTP bind address and port. |

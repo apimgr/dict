@@ -63,8 +63,12 @@ func Defaults() Values {
 			"pages":   map[string]any{"contact": map[string]any{"enabled": true, "captcha": false, "success_message": "Your message has been sent."}},
 			"forms":   map[string]any{"submit_cache_limit": 10000},
 		},
-		"web":   map[string]any{"ui": map[string]any{"theme": "dark", "accent": ""}},
-		"dictd": map[string]any{"address": "[::]", "port": 2628},
+		"web":    map[string]any{"ui": map[string]any{"theme": "dark", "accent": ""}},
+		"dictd":  map[string]any{"address": "[::]", "port": 2628},
+		"data":   map[string]any{"dir": ""},
+		"cache":  map[string]any{"dir": ""},
+		"log":    map[string]any{"dir": ""},
+		"backup": map[string]any{"dir": ""},
 	}
 }
 
