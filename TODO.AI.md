@@ -57,8 +57,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   mapping is aligned. Database schema type mapping and the post-2038 timestamp
   round-trip remain unimplemented with the database layer. Malformed
   `server.token` and unreadable `secrets.yml` now keep startup available and
-  fail operator authentication closed; health does not yet report
-  `server_token_invalid` or `secrets_unreadable`. Operator-token changes now
+  fail operator authentication closed; health reports `server_token_invalid`
+  and `secrets_unreadable`, including unreadable secrets after reload.
+  Operator-token changes now
   apply to debug authentication on hot reload, and `/debug/vars` is protected
   by the operator token. The generated-token `config.secret_generated` audit
   event is pending the audit store. Every-start environment precedence, the
@@ -80,8 +81,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   operator token now generates and persists once, migrates out of legacy
   configuration, fails closed when malformed or unreadable, and is disclosed
   only by its creating startup banner; the token line is inside every banner
-  layout. Health still needs the `server_token_invalid` and `secrets_unreadable`
-  reasons.
+  layout. The health endpoint reports `server_token_invalid` and
+  `secrets_unreadable` configuration reasons.
   Owner-token persistence and the database implementation remain absent.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji

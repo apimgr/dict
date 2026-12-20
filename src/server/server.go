@@ -29,27 +29,28 @@ const apiVersion = "v1"
 
 // Server exposes the same catalog through HTML, JSON, and source archive routes.
 type Server struct {
-	Catalog            *dictionary.Catalog
-	DICT               dictd.Catalog
-	DebugEnabled       bool
-	Language           string
-	AssetStamp         string
-	Version            string
-	PublicDomains      []string
-	Pages              PageSettings
-	schemaOnce         sync.Once
-	schema             graphql.Schema
-	schemaErr          error
-	languageMu         sync.RWMutex
-	language           string
-	pagesMu            sync.RWMutex
-	accentWarn         sync.Once
-	submitMu           sync.Mutex
-	operatorTokenMu    sync.RWMutex
-	operatorToken      string
-	operatorTokenValid bool
-	submissions        map[string]*list.Element
-	submissionOrder    list.List
+	Catalog               *dictionary.Catalog
+	DICT                  dictd.Catalog
+	DebugEnabled          bool
+	Language              string
+	AssetStamp            string
+	Version               string
+	PublicDomains         []string
+	Pages                 PageSettings
+	healthDegradedReasons []string
+	schemaOnce            sync.Once
+	schema                graphql.Schema
+	schemaErr             error
+	languageMu            sync.RWMutex
+	language              string
+	pagesMu               sync.RWMutex
+	accentWarn            sync.Once
+	submitMu              sync.Mutex
+	operatorTokenMu       sync.RWMutex
+	operatorToken         string
+	operatorTokenValid    bool
+	submissions           map[string]*list.Element
+	submissionOrder       list.List
 }
 
 // SetOperatorToken updates the credential used by operator protected routes.
@@ -57,6 +58,13 @@ func (s *Server) SetOperatorToken(token string, valid bool) {
 	s.operatorTokenMu.Lock()
 	s.operatorToken = token
 	s.operatorTokenValid = valid
+	s.operatorTokenMu.Unlock()
+}
+
+// SetHealthDegradedReasons updates public-safe configuration health reasons.
+func (s *Server) SetHealthDegradedReasons(reasons []string) {
+	s.operatorTokenMu.Lock()
+	s.healthDegradedReasons = append([]string(nil), reasons...)
 	s.operatorTokenMu.Unlock()
 }
 
@@ -830,8 +838,15 @@ func (s *Server) localeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) healthAPI(w http.ResponseWriter, r *http.Request) {
-	locale := i18n.Resolve(r)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "message": locale.Messages["health.healthy"]})
+	s.operatorTokenMu.RLock()
+	reasons := append([]string(nil), s.healthDegradedReasons...)
+	s.operatorTokenMu.RUnlock()
+	response := map[string]any{"status": "healthy"}
+	if len(reasons) > 0 {
+		response["status"] = "degraded"
+		response["degraded_reasons"] = reasons
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

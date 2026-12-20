@@ -544,6 +544,23 @@ func TestHTTPRoutesValidateAndServeDocumentation(t *testing.T) {
 	}
 }
 
+func TestHealthAPIReportsConfigurationDegradedReasons(t *testing.T) {
+	app := testHandler(t)
+	app.SetHealthDegradedReasons([]string{"server_token_invalid"})
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/server/healthz", nil))
+	var body struct {
+		Status          string   `json:"status"`
+		DegradedReasons []string `json:"degraded_reasons"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "degraded" || len(body.DegradedReasons) != 1 || body.DegradedReasons[0] != "server_token_invalid" {
+		t.Fatalf("health status/reasons = %q/%v", body.Status, body.DegradedReasons)
+	}
+}
+
 func TestSearchAndDictionaryFormsAcceptPostRedirectGet(t *testing.T) {
 	handler := testHandler(t).Handler()
 	for _, check := range []struct {

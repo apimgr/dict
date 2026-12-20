@@ -235,12 +235,14 @@ func run() error {
 		Pages: pageSettings(settings),
 	}
 	webApp.SetOperatorToken(settings.String("server.token", ""), configManager.ServerTokenValid())
+	webApp.SetHealthDegradedReasons(configManager.HealthDegradedReasons())
 	webServer := &http.Server{Handler: webApp.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	if err := printStartupBanner(settings, resolvedMode, defaultLanguage, *color, colorSetting, emojiSetting, httpListener.Addr(), disclosedToken); err != nil {
 		return fmt.Errorf("write startup banner: %w", err)
 	}
 	configManager.Watch(ctx, time.Second, func(values config.Values) {
 		webApp.SetOperatorToken(values.String("server.token", ""), configManager.ServerTokenValid())
+		webApp.SetHealthDegradedReasons(configManager.HealthDegradedReasons())
 		webApp.SetPageSettings(pageSettings(values))
 		if !languagePinned {
 			reloadedLanguage := values.String("server.i18n.default_language", "en")

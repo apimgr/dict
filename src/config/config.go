@@ -124,6 +124,7 @@ type Manager struct {
 	serverTokenGenerated bool
 	serverTokenValid     bool
 	secretsUnavailable   bool
+	secretsUnreadable    bool
 }
 
 // NewManager creates a reusable configuration loader for startup and reloads.
@@ -156,6 +157,7 @@ func (m *Manager) Load() (Values, error) {
 	m.serverTokenGenerated = false
 	m.serverTokenValid = false
 	m.secretsUnavailable = false
+	m.secretsUnreadable = false
 	dir := m.directory
 	defaults := m.defaults
 	if err := ensurePrivateDirectory(dir); err != nil {
@@ -212,6 +214,9 @@ func (m *Manager) Load() (Values, error) {
 		}
 		if err != nil {
 			log.Printf("ERROR: ignoring invalid configuration file %s: %v", path, err)
+			if path == secretsPath {
+				m.secretsUnreadable = true
+			}
 			if errors.Is(err, errUnsafeConfigPermissions) && path == filepath.Join(dir, "server.yml") {
 				return nil, fmt.Errorf("unusable configuration file %s: %w", path, err)
 			}
@@ -331,6 +336,19 @@ func (m *Manager) ServerTokenValid() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.serverTokenValid
+}
+
+// HealthDegradedReasons returns configuration conditions that affect health.
+func (m *Manager) HealthDegradedReasons() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var reasons []string
+	if m.secretsUnreadable {
+		reasons = append(reasons, "secrets_unreadable")
+	} else if !m.serverTokenValid {
+		reasons = append(reasons, "server_token_invalid")
+	}
+	return reasons
 }
 
 func generateServerToken() (string, error) {

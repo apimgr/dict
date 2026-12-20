@@ -119,6 +119,9 @@ func TestManagerPreservesInvalidTokenAndUnreadableSecrets(t *testing.T) {
 		if got := settings.String("server.token", ""); got != "adm_invalid" || manager.ServerTokenGenerated() || manager.ServerTokenValid() {
 			t.Fatalf("invalid token is valid = %t, generated = %t", manager.ServerTokenValid(), manager.ServerTokenGenerated())
 		}
+		if got := strings.Join(manager.HealthDegradedReasons(), ","); got != "server_token_invalid" {
+			t.Fatalf("health degraded reasons = %q, want server_token_invalid", got)
+		}
 	})
 
 	t.Run("unparseable secrets", func(t *testing.T) {
@@ -140,6 +143,34 @@ func TestManagerPreservesInvalidTokenAndUnreadableSecrets(t *testing.T) {
 		}
 		if got, err := os.ReadFile(secretsPath); err != nil || string(got) != content {
 			t.Fatalf("unparseable secrets changed: contents = %q, error = %v", got, err)
+		}
+		if got := strings.Join(manager.HealthDegradedReasons(), ","); got != "secrets_unreadable" {
+			t.Fatalf("health degraded reasons = %q, want secrets_unreadable", got)
+		}
+	})
+
+	t.Run("unparseable secrets after last good load", func(t *testing.T) {
+		dir := t.TempDir()
+		secretsPath := filepath.Join(dir, "secrets.yml")
+		writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6100\n")
+		writeConfig(t, secretsPath, "server:\n  token: adm_0123456789abcdefghijklmnopqrstuv\n")
+		manager, err := NewManager(dir, Defaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.Load(); err != nil {
+			t.Fatal(err)
+		}
+		writeConfig(t, secretsPath, "server: [unparseable\n")
+		settings, err := manager.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := settings.String("server.token", ""); got != "adm_0123456789abcdefghijklmnopqrstuv" || !manager.ServerTokenValid() {
+			t.Fatalf("last-good token after unreadable reload = %q, valid = %t", got, manager.ServerTokenValid())
+		}
+		if got := strings.Join(manager.HealthDegradedReasons(), ","); got != "secrets_unreadable" {
+			t.Fatalf("health degraded reasons after reload = %q, want secrets_unreadable", got)
 		}
 	})
 }
