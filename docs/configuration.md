@@ -83,6 +83,11 @@ Secrets are never copied into `server.yml`. Credentials in the database or
 cache URL user information or credential query parameters are written to
 `secrets.yml`. The server does not log these values.
 
+`server.token` is generated when absent or empty and written only to
+`secrets.yml`. The server discloses it once in the startup banner of the
+process that generated it. A malformed configured token is preserved and
+operator authentication fails closed; the server does not replace it.
+
 ## Every-start environment variables
 
 These values are read each time the process starts and are not written to a

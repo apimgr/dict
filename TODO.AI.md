@@ -53,12 +53,13 @@ and the first test/lint/build gates are not listed as unfinished work.
   password, and database, and ignores `CACHE_PORT`; the DB_HOST/DB_TOKEN
   mapping is aligned. Database schema type mapping and the post-2038 timestamp
   round-trip remain unimplemented with the database layer. Malformed
-  `server.token` and unreadable `secrets.yml` must keep startup available, fail
-  operator authentication closed, and report `server_token_invalid` or
-  `secrets_unreadable` health reasons; those credential and health states are
-  not implemented. Every-start
-  environment precedence, credential migration, and the SQLite mirror's outage journal,
-  replay, conflict handling, and recovery sync remain. SQLite URL resolution
+  `server.token` and unreadable `secrets.yml` now keep startup available and
+  fail operator authentication closed; health does not yet report
+  `server_token_invalid` or `secrets_unreadable`. The generated-token
+  `config.secret_generated` audit event is also pending the audit store.
+  Every-start environment precedence, credential migration, and the SQLite
+  mirror's outage journal, replay, conflict handling, and recovery sync remain.
+  SQLite URL resolution
   to a plain path, query rejection, transaction rollback guarantees, and
   root privilege dropping before CLI/maintenance writes are also unimplemented;
   only binary replacement during `--update yes` or the install step of
@@ -71,20 +72,18 @@ and the first test/lint/build gates are not listed as unfinished work.
   current owner's resources, relink its tokens and primary token, resolve
   per-owner uniqueness conflicts, enforce the linked-token limit atomically,
   and write the credential-free `token.merged` audit event. The global
-  operator `server.token` is also not generated or persisted yet, so its raw
-  value cannot be disclosed once after the first-start banner; later starts
-  must print no token line. Invalid tokens must fail closed while health
-  reports `server_token_invalid`; unreadable secrets must report
-  `secrets_unreadable`. No owner, token, or database implementation exists yet.
+  operator token now generates and persists once, fails closed when malformed
+  or unreadable, and is disclosed only by its creating startup banner; health
+  still needs the `server_token_invalid` and `secrets_unreadable` reasons.
+  Owner-token persistence and the database implementation remain absent.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
   use and actual color application across commands are unfinished. The server
   and CLI now share the localized banner renderer and width-based layouts,
   including tested narrow-terminal wrapping that preserves long URLs;
   finish cross-platform terminal-width detection and resize-watcher integration,
-  synchronization with a shared console logger, overlay and SMTP startup
-  integration, and first-start token disclosure once operator-token generation
-  is implemented.
+  synchronization with a shared console logger, and overlay and SMTP startup
+  integration.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied. Expand tests to the new
   spec-driven contract: every observable ordered sequence, checklist behavior,
