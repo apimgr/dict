@@ -217,6 +217,7 @@ func run() error {
 	dictServer := &dictd.Server{Catalog: catalog, CommandTimeout: 30 * time.Second, MaxResponse: 8 << 20}
 	webApp := &server.Server{
 		Catalog: catalog, DICT: catalog, Language: defaultLanguage,
+		DebugEnabled: resolvedMode.Debug, OperatorToken: settings.String("server.token", ""),
 		AssetStamp: Version + "-" + CommitID + "-" + BuildEpoch,
 		Version:    Version, PublicDomains: publicDomainsFromEnvironment(),
 		Pages: pageSettings(settings),

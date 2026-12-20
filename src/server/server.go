@@ -31,6 +31,8 @@ const apiVersion = "v1"
 type Server struct {
 	Catalog         *dictionary.Catalog
 	DICT            dictd.Catalog
+	DebugEnabled    bool
+	OperatorToken   string
 	Language        string
 	AssetStamp      string
 	Version         string
@@ -169,6 +171,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"jo
 
 func (s *Server) Handler() http.Handler {
 	mux := chi.NewRouter()
+	s.registerDebugRoutes(mux)
 	mux.Get("/", s.home)
 	mux.Get("/search", s.searchPage)
 	mux.Post("/search", s.searchSubmit)

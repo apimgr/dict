@@ -98,23 +98,7 @@ func ResolvePaths(options PathOptions) (Paths, error) {
 
 func defaultPaths(system bool, home string) PathOptions {
 	if runtime.GOOS == "windows" {
-		base := os.Getenv("PROGRAMDATA")
-		if !system {
-			base = os.Getenv("APPDATA")
-		}
-		if base == "" {
-			if system {
-				base = filepath.Join(home, "AppData", "Local")
-			} else {
-				base = filepath.Join(home, "AppData", "Roaming")
-			}
-		}
-		root := filepath.Join(base, "apimgr", "dict")
-		return PathOptions{
-			Config: filepath.Join(root, "config"), Data: filepath.Join(root, "data"),
-			Cache: filepath.Join(root, "cache"), Log: filepath.Join(root, "logs"),
-			Backup: filepath.Join(base, "Backups", "apimgr", "dict"),
-		}
+		return windowsPaths(system, os.Getenv("PROGRAMDATA"), os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA"), home)
 	}
 	if runtime.GOOS == "darwin" {
 		if system {
@@ -134,6 +118,33 @@ func defaultPaths(system bool, home string) PathOptions {
 		Log:    filepath.Join(home, ".local", "log", "apimgr", "dict"),
 		Backup: filepath.Join(home, ".local", "share", "Backups", "apimgr", "dict"),
 		PID:    filepath.Join(home, ".local", "share", "apimgr", "dict", "dict.pid"),
+	}
+}
+
+func windowsPaths(system bool, programData, appData, localAppData, home string) PathOptions {
+	if localAppData == "" {
+		localAppData = filepath.Join(home, "AppData", "Local")
+	}
+	if system {
+		if programData == "" {
+			programData = localAppData
+		}
+		root := filepath.Join(programData, "apimgr", "dict")
+		return PathOptions{
+			Config: filepath.Join(root, "config"), Data: filepath.Join(root, "data"),
+			Cache: filepath.Join(root, "cache"), Log: filepath.Join(root, "logs"),
+			Backup: filepath.Join(programData, "Backups", "apimgr", "dict"),
+		}
+	}
+	if appData == "" {
+		appData = filepath.Join(home, "AppData", "Roaming")
+	}
+	config := filepath.Join(appData, "apimgr", "dict")
+	data := filepath.Join(localAppData, "apimgr", "dict")
+	return PathOptions{
+		Config: config, Data: data, Cache: filepath.Join(data, "cache"),
+		Log: filepath.Join(data, "logs"),
+		Backup: filepath.Join(localAppData, "Backups", "apimgr", "dict"),
 	}
 }
 

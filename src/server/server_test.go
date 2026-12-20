@@ -854,3 +854,42 @@ func TestAdjustedAccentMeetsThemeContrast(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugPPROFRequiresEnabledFlagAndOperatorToken(t *testing.T) {
+	app := testHandler(t)
+	request := httptest.NewRequest(http.MethodGet, "/debug/pprof", nil)
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("disabled debug status = %d, want %d", response.Code, http.StatusNotFound)
+	}
+
+	app.DebugEnabled = true
+	app.OperatorToken = "adm_0123456789abcdefghijklmnopqrstuv"
+	handler := app.Handler()
+	for _, authorization := range []string{"", "Bearer wrong"} {
+		request := httptest.NewRequest(http.MethodGet, "/debug/pprof", nil)
+		request.Header.Set("Authorization", authorization)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Errorf("authorization %q status = %d, want %d", authorization, response.Code, http.StatusUnauthorized)
+		}
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/debug/pprof", nil)
+	request.Header.Set("Authorization", "Bearer "+app.OperatorToken)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Types of profiles available") {
+		t.Fatalf("authenticated pprof index status = %d, body = %q", response.Code, response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/debug/pprof", nil)
+	request.Header.Set("Authorization", "Bearer "+app.OperatorToken)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("versioned debug alias status = %d, want %d", response.Code, http.StatusNotFound)
+	}
+}

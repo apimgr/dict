@@ -3,6 +3,15 @@
 The server reads configuration files from its configuration directory. Use
 `--config` or `CONFIG_DIR` to select a different directory.
 
+## Default directories
+
+On Windows, an administrator uses `%ProgramData%\apimgr\dict` for data,
+cache, and logs, with configuration in its `config` subdirectory. A
+non-administrator uses `%AppData%\apimgr\dict` for configuration and
+`%LocalAppData%\apimgr\dict` for data, cache, and logs. User backups go under
+`%LocalAppData%\Backups\apimgr\dict`; administrator backups go under
+`%ProgramData%\Backups\apimgr\dict`.
+
 ## Files
 
 | File | Purpose |

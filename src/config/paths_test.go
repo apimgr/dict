@@ -57,3 +57,29 @@ func TestEnsurePathsCreatesPrivateConfigurationAndRuntimeDirectories(t *testing.
 		}
 	}
 }
+
+func TestWindowsPathsSeparateRoamingConfigFromLocalRuntimeData(t *testing.T) {
+	paths := windowsPaths(false, `C:\ProgramData`, `C:\Users\reader\AppData\Roaming`, `C:\Users\reader\AppData\Local`, `C:\Users\reader`)
+	if got, want := paths.Config, filepath.Join(`C:\Users\reader\AppData\Roaming`, "apimgr", "dict"); got != want {
+		t.Errorf("config path = %q, want %q", got, want)
+	}
+	data := filepath.Join(`C:\Users\reader\AppData\Local`, "apimgr", "dict")
+	for label, pair := range map[string][2]string{
+		"data":   {paths.Data, data},
+		"cache":  {paths.Cache, filepath.Join(data, "cache")},
+		"log":    {paths.Log, filepath.Join(data, "logs")},
+		"backup": {paths.Backup, filepath.Join(`C:\Users\reader\AppData\Local`, "Backups", "apimgr", "dict")},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s path = %q, want %q", label, pair[0], pair[1])
+		}
+	}
+
+	system := windowsPaths(true, `C:\ProgramData`, `C:\Users\reader\AppData\Roaming`, `C:\Users\reader\AppData\Local`, `C:\Users\reader`)
+	if got, want := system.Config, filepath.Join(`C:\ProgramData`, "apimgr", "dict", "config"); got != want {
+		t.Errorf("system config path = %q, want %q", got, want)
+	}
+	if got, want := system.Backup, filepath.Join(`C:\ProgramData`, "Backups", "apimgr", "dict"); got != want {
+		t.Errorf("system backup path = %q, want %q", got, want)
+	}
+}
