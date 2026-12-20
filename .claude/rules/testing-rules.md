@@ -5,6 +5,7 @@
 ## CRITICAL - NEVER DO
 
 - Never run host-affecting tests on the host; use the required container, VM, or namespace.
+- Never write, replace, move, or delete files under `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, `/var`, `/opt`, or `/boot` during AI, test, or build work.
 - Never use production or development compose files for AI testing.
 - Never put runtime data, test databases, logs, or disposable output in the checkout.
 - Never leave user-facing strings untranslated or render raw missing translation keys.
@@ -13,6 +14,7 @@
 ## CRITICAL - ALWAYS DO
 
 - Follow PART 28's test locations, temp-directory rules, isolation, and verification procedures.
+- Put fake command shims only in a `set -u` script's checked `mktemp` directory under the project temp tree; verify its resolved path before writing and set `PATH` only for the child.
 - Cover project behavior across the specified test tiers and test failure handling.
 - Keep documentation publishable with MkDocs Material and the required reference pages.
 - Translate all human-readable application strings and keep locale keys in parity with English.
