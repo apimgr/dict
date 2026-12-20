@@ -38,6 +38,30 @@ func TestPageUsesNegotiatedLocaleAndDirection(t *testing.T) {
 	}
 }
 
+func TestPathSecurityMiddlewareNormalizesAndRejectsTraversal(t *testing.T) {
+	calledPath := ""
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calledPath = r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler := pathSecurity(next)
+	request := httptest.NewRequest(http.MethodGet, "//api///v1//items/", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent || calledPath != "/api/v1/items/" {
+		t.Fatalf("normalized request status/path = %d/%q", response.Code, calledPath)
+	}
+
+	for _, target := range []string{"/static/../secret", "/static/%2e%2e/secret"} {
+		request := httptest.NewRequest(http.MethodGet, target, nil)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("path %q status = %d, want 400", target, response.Code)
+		}
+	}
+}
+
 func TestHomepageAPIAndHTMLShareLocalizedContent(t *testing.T) {
 	handler := testHandler(t).Handler()
 	request := httptest.NewRequest("GET", "/api/v1/homepage?lang=fr", nil)

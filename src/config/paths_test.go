@@ -83,3 +83,61 @@ func TestWindowsPathsSeparateRoamingConfigFromLocalRuntimeData(t *testing.T) {
 		t.Errorf("system backup path = %q, want %q", got, want)
 	}
 }
+
+func TestSafePathRejectsTraversalAndNormalizesIdentifiers(t *testing.T) {
+	for _, input := range []string{"../admin", "server/../secret", "a..b", "."} {
+		if _, err := SafePath(input); err == nil {
+			t.Errorf("SafePath(%q) accepted traversal", input)
+		}
+	}
+	if _, err := SafePath("a..b"); err != ErrPathTraversal {
+		t.Fatalf("SafePath embedded traversal error = %v", err)
+	}
+	for input, want := range map[string]string{"/my//admin/": "my/admin", "///": ""} {
+		got, err := SafePath(input)
+		if err != nil || got != want {
+			t.Errorf("SafePath(%q) = %q, %v; want %q, nil", input, got, err, want)
+		}
+	}
+	if _, err := SafePath("/Admin"); err == nil {
+		t.Fatal("SafePath accepted uppercase identifier")
+	}
+}
+
+func TestSafeResourcePathPreservesFileNamesAndRejectsTraversal(t *testing.T) {
+	for input, want := range map[string]string{"/css/Main_2024.css": "css/Main_2024.css", "report..pdf": "report..pdf"} {
+		got, err := SafeResourcePath(input)
+		if err != nil || got != want {
+			t.Errorf("SafeResourcePath(%q) = %q, %v; want %q, nil", input, got, err, want)
+		}
+	}
+	for _, input := range []string{"../secret", ".hidden", `dir\\file`, ""} {
+		if _, err := SafeResourcePath(input); err == nil {
+			t.Errorf("SafeResourcePath(%q) accepted invalid path", input)
+		}
+	}
+}
+
+func TestSafeFilePathStaysUnderBaseDirectory(t *testing.T) {
+	base := t.TempDir()
+	got, err := SafeFilePath(base, "css/main.css")
+	if err != nil || got != filepath.Join(base, "css", "main.css") {
+		t.Fatalf("SafeFilePath = %q, %v", got, err)
+	}
+	if _, err := SafeFilePath(base, "../outside"); err == nil {
+		t.Fatal("SafeFilePath accepted traversal")
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "linked")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := SafeFilePath(base, "linked/outside.txt"); err == nil {
+		t.Fatal("SafeFilePath accepted a symlink escape")
+	}
+	if err := os.Symlink(filepath.Join(outside, "not-created"), filepath.Join(base, "dangling")); err != nil {
+		t.Skipf("dangling symlink unavailable: %v", err)
+	}
+	if _, err := SafeFilePath(base, "dangling/later-created.txt"); err == nil {
+		t.Fatal("SafeFilePath accepted a dangling symlink escape")
+	}
+}

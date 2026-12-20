@@ -224,7 +224,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticContent))))
 	mux.Get("/static/css/runtime.css", s.runtimeCSS)
 	mux.HandleFunc("/service-worker.js", s.serviceWorker)
-	return securityHeaders(defaultLanguage(mux, s.currentLanguage))
+	return securityHeaders(pathSecurity(defaultLanguage(mux, s.currentLanguage)))
 }
 
 func defaultLanguage(next http.Handler, language func() string) http.Handler {
