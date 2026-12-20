@@ -15,6 +15,7 @@
 
 - Follow PART 28's test locations, temp-directory rules, isolation, and verification procedures.
 - Put fake command shims only in a `set -u` script's checked `mktemp` directory under the project temp tree; verify its resolved path before writing and set `PATH` only for the child.
+- Use a container with Bash installed for Bash scripts; Alpine defaults to BusyBox `sh`.
 - Cover project behavior across the specified test tiers and test failure handling.
 - Keep documentation publishable with MkDocs Material and the required reference pages.
 - Translate all human-readable application strings and keep locale keys in parity with English.
