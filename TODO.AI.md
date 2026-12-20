@@ -30,8 +30,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   asset links are read without changing target permissions. Per-file last-good
   retention, config/assets reload, and listener precedence are implemented.
   Still apply the full symlink rules to every app-owned path, implement
-  credential migration into `secrets.yml`, source-aware writes and `--config`
-  source output, complete legacy-key migration, and finish Windows ACL behavior.
+  migration of remaining credential keys into `secrets.yml`, source-aware
+  writes and `--config` source output, complete legacy-key migration, and
+  finish Windows ACL behavior. `server.token` migration now removes the
+  legacy file entry, preserves unrelated YAML content, and keeps a byte-for-byte
+  source backup.
   The operator guide documents this implemented subset; its full key reference
   is unfinished.
 - [ ] Complete remaining server flags and workflows: baseurl, service
@@ -55,9 +58,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   round-trip remain unimplemented with the database layer. Malformed
   `server.token` and unreadable `secrets.yml` now keep startup available and
   fail operator authentication closed; health does not yet report
-  `server_token_invalid` or `secrets_unreadable`. The generated-token
-  `config.secret_generated` audit event is also pending the audit store.
-  Every-start environment precedence, credential migration, and the SQLite
+  `server_token_invalid` or `secrets_unreadable`. Operator-token changes now
+  apply to debug authentication on hot reload, and `/debug/vars` is protected
+  by the operator token. The generated-token `config.secret_generated` audit
+  event is pending the audit store. Every-start environment precedence, the
+  remaining credential migrations, and the SQLite
   mirror's outage journal, replay, conflict handling, and recovery sync remain.
   SQLite URL resolution
   to a plain path, query rejection, transaction rollback guarantees, and
@@ -72,9 +77,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   current owner's resources, relink its tokens and primary token, resolve
   per-owner uniqueness conflicts, enforce the linked-token limit atomically,
   and write the credential-free `token.merged` audit event. The global
-  operator token now generates and persists once, fails closed when malformed
-  or unreadable, and is disclosed only by its creating startup banner; health
-  still needs the `server_token_invalid` and `secrets_unreadable` reasons.
+  operator token now generates and persists once, migrates out of legacy
+  configuration, fails closed when malformed or unreadable, and is disclosed
+  only by its creating startup banner; the token line is inside every banner
+  layout. Health still needs the `server_token_invalid` and `secrets_unreadable`
+  reasons.
   Owner-token persistence and the database implementation remain absent.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji

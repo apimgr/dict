@@ -64,6 +64,9 @@ The server reads `server.yml`, optional ordered `server.d/` drop-ins, and
 environment values, permissions, and the settings currently implemented.
 The guide also covers the database/cache environment variables, symlinked
 configuration paths, and terminal output policy.
+On first run, `server.token` is generated into `secrets.yml` and shown once in
+the startup banner; malformed configured tokens are preserved and fail operator
+authentication closed.
 Interactive server starts print a responsive, localized banner; redirected
 output remains plain text.
 The HTTP listener accepts the `LISTEN` and `PORT` environment overrides;
