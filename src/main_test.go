@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/apimgr/dict/src/config"
+	"github.com/apimgr/dict/src/mode"
 )
 
 func TestEnvironmentDefaults(t *testing.T) {
@@ -140,6 +141,25 @@ func TestConfigureTimezoneUsesEnvironmentAndDefault(t *testing.T) {
 	configureTimezone()
 	if got := time.Local.String(); got != "America/New_York" {
 		t.Fatalf("default timezone = %q", got)
+	}
+}
+
+func TestAppModeLabelShowsEveryModeAndDebugState(t *testing.T) {
+	for _, check := range []struct {
+		mode  mode.Name
+		debug bool
+		want  string
+	}{
+		{mode.Production, false, "production"},
+		{mode.Production, true, "production [debugging]"},
+		{mode.Development, false, "development"},
+		{mode.Development, true, "development [debugging]"},
+		{mode.Debug, false, "debug"},
+		{mode.Debug, true, "debug [debugging]"},
+	} {
+		if got := appModeLabel(mode.Settings{Mode: check.mode, Debug: check.debug}); got != check.want {
+			t.Errorf("appModeLabel(%q, %t) = %q, want %q", check.mode, check.debug, got, check.want)
+		}
 	}
 }
 

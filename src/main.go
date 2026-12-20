@@ -349,13 +349,7 @@ func printStartupBanner(settings config.Values, resolvedMode mode.Settings, lang
 	} else if !invalidHostEnvironment {
 		log.Printf("WARN: unable to resolve startup display hostname")
 	}
-	appMode := "production"
-	if resolvedMode.Mode == mode.Development {
-		appMode = "development"
-	}
-	if resolvedMode.Debug {
-		appMode += " [debugging]"
-	}
+	appMode := appModeLabel(resolvedMode)
 	options := banner.RenderOptions{
 		Width: terminal.Width(os.Stdout), StdoutIsTTY: terminal.IsTerminal(os.Stdout),
 		ColorEnabled: terminal.ColorEnabled(colorMode, os.Stdout, os.Getenv("NO_COLOR"), os.Getenv("TERM"), colorSetting),
@@ -386,6 +380,17 @@ func startupDisplayURL(host string, listener net.Addr, baseURL string) (string, 
 		address += "/" + strings.Trim(baseURL, "/")
 	}
 	return address, true
+}
+
+func appModeLabel(settings mode.Settings) string {
+	label := string(settings.Mode)
+	if label == "" {
+		label = string(mode.Production)
+	}
+	if settings.Debug {
+		label += " [debugging]"
+	}
+	return label
 }
 
 func displayHostname() (string, bool) {
