@@ -76,9 +76,20 @@ configure the DICT listener with `--dict-address`, `--dict-port`, or the
 ## HTTP API
 
 `GET /api/v1/homepage` returns the localized homepage title, description,
-actions, and section data used by `/`. Other read-only lookup routes are listed
-in [IDEA.md](IDEA.md#api-routes) and the live OpenAPI document at
-`/api/v1/server/swagger`.
+badge, lead component, actions, stats, and section data used by `/`. Other
+read-only lookup routes are listed in [IDEA.md](IDEA.md#api-routes) and the live
+OpenAPI document at
+`/api/v1/server/swagger`. The `/api/v1/server/about`, `/help`, `/privacy`,
+`/terms`, and `/contact` routes return the localized content used by their
+matching pages; GraphQL exposes them as `aboutPage`, `helpPage`, `privacyPage`,
+`termsPage`, and `contactPage`.
+
+MCP Streamable HTTP is available at `/api/v1/server/mcp`, `/api/mcp`, and
+`/mcp`. It requires the server Bearer token and exposes eligible read-only API
+operations through `tools/list` and `tools/call`. `/server/help/mcp` documents
+the connection headers and lists the live tools; its JSON mirror is
+`/api/v1/server/help/mcp`.
+GraphQL exposes the same connection data as `mcpHelp`.
 
 ## License
 

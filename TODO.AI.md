@@ -7,7 +7,30 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 1. Complete product and protocol contracts
 
 - [ ] Audit every `IDEA.md` route against `AI.md`; complete missing routes,
-  request/response schemas, localized errors, and OpenAPI/GraphQL parity.
+  request/response schemas, localized errors, and OpenAPI/GraphQL parity. The
+  about, help, privacy, terms, and contact pages share localized data through
+  matching REST routes and route-derived GraphQL fields. Homepage has its
+  required REST schema and GraphQL field. GraphQL errors carry canonical codes
+  and statuses. Dictionary REST, GraphQL, and OpenAPI share an allowlisted
+  provenance model that excludes embedded file paths and checksum internals.
+  Autodiscovery, the versioned API root, the unversioned health alias, the
+  plain-text health route, GraphQL/OpenAPI aliases, and canonical archive
+  errors are documented.
+  MCP Streamable HTTP, bearer gating, OpenAPI-derived read tools, aliases,
+  and help routes are implemented. Remaining work includes full own-origin and
+  CORS allow-list resolution plus authorization, limit, and audit middleware
+  integration. Health now returns ordered project/build/runtime metadata,
+  status, feature and data-check shapes, live process-local request counters,
+  compact uptime, localized HTML/text/JSON/GraphQL output, formatted frontend
+  check/stat sections, and the 30-second refresh countdown with pause control.
+  The optional `/healthz` alias now follows
+  `healthz.root.enabled` (default false). Remaining health work includes
+  database-persisted counters and scheduled rolling-window refresh, real
+  database/cache/disk/scheduler checks, maintenance/restart/shutdown state,
+  and Tor/I2P provider lifecycle data. Browser-level coverage for refresh and
+  pause behavior remains unfinished.
+  Complete request/response and error parity across the route inventory
+  remains open.
 
 ## 2. Expand the verified lexical corpus
 

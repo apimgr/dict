@@ -81,7 +81,14 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 | Method | Path | Auth | Purpose | GraphQL field | Request / response summary |
 |--------|------|------|---------|---------------|----------------------------|
 | `GET` | `/api/autodiscover` | Public, machine-oriented | Identify this server for compatible clients | `-` | Returns the project name and version, current API version, available CLI versions, and public server origins. |
-| `GET` | `/api/{api_version}/homepage` | Public | Return the localized public homepage content | `-` | Uses the requested interface language and returns `title`, `description`, `actions`, and `sections`; the HTML homepage renders the same data. |
+| `GET` | `/api/{api_version}/homepage` | Public | Return the localized public homepage content | `homepage` | Accepts optional `lang`; returns the AI.md homepage schema (`title`, `description`, nullable `badge` and `lead_component`, `actions`, `stats`, and `sections`); the HTML homepage renders the same data. |
+| `GET` | `/api/{api_version}/server/about` | Public | Return localized about-page content and source list | `aboutPage` | Accepts an optional `lang` string; returns the title, ordered sections, and source links shown by `/server/about`. |
+| `GET` | `/api/{api_version}/server/help` | Public | Return localized help content and API examples | `helpPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/help`. |
+| `GET` | `/api/{api_version}/server/help/mcp` | Public | Return MCP connection instructions and eligible tool names | `mcpHelp` | Returns an `{ok,data}` envelope containing `enabled`, canonical endpoint `url`, `aliases`, Bearer `auth`, eligible `tools`, and generated project guidance. |
+| `POST` | `/api/{api_version}/server/mcp` | Bearer | Invoke eligible API operations through MCP Streamable HTTP | `-` | JSON-RPC 2.0 tools endpoint; also directly mounted at `/api/mcp` and `/mcp`. |
+| `GET` | `/api/{api_version}/server/privacy` | Public | Return localized privacy disclosures | `privacyPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/privacy`, including configured disclosures. |
+| `GET` | `/api/{api_version}/server/terms` | Public | Return localized service terms | `termsPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/terms`, including configured terms. |
+| `GET` | `/api/{api_version}/server/contact` | Public | Return public operator contact details | `contactPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/contact`. |
 | `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | `dictionaries` | Accepts optional `language` and `content_type` strings; returns database identities, languages, content types, sources, licenses, and attribution. |
 | `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | `definitions` | Requires a `term` string and accepts an optional `database` string; returns matching entries with source identity and attribution. |
 | `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | `matches` | Requires a `term` string and accepts optional `database` and `strategy` strings; returns matching headwords grouped by source database. |
@@ -100,6 +107,7 @@ All project-defined HTTP API routes are public and read-only. Lexical lookup res
 | `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
 | `/dictionaries/{database}/source` | `GET` | Review the selected source's provenance, license, and attribution, and download its original source archive. |
 | `/server/privacy` | `GET` | Explain local search processing, the language preference, and operator-controlled logging and retention. |
+| `/server/help/mcp` | `GET` | Explain MCP endpoint authentication, client setup, tools, and troubleshooting. |
 | `/server/terms` | `GET` | Explain permitted reference use, source-specific licenses, and the limits of the reference material. |
 | `/server/contact` | `GET` | Show the instance operator's configured public contact details, when provided. |
 | `/server/preferences` | `POST` | Save the visitor's selected display theme and return to the current page. |
