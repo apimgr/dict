@@ -34,6 +34,18 @@ type testCatalog struct{}
 func (testCatalog) Databases() []Database { return []Database{testDatabase{}} }
 func (testCatalog) ServerInfo() string    { return "Test DICT server" }
 
+type timeoutDatabase struct{ testDatabase }
+
+func (timeoutDatabase) Define(ctx context.Context, _ string) ([]Definition, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+type timeoutCatalog struct{}
+
+func (timeoutCatalog) Databases() []Database { return []Database{timeoutDatabase{}} }
+func (timeoutCatalog) ServerInfo() string    { return "Test DICT server" }
+
 func TestServeConnPipelinesCommandsAndDotStuffing(t *testing.T) {
 	serverConn, clientConn := net.Pipe()
 	if err := clientConn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
@@ -117,6 +129,41 @@ func TestRequiredStatusAndHelpResponses(t *testing.T) {
 	}
 	if err := <-serveErr; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestServeConnBoundsDatabaseCommandContext(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	if err := clientConn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- (&Server{Catalog: timeoutCatalog{}, CommandTimeout: 20 * time.Millisecond}).ServeConn(context.Background(), serverConn)
+	}()
+	reader := bufio.NewReader(clientConn)
+	if _, err := reader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(clientConn, "DEFINE wn word\r\nQUIT\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	response, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(response, "420 Server temporarily unavailable") {
+		t.Fatalf("response = %q, want a bounded-command failure", response)
+	}
+	quitResponse, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quitResponse != "221 Closing Connection\r\n" {
+		t.Fatalf("QUIT response = %q", quitResponse)
+	}
+	if err := <-serveErr; err != nil {
+		t.Fatalf("ServeConn: %v", err)
 	}
 }
 

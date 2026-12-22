@@ -136,9 +136,14 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn) error {
 				return err
 			}
 		} else {
-			quit, commandErr := s.handle(ctx, writer, &state, command, maxResponse)
+			commandCtx, cancel := context.WithTimeout(ctx, timeout)
+			quit, commandErr := s.handle(commandCtx, writer, &state, command, maxResponse)
+			cancel()
 			if commandErr != nil {
 				return commandErr
+			}
+			if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+				return fmt.Errorf("set DICT response deadline: %w", err)
 			}
 			if err := writer.Flush(); err != nil {
 				return fmt.Errorf("flush DICT response: %w", err)

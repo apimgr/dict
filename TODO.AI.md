@@ -54,7 +54,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   first-run seed values and credential-only `secrets.yml` filtering are in
   place; Unix-socket `CACHE_HOST` is stored separately from its username,
   password, and database, and ignores `CACHE_PORT`; the DB_HOST/DB_TOKEN
-  mapping is aligned. Database schema type mapping and the post-2038 timestamp
+  mapping is aligned. DICT database operations now receive a command-scoped
+  timeout context, and the timeout response gets a fresh bounded write
+  deadline. Database schema type mapping and the post-2038 timestamp
   round-trip remain unimplemented with the database layer. Malformed
   `server.token` and unreadable `secrets.yml` now keep startup available and
   fail operator authentication closed; health reports `server_token_invalid`
