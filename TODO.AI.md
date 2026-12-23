@@ -56,8 +56,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   token bucket; shared cache storage and cross-instance coordination are not
   implemented. The general read, write, health, and global-burst rate limiter
   is wired into the HTTP middleware. Counters restore from SQLite at startup
-  and flush every 30 seconds and on shutdown, but live enforcement remains
-  process-local. Strict limits now cover primary issue/revoke, browser restore,
+  and flush every 30 seconds and on shutdown. Shared Redis/Valkey counters now
+  enforce the general read, write, health, global, and failed-authentication
+  limits; browser-report and strict-operation counters still use local state.
+  Strict limits now cover primary issue/revoke, browser restore,
   primary and linked reveal/rotate, and their web form routes; route
   authorization beyond token management and audit middleware remain
   incomplete. Client IP resolution trusts AI.md's implicit loopback, private,
@@ -462,7 +464,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   terminals, enforce the documented minimum width, and support mouse selection
   where enabled. Lookup results support keyboard and mouse-wheel scrolling. All
   current interactive TUI labels and input validation messages have matching
-  keys in all six shipped locales. Live validation, GUI artifact support, and
+  keys in all six shipped locales. Input fields now validate while users type
+  and prevent advancing from an invalid field. GUI artifact support and
   remaining client settings remain unfinished. The CLI does not print a
   startup banner, as required.
 - [ ] Implement required update and service-management workflows for each
