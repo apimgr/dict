@@ -29,8 +29,24 @@ and the first test/lint/build gates are not listed as unfinished work.
   database/cache/disk/scheduler checks, maintenance/restart/shutdown state,
   and Tor/I2P provider lifecycle data. Browser-level coverage for refresh and
   pause behavior remains unfinished.
-  Complete request/response and error parity across the route inventory
-  remains open.
+  Server-wide Request ID handling now validates UUID v4 IDs from
+  `X-Request-ID`, `X-Correlation-ID`, or `X-Trace-ID` in priority order,
+  generates a secure UUID v4 when absent or invalid, and returns it on every
+  response. GET routes now answer HEAD with matching status and representation
+  headers while suppressing the body and cookies. Request/response and error
+  parity across the route inventory remains open. The shared API error writer
+  now maps all standard HTTP error statuses to canonical codes and marks
+  required-term, entry, and matching validation errors as `VALIDATION_FAILED`.
+  Router-level unknown API paths and unsupported API methods now use localized
+  canonical error envelopes; method errors include the route's `Allow` methods
+  and include `HEAD` wherever `GET` is supported. OpenAPI's canonical error
+  schema now declares the complete standard error-code set and is covered by a
+  parity assertion. Every generated OpenAPI HTTP operation now documents
+  canonical `405` method errors and `500` server errors unless it already has
+  an explicit response definition, with test coverage across the route
+  inventory. Error parity for protocol-specific operations and the full API
+  response, pagination, filtering, sorting, and rate-limit contracts remains
+  unfinished.
 
 ## 2. Expand the verified lexical corpus
 
