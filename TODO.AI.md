@@ -298,12 +298,23 @@ and the first test/lint/build gates are not listed as unfinished work.
   API token-list route now requires a primary Bearer token, rejects linked
   tokens with `403`, returns masked metadata with active/expired/revoked state,
   and never returns raw credentials. Expired and revoked rows remain listed.
+  API linked-token creation now validates scope, name, expiry, JSON shape,
+  primary-only authorization, and limit/name conflicts; raw credentials are
+  returned only in a no-store `201` response. API primary and linked-token
+  reveal routes now require the primary token, return the matching token and
+  metadata once per explicit request, and use no-store responses.
+  API primary and linked-token rotation now replace credentials in place while
+  preserving token metadata and other tokens, with strict rate limits and
+  no-store responses.
+  Linked-token API update now supports validated rename and expiry changes;
+  revoke marks a token permanently invalid while retaining its revoked list
+  state. Both routes require the primary token and are documented in OpenAPI.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
-  linked-token management routes beyond create and list, reserved
-  system-owner/operator-token mapping, restore/link behavior, web token
-  delivery, audit file integration, broader
+  primary-token revoke, reserved system-owner/operator-token mapping,
+  restore/link behavior, web token delivery, audit event integration for token
+  operations, broader
   feature tables,
   migrations, remote drivers, and the complete database implementation remain
   unfinished.
