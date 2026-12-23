@@ -100,20 +100,15 @@ Ordinary JSON API routes also support explicit `Accept: text/plain`, HTTP-tool t
 
 ### Page routes
 
-| Path | Method | Description |
-|------|--------|-------------|
-| `/` | `GET` | Show the localized homepage using the same title, description, actions, and sections as the homepage API, with a direct search form for bundled sources. |
-| `/search` | `GET` | Search bundled sources by term, with optional database and matching-strategy filters, and display results. |
-| `/search` | `POST` | Accept search form values and redirect to the server-rendered GET result page. |
-| `/dictionaries` | `GET` | Browse the available databases, languages, content types, and source licenses, with optional language and content-type filters. |
-| `/dictionaries` | `POST` | Accept dictionary filter form values and redirect to the server-rendered GET page. |
-| `/entry` | `GET` | Read the entry selected by `database` and `headword` query parameters, with its source attribution. |
-| `/dictionaries/{database}/source` | `GET` | Review the selected source's provenance, license, and attribution, and download its original source archive. |
-| `/server/privacy` | `GET` | Explain local search processing, the language preference, and operator-controlled logging and retention. |
-| `/server/help/mcp` | `GET` | Explain MCP endpoint authentication, client setup, tools, and troubleshooting. |
-| `/server/terms` | `GET` | Explain permitted reference use, source-specific licenses, and the limits of the reference material. |
-| `/server/contact` | `GET` | Show the instance operator's configured public contact details, when provided. |
-| `/server/preferences` | `POST` | Save the visitor's selected display theme and return to the current page. |
+| Path | Method | Page or action | Auth | Purpose | Form fields | Paired API route |
+|------|--------|---------------|------|---------|-------------|------------------|
+| `/` | `GET` | Homepage | Public | Show localized lexical search entry point and the configured homepage content. | N/A | N/A |
+| `/search` | `GET` | Search results | Public | Search bundled sources by query, with optional database and matching-strategy filters. | N/A | `GET /api/{api_version}/definitions`; `GET /api/{api_version}/matches` |
+| `/search` | `POST` | Submit search | Public | Accept search form values and redirect to the server-rendered GET result page. | `q`, `database`, `strategy`, `lang` | `GET /api/{api_version}/definitions`; `GET /api/{api_version}/matches` |
+| `/dictionaries` | `GET` | Dictionary catalog | Public | Browse bundled sources with optional language and content-type filters. | N/A | `GET /api/{api_version}/dictionaries` |
+| `/dictionaries` | `POST` | Filter dictionaries | Public | Accept dictionary filter values and redirect to the server-rendered GET page. | `language`, `content_type`, `lang` | `GET /api/{api_version}/dictionaries` |
+| `/entry` | `GET` | Dictionary entry | Public | Read the entry selected by database and headword, with source attribution. | N/A | `GET /api/{api_version}/entries` |
+| `/dictionaries/{database}/source` | `GET` | Source provenance | Public | Review source provenance, license, and attribution, and download its original archive. | N/A | `GET /api/{api_version}/sources/{source}/archive` |
 
 ### Researched reference data and terms
 

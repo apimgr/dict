@@ -164,6 +164,9 @@ complete schema validation required by `AI.md`.
 | `server.port` | integer | Random unused port from `64000`–`64999` on hosts; `80` in application containers | HTTP bind port. The first-run selection is written to `server.yml` and reused on later starts. |
 | `server.pid` | boolean | `true` | Create and check the server PID file at startup. Containers and Windows skip PID-file management. |
 | `server.mode` | string | `production` | Application mode. |
+| `tracking.type` | string | empty | Consent-gated analytics provider: `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`, `umami`, `simple`, `cloudflare`, or `none`. |
+| `tracking.id` | string | empty | Provider site ID or token. Required by configured providers except `simple`. |
+| `tracking.url` | string | empty | HTTPS endpoint for self-hosted providers; required by Matomo, Piwik, OWA, and Umami, optional for Fathom and Plausible. |
 | `limit.read.requests` | integer | `120` | Read requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
 | `limit.read.window` | integer | `60` | Read rate-limit window in seconds (`1`–`86400`). |
 | `limit.write.requests` | integer | `10` | Write requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
@@ -216,17 +219,22 @@ complete schema validation required by `AI.md`.
 | `server.privacy.retention.period` | string | empty | Operator retention disclosure. |
 | `server.privacy.retention.export_available` | boolean | `false` | Export availability setting. |
 | `server.privacy.retention.deletion_available` | boolean | `false` | Deletion availability setting. |
-| `server.privacy.cookies.essential` | string | `language preference` | Essential-cookie disclosure. |
-| `server.privacy.cookies.preferences` | string | `none` | Preference-cookie disclosure. |
-| `server.privacy.cookies.analytics` | string | `none` | Analytics-cookie disclosure. |
+| `server.privacy.cookies.preferences_enabled` | boolean | `true` | Offer the optional preference-cookie category. |
+| `server.privacy.cookies.analytics_enabled` | boolean | `true` | Offer the optional analytics-cookie category. |
+| `server.privacy.consent.show_until_acknowledged` | boolean | `true` | Show the consent banner until the visitor makes a choice. |
+| `server.privacy.consent.message` | string | localized fallback | Banner message when data is not sold; at most 2000 characters. |
+| `server.privacy.consent.message_if_sold` | string | localized fallback | Banner message when data is sold; at most 2000 characters. |
+| `server.privacy.consent.policy_url` | string | `/server/privacy` | A local path or HTTPS privacy-policy URL. |
+| `server.privacy.consent.policy_text` | string | localized fallback | Privacy-policy link label; at most 80 characters. |
+| `server.privacy.consent.policy_version` | string | `1` | Policy revision identifier. |
+| `server.privacy.consent.buttons_decline` | string | localized fallback | Decline button label; at most 40 characters. |
+| `server.privacy.consent.buttons_accept` | string | localized fallback | Accept button label; at most 40 characters. |
+| `server.privacy.consent.show_preferences` | boolean | `true` | Show the granular preference link. |
+| `server.privacy.consent.preferences_text` | string | localized fallback | Granular preference link label; at most 40 characters. |
 | `server.privacy.third_party.services` | list | empty | Third-party service disclosures. |
-| `server.privacy.consent.enabled` | boolean | `false` | Cookie-consent feature setting. |
 | `server.contact.general.name` | string | empty | Public operator name. |
 | `server.contact.general.email` | string | empty | Public operator email. |
-| `server.pages.contact.enabled` | boolean | `true` | Contact-page setting. |
-| `server.pages.contact.captcha` | boolean | `false` | Contact CAPTCHA setting. |
-| `server.pages.contact.success_message` | string | `Your message has been sent.` | Contact form success text. |
-| `server.forms.submit_cache_limit` | integer | `10000` | Maximum number of processed form submit IDs retained for ten-minute replay; `0` disables the cap. When full, new state-changing submissions receive `503` until expired entries are removed. |
+| `page.contact.enabled` | boolean | `true` | Enable the security, abuse, DMCA, and privacy report form. When false, its HTML and API routes return 404. |
 | `web.cors` | string | `*` | CORS policy: `*` allows any origin without credentials; an empty string disables CORS headers; `fqdn`, `remote`, and explicit HTTP(S) origins form a credentialed allow-list. Explicit lists also include `DOMAIN` origins and trusted-proxy origins after the configured sample threshold. |
 | `web.hsts.enabled` | boolean | `true` | Emit HSTS on HTTPS requests, including requests verified through a trusted HTTPS proxy. |
 | `web.hsts.max_age_seconds` | integer | `63072000` | HSTS lifetime in seconds, from `1` through `63072000`. |

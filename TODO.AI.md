@@ -8,6 +8,15 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 - [ ] Audit every `IDEA.md` route against `AI.md`; complete missing routes,
   request/response schemas, localized errors, and OpenAPI/GraphQL parity. The
+  `### Page routes` table now uses the required method, auth, purpose, form-field,
+  and paired-API columns; it lists the lexical pages and form actions and no
+  longer misstates the template-owned preferences POST contract. Tests now
+  validate every declared page/action and paired API route against the router,
+  and every declared API route against the router and OpenAPI. The complete
+  AI.md methoded-table parser now validates the current template inventory,
+  including optional paths, method lists and `{base}` prefixes; comparing that
+  inventory bidirectionally with IDEA.md, the router and OpenAPI remains
+  unfinished. The
   about, help, privacy, terms, and contact pages share localized data through
   matching REST routes and route-derived GraphQL fields. Homepage has its
   required REST schema and GraphQL field. GraphQL errors carry canonical codes
@@ -105,9 +114,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   OpenAPI schemas and filtering are not yet generated from route definitions.
   The optional `/healthz` alias now follows
   `healthz.root.enabled` (default false). Remaining health work includes
-  scheduled rolling-window refresh, scheduler checks, shared cache use for
-  token lookup, configured entry TTL, live cache reload, and Tor/I2P provider
-  lifecycle data. Memory, Redis, and Valkey clients now initialize from the
+  scheduler checks, shared cache use for token lookup, configured entry TTL,
+  live cache reload, and Tor/I2P provider lifecycle data. Hourly request buckets
+  are filtered against the rolling 24-hour window when a health snapshot is
+  built, so no separate rolling-window refresh task is needed. Memory, Redis,
+  and Valkey clients now initialize from the
   connection and TLS settings; cache health probes run every 30 seconds and
   outages report degraded status without exposing backend details. Ordinary
   request rate limits now use atomic Redis/Valkey weighted-window updates, and
@@ -253,9 +264,34 @@ and the first test/lint/build gates are not listed as unfinished work.
   fail operator authentication closed; health reports `server_token_invalid`
   and `secrets_unreadable`, including unreadable secrets after reload.
   Operator-token changes now
-  apply to debug authentication on hot reload, and `/debug/vars` is protected
-  by the operator token. The generated-token `config.secret_generated` audit
+  apply to debug authentication on hot reload. `/debug/vars`, `/debug/routes`,
+  `/debug/config`, `/debug/cache`, `/debug/db`, and `/debug/error500` require
+  the operator token. The route inventory omits handler internals, the config
+  view refreshes from merged settings with credentials redacted, cache
+  counters report response-cache activity and health, and database statistics
+  report reader/writer pool counts and health. The generated-token
+  `config.secret_generated` audit
   event is pending the audit store. Every-start environment precedence, the
+  scheduler package now parses the specified five-field cron forms, common
+  descriptors, and `@every` intervals and calculates the next run in a chosen
+  time zone, including the specified spring-forward gap and fall-back overlap
+  behavior. SQLite now syncs configured task definitions, loads durable task
+  state, acquires task leases with one conditional update, marks stale leases
+  interrupted, and atomically records completion plus history for the lease
+  holder while retaining only the latest 100 runs per task. Scheduler defaults
+  for all AI.md task IDs and the timezone/catch-up
+  settings are present and tested. The panic-isolated loop runs the configured
+  database health and token cleanup tasks, persists next-run times, catches up
+  recent missed runs, and stops with the server lifecycle. Token cleanup deletes
+  expired one-use token-view records and purges idle owners with no recent token
+  use when `token.idle_purge_days` is positive; it preserves the operator's
+  system owner and active owners. The internal operator-authenticated
+  `/debug/scheduler` endpoint reports persisted task state. Remaining scheduler
+  work includes CAPTCHA challenge cleanup and the other required task handlers,
+  full interrupted-run recovery and bounded in-flight shutdown handling,
+  retries, runtime config reload, maintenance CLI, public health integration,
+  audit, and failure notifications.
+  Every-start environment precedence, the
   remaining credential migrations, and the SQLite
   mirror's outage journal, replay, conflict handling, and recovery sync remain.
   SQLite URL resolution to a plain path and query rejection are implemented.
@@ -368,8 +404,13 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete policy and contact behavior: the privacy page now renders the
   configured data-sharing, storage, cookie, third-party, sale, and retention
   disclosures. Still add Markdown content, contact forms, CAPTCHA and delivery,
-  and the remaining preference and consent workflows. Terms and contact pages
-  currently provide baseline text and contact links.
+  and the remaining preference and consent workflows. Contact pages now receive
+  `noindex,nofollow` metadata and response headers, and shared page and health
+  footers no longer link to the form as AI.md requires. The report chooser,
+  type-specific forms, antispam flow, API mirror, delivery, and security entry
+  point remain unfinished. The `page.contact.enabled` default and disabled
+  behavior now return 404 from HTML and API reads. Terms and contact pages still
+  provide baseline text.
 - [ ] Finish search and entry behavior required by `AI.md`.
 - [ ] Complete the shared template shell, navigation current-page and drawer
   behavior, remaining preferences/cookie controls, and CSS catalog/layer lint
@@ -393,21 +434,28 @@ and the first test/lint/build gates are not listed as unfinished work.
   definition results before API or web pagination. API
   pagination is tracked under the API
   contract above. POST handlers remain available for Redirect/GET submissions.
-  Current submit buttons share the localized busy state, and the
-  theme form replays a processed submit ID for ten minutes with a configurable
-  cache cap. The shared patterns still need their complete state gallery and
+  Current submit buttons share the localized busy state. Theme forms contain
+  only the CSRF token and selected theme; the preferences page has its own
+  control, and JavaScript updates the live theme only after a successful
+  same-origin POST. The shared patterns still need their complete state gallery and
   browser-level layout coverage.
   Browser-level tests for the JavaScript states remain, and future contact,
   consent and preference forms must use this same contract.
   Functional homepage component sections are not implemented; the current
-  IDEA.md declares none. Consent controls and their checkbox contract,
-  credential-safe copy controls, the feature-row class, complete component
-  stylesheet catalog and `/debug/components` gallery, and
-  page recovery checks remain. The latest theme JavaScript contract also
-  requires posting the CSRF-protected preference form with `fetch` before
-  changing the live theme class; the theme toggle requirement is implemented.
+  IDEA.md declares none. Credential-safe copy controls, the feature-row class,
+  complete component stylesheet catalog and `/debug/components` gallery, and
+  page recovery checks remain. The consent banner now accepts or declines
+  optional categories, the privacy page has a no-JavaScript granular form, and
+  the handler stores a timestamped consent cookie with CSRF/origin checks.
+  Theme preference writes are gated on Preferences consent and show a
+  `consent_required=1` notice when blocked. Consent banner text, policy link,
+  button labels and offered categories now use validated configuration with
+  localized fallbacks. A conditional CCPA opt-out control and CSRF-protected
+  writer are present on the privacy page. The `/server/preferences` page now uses one CSRF-protected form for theme, language, granular consent, and the conditional CCPA control, with Save/Cancel and a native Reset popover. Reset clears guest preference, consent, CCPA, and build cookies and sends `Clear-Site-Data: "storage"`; owner and CSRF credentials remain. The shared route retains the header theme-toggle contract. `compliance.consent_updated` events now record the granular value, policy version, actor, and client IP in the audit log without touching owner-token last-used metadata. All nine analytics providers now generate CSP-compatible scripts behind granular analytics consent; the same-origin script endpoint returns 404 without consent and on onion/I2P hosts. Provider combinations are validated as a group during config-layer merges; invalid higher-layer settings warn and preserve the previous complete provider configuration. Consent audit identity now substitutes `tor` for loopback on onion-host requests and accepts a transport-attached circuit ID as `tor:{circuit_id}`. The Tor backend listener, PROXY-protocol parser, and exact configured-onion detection remain unfinished.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
-  all browser pages and controls for accessibility and mobile behavior.
+  all browser pages and controls for accessibility and mobile behavior. All
+  application `http.Error` responses now resolve translated messages from the
+  request locale; broader CLI and browser content parity remains open.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
   GraphQL behavior to match the complete route inventory.
 
