@@ -47,9 +47,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   inventory. The four lexical list endpoints now use the AI.md pagination
   contract (`page`, `limit`, `total`, `pages`), enforce its defaults and
   bounds, localize invalid-parameter errors, and declare the same contract in
-  OpenAPI with runtime and schema coverage. Error parity for protocol-specific
-  operations and the remaining API filtering, sorting, and rate-limit
-  contracts remains unfinished.
+  OpenAPI with runtime and schema coverage. Lexical lists now also expose
+  documented per-resource `sort` fields and `order=asc|desc`, apply stable
+  case-insensitive ordering before pagination, and reject unsupported sort
+  requests with localized validation errors. Error parity for protocol-specific
+  operations and the remaining API filtering and rate-limit contracts remains
+  unfinished.
 
 ## 2. Expand the verified lexical corpus
 
@@ -160,8 +163,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   live theme enhancement, and generated runtime CSS for accent contrast and
   toast durations. The homepage now places the shared GET search form in its
   hero, and search and dictionary filters use the shared form, filter, and
-  result patterns; pagination styles are cataloged but result paging is not
-  implemented. POST handlers remain available for Redirect/GET submissions.
+  result patterns; pagination styles are cataloged but server-rendered web
+  result paging is not implemented. API pagination is tracked under the API
+  contract above. POST handlers remain available for Redirect/GET submissions.
   Current submit buttons share the localized busy state, and the
   theme form replays a processed submit ID for ten minutes with a configurable
   cache cap. The shared patterns still need their complete state gallery and
