@@ -309,10 +309,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   Linked-token API update now supports validated rename and expiry changes;
   revoke marks a token permanently invalid while retaining its revoked list
   state. Both routes require the primary token and are documented in OpenAPI.
+  The confirmed primary-token API revoke validates the last four characters in
+  constant time and deletes the owner and token rows in one transaction.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
-  primary-token revoke, reserved system-owner/operator-token mapping,
+  owner-resource cascade counts, reserved system-owner/operator-token mapping,
   restore/link behavior, web token delivery, audit event integration for token
   operations, broader
   feature tables,
