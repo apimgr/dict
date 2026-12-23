@@ -44,9 +44,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   parity assertion. Every generated OpenAPI HTTP operation now documents
   canonical `405` method errors and `500` server errors unless it already has
   an explicit response definition, with test coverage across the route
-  inventory. Error parity for protocol-specific operations and the full API
-  response, pagination, filtering, sorting, and rate-limit contracts remains
-  unfinished.
+  inventory. The four lexical list endpoints now use the AI.md pagination
+  contract (`page`, `limit`, `total`, `pages`), enforce its defaults and
+  bounds, localize invalid-parameter errors, and declare the same contract in
+  OpenAPI with runtime and schema coverage. Error parity for protocol-specific
+  operations and the remaining API filtering, sorting, and rate-limit
+  contracts remains unfinished.
 
 ## 2. Expand the verified lexical corpus
 
