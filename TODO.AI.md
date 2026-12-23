@@ -320,8 +320,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   primary is masked as `adm_`; reveal, rotate, and revoke of that primary are
   rejected. Token audits for the operator's API token-management actions now
   identify `actor: operator`. Operator resource authorization, linked-token
-  audit attribution (`operator:{prefix}`), cookie restore, and the web token
-  page remain unfinished.
+  audit attribution (`operator:{prefix}`), cookie restore, and all state-changing
+  web token forms remain unfinished. The `/server/preferences/tokens` GET now
+  renders the responsive owner-token template in the shared page shell, reads
+  valid owner/operator cookies, lists masked token metadata, refreshes the
+  sliding cookie, and consumes a signed server-side one-use reveal cookie. A
+  plain GET test confirms the route does not issue a token; translations and
+  every POST action (issue, restore/merge, reveal, rotate, create, update,
+  revoke and forget) still need complete wiring.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
