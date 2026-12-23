@@ -315,10 +315,17 @@ and the first test/lint/build gates are not listed as unfinished work.
   credential-free token audit records; primary revocation records its owner
   event in the deletion transaction. Restore/merge and web-action audits remain
   unfinished.
+  SQLite now reserves the `system` owner on open, and `server.token` can list
+  that owner's linked tokens and create new linked tokens. Its synthetic
+  primary is masked as `adm_`; reveal, rotate, and revoke of that primary are
+  rejected. Token audits for the operator's API token-management actions now
+  identify `actor: operator`. Operator resource authorization, linked-token
+  audit attribution (`operator:{prefix}`), cookie restore, and the web token
+  page remain unfinished.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
-  owner-resource cascade counts, reserved system-owner/operator-token mapping,
+  owner-resource cascade counts, full system-owner/operator-token mapping,
   restore/link behavior, web token delivery, and broader
   feature tables,
   migrations, remote drivers, and the complete database implementation remain
