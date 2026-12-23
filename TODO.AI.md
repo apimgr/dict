@@ -455,9 +455,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   plain-line setup wizard with hidden token input, server and token validation,
   Save to configuration and Set as default choices, and the same persistence
   rules. Setup labels, prompts, instructions, and validation messages now have
-  entries in all six shipped locales. Live validation, TUI theme/mouse/Unicode
-  settings, terminal resize behavior, GUI artifact support,
-  and remaining client settings remain unfinished. The CLI does not print a
+  entries in all six shipped locales. TUI theme, mouse, and Unicode settings
+  now follow `cli.yml`, including `NO_COLOR`, terminal and locale capability
+  checks, and shared dark/light palettes. The TUI and setup wizard recalculate
+  layout on resize; the client menu and setup use compact layouts for small
+  terminals, enforce the documented minimum width, and support mouse selection
+  where enabled. Lookup results support keyboard and mouse-wheel scrolling. All
+  current interactive TUI labels and input validation messages have matching
+  keys in all six shipped locales. Live validation, GUI artifact support, and
+  remaining client settings remain unfinished. The CLI does not print a
   startup banner, as required.
 - [ ] Implement required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
