@@ -295,7 +295,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   write the winning `server.yml` or `server.d/` source and update durable task
   state; the running task loop applies those changes on config reload. Remaining
   scheduler work includes CAPTCHA challenge cleanup and other required task
-  handlers, audit, and failure notifications. Config reload now applies
+  handlers, audit, and failure notifications. The `healthcheck_self` task now
+  probes the API health route on the bound listener, respects the configured
+  base path, disables proxy use, accepts healthy and maintenance statuses, and
+  uses a fixed 10-second timeout. Config reload now applies
   task enablement, schedule, and timeout to future runs while in-flight runs
   retain their original timeout. Retry-enabled tasks now persist up to three
   exponential retries through `next_run`, deriving the consecutive attempt
