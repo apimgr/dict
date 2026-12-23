@@ -294,9 +294,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   hash and AES-256-GCM recovery copy, validates and records token use, and can
   reveal the encrypted value for its owner. SQLite linked-token issuance now
   validates scope and name and atomically enforces per-owner active-token
-  limits while persisting its hash and encrypted recovery copy. Token listing
-  now returns masked metadata with active/expired/revoked state and retains
-  expired/revoked rows for management. The versioned API primary-issuance
+  limits while persisting its hash and encrypted recovery copy. The versioned
+  API token-list route now requires a primary Bearer token, rejects linked
+  tokens with `403`, returns masked metadata with active/expired/revoked state,
+  and never returns raw credentials. Expired and revoked rows remain listed.
+  The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
   linked-token management routes, restore/link behavior, web token delivery,
