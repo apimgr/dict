@@ -296,8 +296,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   validates scope and name and atomically enforces per-owner active-token
   limits while persisting its hash and encrypted recovery copy. Token listing
   now returns masked metadata with active/expired/revoked state and retains
-  expired/revoked rows for management. Full linked-token reveal/rotate/update/
-  revoke operations, restore/link behavior,
+  expired/revoked rows for management. The versioned API primary-issuance
+  route now returns a no-store owner token, rejects an already valid bearer
+  credential with `409`, and consumes the strict rate limit. Full auth and
+  linked-token management routes, restore/link behavior, web token delivery,
   audit file integration, broader feature tables,
   migrations, remote drivers, and the complete database implementation remain
   unfinished.
