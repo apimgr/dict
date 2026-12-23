@@ -16,6 +16,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   Autodiscovery, the versioned API root, the unversioned health alias, the
   plain-text health route, GraphQL/OpenAPI aliases, and canonical archive
   errors are documented.
+  The machine-only `/api/v1/server/auth/check` now checks operator and owner
+  bearer credentials without updating token-use timestamps or returning the
+  credential; the route is strict-rate-limited and has handler coverage.
   MCP Streamable HTTP, bearer gating, OpenAPI-derived read tools, aliases,
   and help routes are implemented. Route-aware CORS now supports wildcard,
   disabled, explicit, DOMAIN, and trusted-proxy-learned origins, route-derived
@@ -54,9 +57,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   implemented. The general read, write, health, and global-burst rate limiter
   is wired into the HTTP middleware. Counters restore from SQLite at startup
   and flush every 30 seconds and on shutdown, but live enforcement remains
-  process-local. Strict limits now cover primary issue/revoke and
-  primary/linked reveal/rotate; route authorization beyond token management
-  and audit middleware remain
+  process-local. Strict limits now cover primary issue/revoke, browser restore,
+  primary and linked reveal/rotate, and their web form routes; route
+  authorization beyond token management and audit middleware remain
   incomplete. Client IP resolution honors only explicitly configured trusted
   proxies in the current implementation, follows the configured pinned header
   or AI.md's auto header order, walks X-Forwarded-For and RFC 7239 Forwarded
@@ -313,8 +316,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   constant time and deletes the owner and token rows in one transaction.
   API token issue, create, reveal, rotate, update, and revoke paths now persist
   credential-free token audit records; primary revocation records its owner
-  event in the deletion transaction. Web token actions still need localized
-  success/error states and audit-file integration beyond the SQLite mirror.
+  event in the deletion transaction. Web token actions now use localized
+  success/error states in every shipped locale; audit-file integration beyond
+  the SQLite mirror remains unfinished.
   SQLite now reserves the `system` owner on open, and `server.token` can list
   that owner's linked tokens and create new linked tokens. Its synthetic
   primary is masked as `adm_`; reveal, rotate, and revoke of that primary are
@@ -331,9 +335,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   merge moves the source primary and linked tokens transactionally, resolves
   name conflicts, enforces the linked-token cap, and writes `token.merged` in
   the same transaction. The dict project has no owner-owned mutable resources,
-  so merge and revoke report zero resources. Token labels currently use English text in non-English locales; full
-  translations and user-facing tests
-  for every web action remain unfinished.
+  so merge and revoke report zero resources. Expired one-use nonce rows are
+  pruned during later token-view consumption, but the scheduled `token_cleanup`
+  task is not wired. Token labels, notices, and preference copy now have
+  translated entries in all shipped locales; user-facing test coverage for
+  every web action remains unfinished.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
@@ -377,7 +383,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   live theme enhancement, and generated runtime CSS for accent contrast and
   toast durations. The homepage now places the shared GET search form in its
   hero, and search and dictionary filters use the shared form, filter, and
-  result patterns; pagination styles are cataloged but server-rendered web
+  result patterns; search controls now use the cataloged `.search-form-input`
+  class and component stylesheet selector. Pagination styles are cataloged but server-rendered web
   result paging is not implemented. API pagination is tracked under the API
   contract above. POST handlers remain available for Redirect/GET submissions.
   Current submit buttons share the localized busy state, and the
@@ -389,8 +396,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   Functional homepage component sections are not implemented; the current
   IDEA.md declares none. Consent controls and their checkbox contract,
   credential-safe copy controls, the feature-row class, complete component
-  stylesheet catalog and `/debug/components` gallery, required `X-Build`
-  API/SSE responses, and
+  stylesheet catalog and `/debug/components` gallery, and
   page recovery checks remain. The latest theme JavaScript contract also
   requires posting the CSRF-protected preference form with `fetch` before
   changing the live theme class; the theme toggle requirement is implemented.
@@ -409,9 +415,32 @@ and the first test/lint/build gates are not listed as unfinished work.
   flag/environment override, and debug environment override. Its output
   supports table, JSON, and plain modes. `cli.yml` now supplies the server
   timeout, output format and color, and debug defaults under the documented
-  precedence. Remaining client settings, token persistence and validation, and
-  the required TUI/GUI and command behavior remain unfinished. The CLI does not
-  print a startup banner, as required.
+  precedence. The `--config` profile/file selection now follows the configured
+  user config directory rules and keeps externally selected files read-only.
+  Writable profiles now receive a complete first-run `cli.yml` with documented
+  defaults and `0600` permissions; external read-only selections are not
+  created or changed.
+  Idempotent API GETs now retry network errors and only the documented
+  transient statuses, using configured retry count and exponential jittered
+  delay with `Retry-After` and the request deadline. Invalid retry counts,
+  retry delays, and request timeouts now fail as configuration errors.
+  The configured API version now selects both lookup routes and token checks;
+  invalid version syntax fails as a configuration error.
+  `defaults.lang` and the `--lang` default now follow the documented `LANG`
+  auto-detection behavior.
+  `--token`, `--token-file`, and `auth.token_file` selection plus server-side
+  validity checks and confirmed-valid `--token` persistence are now wired in.
+  The CLI now uses the specified connection, I/O, auth, and configuration exit
+  codes, lists those codes in help, and redacts a supplied token from error
+  responses. Focused
+  tests cover replacement decisions, token-file precedence, auth failures, and
+  unreachable servers.
+  IDEA.md limits CLI commands to public, read-only lexical lookups, so there is
+  currently no CLI operation that can return an issued owner token; the generic
+  owner-token capture rule has no triggering operation for this command set.
+  Complete token workflow coverage, remaining client settings, and the required
+  TUI/GUI and command behavior remain unfinished. The CLI does not print a
+  startup banner, as required.
 - [ ] Implement required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
   watchdog behavior, rollback, and minimum one-minute cache pruning interval.
