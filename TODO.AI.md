@@ -114,7 +114,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   OpenAPI schemas and filtering are not yet generated from route definitions.
   The optional `/healthz` alias now follows
   `healthz.root.enabled` (default false). Remaining health work includes
-  scheduler checks, shared cache use for token lookup, configured entry TTL,
+  shared cache use for token lookup, configured entry TTL,
   live cache reload, and Tor/I2P provider lifecycle data. Hourly request buckets
   are filtered against the rolling 24-hour window when a health snapshot is
   built, so no separate rolling-window refresh task is needed. Memory, Redis,
@@ -286,10 +286,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   expired one-use token-view records and purges idle owners with no recent token
   use when `token.idle_purge_days` is positive; it preserves the operator's
   system owner and active owners. The internal operator-authenticated
-  `/debug/scheduler` endpoint reports persisted task state. Remaining scheduler
-  work includes CAPTCHA challenge cleanup and the other required task handlers,
-  full interrupted-run recovery and bounded in-flight shutdown handling,
-  retries, runtime config reload, maintenance CLI, public health integration,
+  `/debug/scheduler` endpoint reports persisted task state. The maintenance CLI
+  now provides read-only `scheduler list`, `show`, and `history` views over
+  persisted state and runs enabled tasks under the same durable lock and history
+  contract as the server, refusing to overlap an active holder. Health now
+  reports a scheduler check from the runner's atomic heartbeat and fails when
+  the loop is absent, stale, or stopped. Remaining scheduler work includes
+  CAPTCHA challenge cleanup and the other required task handlers, config-backed
+  enable/disable commands, full interrupted-run recovery and bounded in-flight
+  shutdown handling, retries, and runtime config reload,
   audit, and failure notifications.
   Every-start environment precedence, the
   remaining credential migrations, and the SQLite
@@ -373,8 +378,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   name conflicts, enforces the linked-token cap, and writes `token.merged` in
   the same transaction. The dict project has no owner-owned mutable resources,
   so merge and revoke report zero resources. Expired one-use nonce rows are
-  pruned during later token-view consumption, but the scheduled `token_cleanup`
-  task is not wired. Token labels, notices, and preference copy now have
+  pruned by the scheduled `token_cleanup` task and during later token-view
+  consumption; the task also purges idle owners with no recent token use when
+  configured. CAPTCHA challenge cleanup is pending its database-backed
+  challenge store. Token labels, notices, and preference copy now have
   translated entries in all shipped locales; user-facing test coverage for
   every web action remains unfinished.
   The versioned API primary-issuance
