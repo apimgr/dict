@@ -97,7 +97,7 @@ file:
 |----------|---------|
 | `CONFIG_DIR`, `DATA_DIR`, `CACHE_DIR`, `LOG_DIR`, `BACKUP_DIR` | Select runtime directories; the matching flag takes precedence, followed by the environment variable, the `data.dir`, `cache.dir`, `log.dir`, or `backup.dir` setting where applicable, then the platform default. `CONFIG_DIR` has no file setting because it locates `server.yml`. |
 | `PID_FILE` | Select the PID file path. |
-| `DOMAIN` | Override the public host name. |
+| `DOMAIN` | Override public host names. Comma-separated entries are normalized by removing `http://` or `https://`, path, query, fragment, port, and trailing dot, then lowercasing and collapsing duplicates. Production accepts only non-IP host names with an ICANN public suffix and rejects development-only suffixes; development also accepts dotted development names and `localhost`. IP addresses, single-label names other than development `localhost`, overlay-network suffixes, other schemes, and user information are ignored with a warning. |
 | `LISTEN`, `PORT` | Override the HTTP bind address and port. |
 | `MODE`, `DEBUG` | Select application mode and debug behavior. |
 | `NO_COLOR`, `TERM` | Control terminal color and terminal capabilities. |
@@ -110,6 +110,21 @@ server does not apply generic environment overrides to arbitrary config keys.
 `CACHE_*` variables. These variables seed files only on the first run.
 An unsupported or malformed database URL is retained as rejected database
 configuration and never causes the default SQLite driver to be selected.
+
+## Base URL
+
+`server.baseurl` selects the path prefix mounted by the HTTP server. The
+default `/` serves routes at the root. For example, `server.baseurl: /dict`
+serves the homepage at `/dict/` and the API below `/dict/api/`. The `--baseurl`
+flag overrides the configured value for that process. Empty string and `/`
+both select the root. Values must be absolute path prefixes and cannot contain
+queries, fragments, backslashes, or traversal segments.
+
+For a reverse proxy that removes an external prefix before forwarding, the
+trusted proxy may send `X-Forwarded-Prefix`, `X-Forwarded-Path`, or
+`X-Script-Name`. The first valid header determines generated URLs for that
+request; the proxy remains responsible for forwarding the stripped request
+path to the corresponding application route.
 
 `NO_COLOR` disables colors and emojis whenever it is non-empty. On a TTY,
 `--color=on` may enable ANSI colors under `TERM=dumb`, but it never overrides
@@ -147,16 +162,29 @@ complete schema validation required by `AI.md`.
 |-----|------|---------|---------|
 | `server.address` | string | `[::]` | HTTP bind address. |
 | `server.port` | integer | Random unused port from `64000`–`64999` on hosts; `80` in application containers | HTTP bind port. The first-run selection is written to `server.yml` and reused on later starts. |
-| `server.pidfile` | boolean | `true` | Enable PID-file management. |
+| `server.pid` | boolean | `true` | Create and check the server PID file at startup. Containers and Windows skip PID-file management. |
 | `server.mode` | string | `production` | Application mode. |
+| `limit.read.requests` | integer | `120` | Read requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
+| `limit.read.window` | integer | `60` | Read rate-limit window in seconds (`1`–`86400`). |
+| `limit.write.requests` | integer | `10` | Write requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
+| `limit.write.window` | integer | `60` | Write rate-limit window in seconds (`1`–`86400`). |
+| `limit.health.requests` | integer | `120` | Health and status requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
+| `limit.health.window` | integer | `60` | Health rate-limit window in seconds (`1`–`86400`). |
+| `limit.global_burst` | integer | `240` | Absolute request ceiling per resolved client IP or valid configured operator Bearer credential across endpoint classes per minute. Valid range: `1`–`1000000`. |
+| `limit.strict.requests` | integer | `10` | Reserved limit for sensitive owner/token operations. The current application has no matching operations, so this setting is not enforced yet. Valid range: `1`–`1000000`. |
+| `limit.strict.window` | integer | `900` | Strict rate-limit window in seconds (`1`–`86400`). |
+| `limit.auth_failures.requests` | integer | `5` | Failed MCP authentication attempts allowed per resolved client IP in the configured window; after the limit, requests from that IP are rejected until the window falls below the limit. Valid range: `1`–`1000000`. |
+| `limit.auth_failures.window` | integer | `900` | Authentication failure window in seconds (`1`–`86400`). |
+| `limit.auth_failures.prefix_requests` | integer | `20` | Failed comparisons allowed per existing operator-token prefix across all IPs. Valid range: `1`–`1000000`. |
+| `limit.auth_failures.global_requests` | integer | `1000` | Failed MCP authentication attempts allowed server-wide. Valid range: `1`–`1000000`. |
 | `server.i18n.default_language` | string | `en` | Default interface locale. |
 | `server.i18n.available_languages` | list | `en`, `es`, `fr`, `de`, `it`, `ar` | Shipped interface locales. |
 | `server.branding.title` | string | `dict` | Application title. |
 | `server.branding.tagline` | string | `Self-hosted lexical reference` | Application tagline. |
 | `server.branding.content.privacy` | string | empty | Additional privacy-page text. |
 | `server.branding.content.terms` | string | empty | Operator terms-page text. |
-| `server.database.driver` | string | `sqlite` | Database driver selection. |
-| `server.database.url` | string | empty | Optional database connection URL. |
+| `server.database.driver` | string | `sqlite` | SQLite is the only available driver in this build; configured libSQL, PostgreSQL, MySQL/MariaDB, or MSSQL drivers are rejected at startup. |
+| `server.database.url` | string | empty | Optional SQLite file path or local `file:` URL; empty selects the default file under the data directory. |
 | `server.database.token` | string | empty | libSQL authentication token; store in `secrets.yml`. |
 | `server.cache.url` | string | empty | Optional cache connection URL. |
 | `server.cache.type` | string | `memory` | Cache type: `memory`, `none`, `valkey`, or `redis`. |
@@ -166,6 +194,15 @@ complete schema validation required by `AI.md`.
 | `server.cache.username` | string | empty | Cache ACL username. |
 | `server.cache.password` | string | empty | Cache credential; store in `secrets.yml`. |
 | `server.cache.tls` | boolean | `false` | Enable cache TLS. |
+| `server.cache.tls_skip_verify` | boolean | `true` | Accept an unverified cache certificate when TLS is enabled. |
+| `server.cache.tls_ca` | string | empty | CA file under the configuration `ssl/` directory. |
+| `server.cache.tls_cert` | string | empty | Client certificate file under the configuration `ssl/` directory. |
+| `server.cache.tls_key` | string | empty | Client key file under the configuration `ssl/` directory. |
+| `server.cache.pool_size` | integer | `10` | Maximum Redis/Valkey connections in the pool. |
+| `server.cache.min_idle` | integer | `2` | Minimum idle Redis/Valkey connections. |
+| `server.cache.timeout` | duration | `5s` | Redis/Valkey connection and operation timeout. |
+| `server.cache.prefix` | string | `dict:` | Namespace for cache keys. |
+| `server.cache.ttl` | duration | `1h` | Default TTL for cache entries without a content-specific TTL. Public API response entries use the fixed 30-second TTL. |
 | `server.notifications.email.smtp.host` | string | empty | SMTP host. |
 | `server.notifications.email.smtp.port` | integer | `587` | SMTP port. |
 | `server.notifications.email.smtp.username` | string | empty | SMTP username. |
@@ -190,8 +227,58 @@ complete schema validation required by `AI.md`.
 | `server.pages.contact.captcha` | boolean | `false` | Contact CAPTCHA setting. |
 | `server.pages.contact.success_message` | string | `Your message has been sent.` | Contact form success text. |
 | `server.forms.submit_cache_limit` | integer | `10000` | Maximum number of processed form submit IDs retained for ten-minute replay; `0` disables the cap. When full, new state-changing submissions receive `503` until expired entries are removed. |
+| `web.cors` | string | `*` | CORS policy: `*` allows any origin without credentials; an empty string disables CORS headers; `fqdn`, `remote`, and explicit HTTP(S) origins form a credentialed allow-list. Explicit lists also include `DOMAIN` origins and trusted-proxy origins after the configured sample threshold. |
+| `web.hsts.enabled` | boolean | `true` | Emit HSTS on HTTPS requests, including requests verified through a trusted HTTPS proxy. |
+| `web.hsts.max_age_seconds` | integer | `63072000` | HSTS lifetime in seconds, from `1` through `63072000`. |
+| `web.hsts.include_subdomains` | boolean | `true` | Add `includeSubDomains` to HSTS. |
+| `web.hsts.preload` | boolean | `true` | Add `preload` to HSTS. |
+| `web.csp.reports_enabled` | boolean | `true` | Process valid CSP violation reports sent to the API report endpoint. |
+| `web.csp.reports_sample_rate` | number | `1.0` | Fraction of valid CSP violation reports logged, from `0.0` through `1.0`. |
+| `web.csp.enabled` | boolean | `true` | Emit a CSP response header. |
+| `web.csp.mode` | string | `enforce` | `enforce` or `report-only`; development mode always uses report-only. |
+| `web.csp.directives.*` | string | Per-directive CSP defaults | Replace a directive's source list. Values cannot contain semicolons or header control characters. `connect-src`, `frame-ancestors`, and `form-action` also include resolved server origins. |
+| `web.headers.nel_enabled` | boolean | `true` | Emit Network Error Logging headers when an absolute reporting URL resolves. |
+| `web.headers.nel_max_age_seconds` | integer | `2592000` | NEL policy lifetime in seconds. |
+| `web.headers.nel_include_subdomains` | boolean | `true` | Include subdomains in NEL policy. |
+| `web.headers.nel_sample_rate` | number | `1.0` | NEL failure sampling fraction, from `0.0` through `1.0`. |
+| `web.reports.rate_limit_per_minute` | integer | `60` | Refill rate for the in-process token bucket shared by browser-report endpoints, per resolved client IP. Valid range: `1`–`100000`. The bucket resets on restart and is not shared between server instances. |
+| `web.reports.rate_limit_per_ip_burst` | integer | `10` | Capacity for the in-process browser-report token bucket, per resolved client IP. Valid range: `1`–`100000`. |
+| `proxy.trusted` | list | empty | Explicit trusted proxy IP addresses or CIDRs. Hostnames are rejected. In the current implementation, no loopback, private, link-local, or listener-subnet range is trusted implicitly; forwarded headers from any peer not listed here are ignored. AI.md also requires implicit trusted ranges, which remain unimplemented. |
+| `proxy.ip_header` | string | `auto` | Client-IP header policy: `auto` tries `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, then `X-Client-IP`; a valid header name pins resolution to only that header. `X-Forwarded-For` and RFC 7239 `Forwarded` chains are walked right to left until the first untrusted hop; other headers provide one address. Invalid auto headers fall through to the next header, while an invalid pinned header falls back to the TCP peer. IPv4-mapped IPv6 addresses are normalized. |
+| `url_detection.learning` | boolean | `true` | Learn forwarded origins only from trusted proxy peers. |
+| `url_detection.min_samples` | integer | `3` | Trusted requests for a host required before the forwarded origin is learned; valid range `1`–`1000`. |
+| `url_detection.sample_window` | duration | `5m` | Time window for trusted host samples; valid range `1m`–`24h`. |
+| `url_detection.log_changes` | boolean | `true` | Log when a trusted-proxy host is learned. |
+| `url_detection.live_reload` | boolean | `true` | Apply learned origins to request-time CORS decisions without restart. |
 | `dictd.address` | string | `[::]` | DICT listener address. |
 | `dictd.port` | integer | `2628` | DICT listener port. |
+
+HTTP read, write, health, and global-burst limits are always active for
+requests other than `OPTIONS` and the browser-report endpoints. The limiter
+uses weighted sliding windows and HMAC-derived keys based on the persistent
+SQLite `app_secrets.installation_secret`. Counters restore from SQLite at
+startup and flush every 30 seconds and on shutdown; live enforcement remains
+process-local and counters are not shared between server instances. Entries
+are pruned opportunistically after the general map exceeds 100,000 entries;
+entries older than 48 hours are removed. A valid
+configured operator Bearer credential selects a token-scoped counter; other
+requests use the resolved client IP. Failed MCP authentication is counted per
+client IP and also uses token-prefix and server-wide failure budgets. The
+browser-report endpoints bypass the general limiter and use their separate
+per-IP in-process token bucket, which prunes entries older than one hour only
+when the report map reaches 10,000 entries. Any non-report request rejected by
+the general limiter currently receives the canonical JSON `429` error, even
+when the request targeted an HTML page. `limit.strict.*` is accepted by
+configuration but not enforced because the corresponding owner/token
+operations do not yet exist. Durable database counters, external cache
+integration, strict-operation enforcement, and shared report-bucket storage
+remain unfinished. Startup opens the SQLite store with separate bounded read
+and write handles and creates only `server_state`, `rate_limits`, and
+`app_secrets` idempotently. The installation secret is created once and
+retained in `app_secrets`. Rate-limit counters are persisted in `rate_limits`,
+but shared external-cache enforcement and strict-operation limits are not yet
+implemented. The full AI.md schema, remote database drivers, and cached health
+probes are not implemented.
 
 ## Permissions and reload
 

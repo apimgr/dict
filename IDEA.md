@@ -78,6 +78,8 @@ sections: []
 
 All project-defined HTTP API routes are public and read-only. Lexical lookup responses identify the source database for returned entries.
 
+Ordinary JSON API routes also support explicit `Accept: text/plain`, HTTP-tool text detection, and `.txt` aliases with the same request parameters. An explicit JSON Accept range takes precedence over text detection; GraphQL and MCP keep their protocol formats, and source archives remain binary with no `.txt` form.
+
 | Method | Path | Auth | Purpose | GraphQL field | Request / response summary |
 |--------|------|------|---------|---------------|----------------------------|
 | `GET` | `/api/autodiscover` | Public, machine-oriented | Identify this server for compatible clients | `-` | Returns the project name and version, current API version, available CLI versions, and public server origins. |

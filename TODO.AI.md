@@ -17,21 +17,115 @@ and the first test/lint/build gates are not listed as unfinished work.
   plain-text health route, GraphQL/OpenAPI aliases, and canonical archive
   errors are documented.
   MCP Streamable HTTP, bearer gating, OpenAPI-derived read tools, aliases,
-  and help routes are implemented. Remaining work includes full own-origin and
-  CORS allow-list resolution plus authorization, limit, and audit middleware
-  integration. Health now returns ordered project/build/runtime metadata,
+  and help routes are implemented. Route-aware CORS now supports wildcard,
+  disabled, explicit, DOMAIN, and trusted-proxy-learned origins, route-derived
+  preflight methods, the specified browser headers and credentials behavior,
+  and validated policy, proxy, and sampling settings. CSP `connect-src` now
+  includes configured DOMAIN origins and validated trusted-proxy learned
+  origins on the shared response policy, health page, and API documentation.
+  CSP resource directives now follow AI.md's baseline, with conditional
+  `upgrade-insecure-requests` for TLS and trusted HTTPS proxy requests. The
+  MCP own-origin check matches configured public HTTPS origins, direct listener
+  scheme and port, exact trusted-proxy learned origins, inferred wildcard
+  scheme and port, node identity only when `DOMAIN` is empty, and explicit CORS
+  origins; it never accepts request Host as proof of ownership. Autodiscovery
+  and llms.txt reject untrusted request Host values and permit configured,
+  learned, or node-identity hosts only. The shared URL resolver now builds request-aware
+  and startup URLs, validates trusted-proxy host/proto/port/prefix data, strips
+  default ports, and feeds OpenAPI, MCP help, llms.txt, and the startup banner.
+  Configured base-path dispatch updates on configuration reload and the page
+  shell, health, Swagger, GraphiQL, forms, assets, discovery URLs, and service
+  worker use the resolved prefix. DOMAIN entries now normalize and deduplicate
+  before runtime use. Trusted-proxy learning skips multiple explicit DOMAIN
+  entries and, for one configured domain, learns only subdomains after the
+  sample threshold. Public-suffix-aware wildcard inference now applies to
+  configured and trusted-proxy-learned hosts for own-host URL resolution and
+  MCP own-origin checks; inferred wildcards remain excluded from CORS.
+  Production and development `DOMAIN` FQDN validation now follows the public
+  suffix and dev-only TLD rules. Own-origin checks for any future WebSocket
+  routes and Tor/I2P origin coverage remain unfinished.
+  Configurable CSP directives,
+  enabled and report-only modes, CSP report routing, and the Reporting-Endpoints,
+  Report-To, and NEL headers are now wired to the configured base URL and
+  trusted request resolver. NEL sampling and policy settings apply at runtime.
+  Development mode now forces CSP report-only even when configuration requests
+  enforcement. Browser-report endpoints have a separate per-IP in-process
+  token bucket; shared cache storage and cross-instance coordination are not
+  implemented. The general read, write, health, and global-burst rate limiter
+  is wired into the HTTP middleware. Counters restore from SQLite at startup
+  and flush every 30 seconds and on shutdown, but live enforcement remains
+  process-local; strict
+  operation limits are configured but unused because owner/token operations
+  are not implemented. Route authorization and audit middleware remain
+  incomplete. Client IP resolution honors only explicitly configured trusted
+  proxies in the current implementation, follows the configured pinned header
+  or AI.md's auto header order, walks X-Forwarded-For and RFC 7239 Forwarded
+  chains from the nearest hop, and normalizes addresses with netip (including
+  IPv4-mapped IPv6, ports, brackets, and zones). AI.md additionally requires
+  implicit trusted loopback/private/link-local/listener-subnet ranges; those
+  are not implemented. Proxy trust and client resolution share this code
+  across URL/CORS, reporting, and rate limiting. Required client-IP vectors
+  now pass; shared external-cache enforcement is implemented for ordinary and
+  failed-authentication limits, while scheduled/shared retention remains
+  unfinished. The general limiter prunes stale counters only when its map
+  exceeds 100,000 entries, and the report limiter prunes only when its map
+  reaches 10,000 entries.
+  Health now returns
+  ordered project/build/runtime metadata,
   status, feature and data-check shapes, live process-local request counters,
   compact uptime, localized HTML/text/JSON/GraphQL output, formatted frontend
   check/stat sections, and the 30-second refresh countdown with pause control.
   Health negotiation now follows AI.md's exact explicit-media-type priority,
   including q=0 and quality-order edge cases, and applies the documented
-  browser, CLI, text-browser, and HTTP-tool fallbacks. General API `.txt`
-  aliases and the route-model text serializer remain unfinished.
+  browser, CLI, text-browser, and HTTP-tool fallbacks. Ordinary JSON API routes
+  now share text negotiation, generated `.txt` aliases, and an ordered JSON text
+  serializer; GraphQL and MCP stay protocol-native and binary archives reject
+  `.txt`. A validated `Route` registry now mounts standard and debug routes,
+  generates eligible `.txt` API aliases, supplies llms.txt endpoint inventory,
+  and provides method/message/primary metadata to text negotiation. Trailing
+  slash paths now redirect with 301 and stay out of the route inventory and
+  OpenAPI. Autodiscovery and the versioned API root, both JSON health routes,
+  dictionary list/definition/match/entry routes, homepage, and localized
+  about/help/privacy/terms/contact and MCP-help APIs now declare typed
+  request and response models in the registry; their JSON OpenAPI
+  query/response schemas derive from those models. Binary archive media type
+  and response schema also derive from its route declaration. Other route
+  models and primary-value declarations are not yet owned by route definitions,
+  and the full OpenAPI inventory is not generated from the registry.
+  Both required llms.txt aliases now serve a sorted endpoint inventory from
+  the route registry, capabilities, MCP Bearer requirements, and configured public
+  and security contacts. `web.llms.include_endpoints`, `include_schemas`, and
+  validated `custom_sections` control output; custom HTML is escaped, unsafe
+  links are removed, and HTTPS and relative links remain. Schema details still
+  come from OpenAPI; OpenAPI route metadata has registry parity coverage but
+  OpenAPI schemas and filtering are not yet generated from route definitions.
   The optional `/healthz` alias now follows
   `healthz.root.enabled` (default false). Remaining health work includes
-  database-persisted counters and scheduled rolling-window refresh, real
-  database/cache/disk/scheduler checks, maintenance/restart/shutdown state,
-  and Tor/I2P provider lifecycle data. Browser-level coverage for refresh and
+  scheduled rolling-window refresh, scheduler checks, shared cache use for
+  token lookup, configured entry TTL, live cache reload, and Tor/I2P provider
+  lifecycle data. Memory, Redis, and Valkey clients now initialize from the
+  connection and TLS settings; cache health probes run every 30 seconds and
+  outages report degraded status without exposing backend details. Ordinary
+  request rate limits now use atomic Redis/Valkey weighted-window updates, and
+  a cache outage switches them to SQLite-seeded local counters while exposing
+  `features.cache.fallback` and degraded health. The fallback stays local until
+  restart to avoid resuming against stale shared counters. Failed-authentication
+  counters also use the atomic shared backend. Public API GET and HEAD responses
+  now cache for 30 seconds by method, path, sorted query, negotiated format,
+  and language; authorization, owner/session cookies, binary and protocol
+  routes, errors, and private/no-store responses are excluded. Owner token
+  lookup caching, cache recovery without restart, and general cache operations
+  using the configured entry TTL remain unfinished. The
+  data-volume check now creates/removes a private
+  probe file, checks available space against 64 MiB, refreshes every 30 seconds,
+  and exposes only cached status. Request totals and hourly 24-hour buckets
+  restore from SQLite and flush every 30 seconds and on shutdown. Database
+  health queries both SQLite handles every 30 seconds with per-query deadlines
+  and serves the cached public status without probing from requests.
+  Maintenance state now publishes retry progress; restart-required config
+  changes are compared with startup settings and reported with safe translated
+  reason groups in JSON, GraphQL, API text, frontend text, and HTML. Graceful
+  shutdown has health status precedence. Browser-level coverage for refresh and
   pause behavior remains unfinished.
   Server-wide Request ID handling now validates UUID v4 IDs from
   `X-Request-ID`, `X-Correlation-ID`, or `X-Trace-ID` in priority order,
@@ -86,27 +180,71 @@ and the first test/lint/build gates are not listed as unfinished work.
   source backup.
   The operator guide documents this implemented subset; its full key reference
   is unfinished.
-- [ ] Complete remaining server flags and workflows: baseurl, service
-  install/control, daemon mode, first-run setup, and maintenance/update
+- [ ] Complete remaining server flags and workflows: service install/control,
+  daemon mode, first-run setup, and maintenance/update
   commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
   Mode/debug precedence and aliases, directory flags and precedence,
   Unix PID creation/stale detection/identity checks/cleanup, container and
-  Windows PID skips, and the local HTTP/DICT status probe are implemented;
+  Windows PID skips, and the local HTTP/DICT status probe are implemented. PID
+  enablement now uses AI.md's canonical `server.pid` key, and legacy
+  `server.pidfile` values are rewritten with an exact `.bak` backup while
+  preserving canonical-key precedence. The
+  `--status` command now prints its health report and DICT listener result to
+  stdout, returning an error for degraded, unhealthy, or unreachable state;
   the first-run HTTP port now selects and persists an unused 64000–64999 port
   outside application containers (port 80 inside them), including valid
   first-run `--port` and `PORT` overrides. Finish dual-port handling, port
   migration for existing incomplete config, PID ownership/platform status
-  details, and full signal-handler behavior.
+  details, persistent migration of legacy config keys, child-process shutdown,
+  and buffered log flushing. Shutdown now closes both listeners before draining,
+  waits for active DICT connections within the 30-second deadline, force-closes
+  HTTP connections on timeout, flushes rate counters within five seconds, closes
+  the database before removing the PID file, and logs failures in order. Unix
+  termination handling includes SIGTERM, SIGINT, SIGQUIT,
+  Linux SIGRTMIN+3, SIGHUP ignore, and SIGUSR1/SIGUSR2 hooks; health checks
+  return 503 after shutdown begins, and HTTP shutdown drains for the specified
+  30-second request timeout. `server.baseurl` configuration,
+  the `--baseurl` override, trusted forwarded-prefix URL generation, and
+  request-time route dispatch are implemented.
 - [ ] Complete security, logging, health, limits, database/cache connection
-  handling, maintenance behavior, time-zone handling, NEL sampling, and
-  operator documentation required by `AI.md`. The `DB_*` and `CACHE_*`
+  handling, maintenance behavior, time-zone handling, and
+  operator documentation required by `AI.md`. Common HTTP middleware now
+  emits the specified default frame, XSS, isolation, cross-domain, origin-agent,
+  and permissions policy headers, plus HSTS for TLS and trusted HTTPS proxy
+  requests. HSTS is now configured by `web.hsts.enabled`,
+  `web.hsts.max_age_seconds`, `web.hsts.include_subdomains`, and
+  `web.hsts.preload`, and changes apply on configuration reload. CSP directives,
+  enforce/report-only mode, CSP report routing, Reporting API response headers,
+  and NEL sampling now apply at runtime. The canonical
+  `/api/v1/server/reports/{name}` POST route now validates report names and
+  media types, caps bodies at 1 MiB, silently discards malformed bodies,
+  returns empty 204 responses for accepted media, sanitizes CSP blocked URIs,
+  logs sanitized violation fields, and applies a shared per-IP in-process
+  token bucket with bounded identity state. Configured sampling and limits
+  apply on reload. Ordinary HTTP requests now use an always-on HMAC-keyed
+  weighted-window limiter by client and endpoint class, with configurable
+  read, write, health, and global limits; standard 429 responses include
+  `Retry-After`, a localized canonical error, and OpenAPI coverage. The
+  counters restore from SQLite and flush every 30 seconds and on shutdown; the
+  HMAC key uses the persistent `installation_secret` in SQLite `app_secrets`.
+  Read/write/health/global and failed-authentication limits use atomic shared Redis/Valkey
+  counters; on cache failure they use the SQLite-seeded local counters and
+  remain degraded until restart. Cache recovery without restart and
+  strict-operation budgets remain unfinished. The MCP
+  endpoint now enforces per-IP failed-authentication
+  lockout and shared token-prefix/server-wide failure budgets. The complete
+  AI.md conditional security-header matrix and browser validation remain
+  unfinished. The `DB_*` and `CACHE_*`
   first-run seed values and credential-only `secrets.yml` filtering are in
   place; Unix-socket `CACHE_HOST` is stored separately from its username,
   password, and database, and ignores `CACHE_PORT`; the DB_HOST/DB_TOKEN
   mapping is aligned. DICT database operations now receive a command-scoped
   timeout context, and the timeout response gets a fresh bounded write
-  deadline. Database schema type mapping and the post-2038 timestamp
-  round-trip remain unimplemented with the database layer. Malformed
+  deadline. The SQLite store now provides bounded read/write handles, WAL,
+  transaction retries, idempotent creation of `server_state`, `rate_limits`,
+  and `app_secrets`, and persistent `installation_secret` storage. The complete
+  AI.md schema, remote database drivers, schema type mapping, and post-2038
+  timestamp round-trip remain unimplemented. Malformed
   `server.token` and unreadable `secrets.yml` now keep startup available and
   fail operator authentication closed; health reports `server_token_invalid`
   and `secrets_unreadable`, including unreadable secrets after reload.
@@ -116,15 +254,30 @@ and the first test/lint/build gates are not listed as unfinished work.
   event is pending the audit store. Every-start environment precedence, the
   remaining credential migrations, and the SQLite
   mirror's outage journal, replay, conflict handling, and recovery sync remain.
-  SQLite URL resolution
-  to a plain path, query rejection, transaction rollback guarantees, and
+  SQLite URL resolution to a plain path and query rejection are implemented.
+  Full transaction rollback guarantees and
   root privilege dropping before CLI/maintenance writes are also unimplemented;
   only binary replacement during `--update yes` or the install step of
   `--maintenance update` may stay root; all other update and maintenance work
-  must drop to the service user. The current app has no database write helper
-  or maintenance command yet. When server logging is added, retain real client
+  must drop to the service user. The SQLite store has a transaction write
+  helper, but no maintenance command or app-level persistence workflows yet.
+  When SQLite cannot open or initialize `installation_secret`, startup now
+  continues with both listeners available, marks public health as
+  `maintenance`, and reports the database check as `error`; it uses a
+  process-local random limiter key while persistence is unavailable. SQLite
+  recovery retries at the configured interval (30 seconds by default), honors
+  the configured attempt cap, reloads the persistent secret and rate-limit
+  counters, and clears maintenance after the database and schema recover.
+  Health now includes a fixed public-safe
+  maintenance reason, localized message, start time, retry count, and last/next
+  retry timestamps across JSON, API text, GraphQL, and the frontend HTML/text.
+  Remote-driver recovery, a continuously refreshed database health probe,
+  durable request counters, pending-restart guidance, and maintenance audit and
+  notification behavior remain unfinished. Invalid `DATABASE_DIR` syntax now
+  logs one warning and falls back to the default directory.
+  When server logging is added, retain real client
   IPs in server records and never send the raw address to a third party.
-- [ ] Implement the owner and token persistence/UI workflow required by
+- [ ] Complete the owner and token persistence/UI workflow required by
   `AI.md`, including restore-with-link as one database transaction: move the
   current owner's resources, relink its tokens and primary token, resolve
   per-owner uniqueness conflicts, enforce the linked-token limit atomically,
@@ -134,15 +287,30 @@ and the first test/lint/build gates are not listed as unfinished work.
   only by its creating startup banner; the token line is inside every banner
   layout. The health endpoint reports `server_token_invalid` and
   `secrets_unreadable` configuration reasons.
-  Owner-token persistence and the database implementation remain absent.
+  SQLite now creates the AI.md core server-state, rate-limit, app-secret,
+  audit-mirror, scheduler, backup, update-check, owner, and token tables with
+  their declared indexes and active-primary uniqueness constraint. Owner-token
+  primary issuance now generates the required random value, stores its SHA-256
+  hash and AES-256-GCM recovery copy, validates and records token use, and can
+  reveal the encrypted value for its owner. SQLite linked-token issuance now
+  validates scope and name and atomically enforces per-owner active-token
+  limits while persisting its hash and encrypted recovery copy. Token listing
+  now returns masked metadata with active/expired/revoked state and retains
+  expired/revoked rows for management. Full linked-token reveal/rotate/update/
+  revoke operations, restore/link behavior,
+  audit file integration, broader feature tables,
+  migrations, remote drivers, and the complete database implementation remain
+  unfinished.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
-  use and actual color application across commands are unfinished. The server
-  and CLI now share the localized banner renderer and width-based layouts,
-  including tested narrow-terminal wrapping that preserves long URLs;
-  finish cross-platform terminal-width detection and resize-watcher integration,
-  synchronization with a shared console logger, and overlay and SMTP startup
-  integration.
+  use and complete color application across commands are unfinished; client
+  table headers now use ANSI only when the shared TTY/NO_COLOR policy enables
+  color. The server
+  uses the localized shared banner renderer and width-based layouts, including
+  tested narrow-terminal wrapping that preserves long URLs; the CLI emits no
+  startup banner, as required. Finish cross-platform terminal-width detection
+  and resize-watcher integration, synchronization with a shared console logger,
+  and overlay and SMTP startup integration.
 - [ ] Complete provider CI/test/release workflows after all implementation
   gates and workflow requirements are satisfied. Expand tests to the new
   spec-driven contract: every observable ordered sequence, checklist behavior,
@@ -159,8 +327,11 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Finish search and entry behavior required by `AI.md`.
 - [ ] Complete the shared template shell, navigation current-page and drawer
   behavior, remaining preferences/cookie controls, and CSS catalog/layer lint
-  required by the latest `AI.md`. The localized homepage API/HTML contract now
-  includes the configured search action and an empty section list; the
+  required by the latest `AI.md`. The router and the shared page path helper
+  now honor `server.baseurl`; browser layout and JavaScript state coverage
+  remain unfinished. The localized
+  homepage API/HTML contract now includes the configured search action and an
+  empty section list; the
   public-page service-worker cache, retry, variant, fallback, and update
   behavior includes one shared timeout budget for both navigation attempts.
   The theme preference form now uses CSRF validation, a no-JS POST fallback,
@@ -192,13 +363,16 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 5. Complete the client application
 
 - [ ] Implement the required first-run setup and interactive TUI/GUI behavior,
-  remaining configuration and complete CLI command/flag contract,
-  including exactly `DICT_SERVER_PRIMARY`, `DICT_SERVER_TIMEOUT`, `DICT_TOKEN`,
-  `DICT_OUTPUT_FORMAT`, `DICT_OUTPUT_COLOR`, and `DICT_DEBUG` as client
-  environment overrides; do not add a generic `DICT_*` mapping. The client
+  remaining configuration and complete CLI command/flag contract. The client
   now checks candidates through `/api/autodiscover`, falls back through
-  configured sources, prompts interactively when needed, and prints the shared
-  startup banner in interactive mode.
+  configured sources, prompts interactively when needed, and applies the
+  documented request timeout and token environment variables, output format
+  flag/environment override, and debug environment override. Its output
+  supports table, JSON, and plain modes. `cli.yml` now supplies the server
+  timeout, output format and color, and debug defaults under the documented
+  precedence. Remaining client settings, token persistence and validation, and
+  the required TUI/GUI and command behavior remain unfinished. The CLI does not
+  print a startup banner, as required.
 - [ ] Implement required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
   watchdog behavior, rollback, and minimum one-minute cache pruning interval.
