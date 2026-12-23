@@ -295,8 +295,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   write the winning `server.yml` or `server.d/` source and update durable task
   state; the running task loop applies those changes on config reload. Remaining
   scheduler work includes CAPTCHA challenge cleanup and other required task
-  handlers, full interrupted-run recovery and bounded in-flight shutdown,
-  retries, schedule/timeout reload, audit, and failure notifications.
+  handlers, retries, audit, and failure notifications. Config reload now applies
+  task enablement, schedule, and timeout to future runs while in-flight runs
+  retain their original timeout. Shutdown timeout now atomically clears this
+  runner's locks, records interrupted history, and leaves failure counts and
+  prior errors unchanged; task deadline expiry uses the same interrupted state.
+  Startup now transactionally recovers unlocked, own-node, stale, and dead CLI
+  runs, records interrupted history for running tasks, preserves failure state,
+  leaves live foreign-node and CLI holders untouched, and normalizes unknown
+  legacy statuses only when their lock is recoverable.
   Every-start environment precedence, the
   remaining credential migrations, and the SQLite
   mirror's outage journal, replay, conflict handling, and recovery sync remain.
