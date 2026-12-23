@@ -54,9 +54,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   implemented. The general read, write, health, and global-burst rate limiter
   is wired into the HTTP middleware. Counters restore from SQLite at startup
   and flush every 30 seconds and on shutdown, but live enforcement remains
-  process-local; strict
-  operation limits are configured but unused because owner/token operations
-  are not implemented. Route authorization and audit middleware remain
+  process-local. Strict limits now cover primary issue/revoke and
+  primary/linked reveal/rotate; route authorization beyond token management
+  and audit middleware remain
   incomplete. Client IP resolution honors only explicitly configured trusted
   proxies in the current implementation, follows the configured pinned header
   or AI.md's auto header order, walks X-Forwarded-For and RFC 7239 Forwarded
@@ -311,12 +311,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   state. Both routes require the primary token and are documented in OpenAPI.
   The confirmed primary-token API revoke validates the last four characters in
   constant time and deletes the owner and token rows in one transaction.
+  API token issue, create, reveal, rotate, update, and revoke paths now persist
+  credential-free token audit records; primary revocation records its owner
+  event in the deletion transaction. Restore/merge and web-action audits remain
+  unfinished.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
   owner-resource cascade counts, reserved system-owner/operator-token mapping,
-  restore/link behavior, web token delivery, audit event integration for token
-  operations, broader
+  restore/link behavior, web token delivery, and broader
   feature tables,
   migrations, remote drivers, and the complete database implementation remain
   unfinished.
