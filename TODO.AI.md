@@ -301,8 +301,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
-  linked-token management routes, restore/link behavior, web token delivery,
-  audit file integration, broader feature tables,
+  linked-token management routes beyond create and list, reserved
+  system-owner/operator-token mapping, restore/link behavior, web token
+  delivery, audit file integration, broader
+  feature tables,
   migrations, remote drivers, and the complete database implementation remain
   unfinished.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
