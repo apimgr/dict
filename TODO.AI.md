@@ -60,13 +60,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   process-local. Strict limits now cover primary issue/revoke, browser restore,
   primary and linked reveal/rotate, and their web form routes; route
   authorization beyond token management and audit middleware remain
-  incomplete. Client IP resolution honors only explicitly configured trusted
-  proxies in the current implementation, follows the configured pinned header
-  or AI.md's auto header order, walks X-Forwarded-For and RFC 7239 Forwarded
-  chains from the nearest hop, and normalizes addresses with netip (including
-  IPv4-mapped IPv6, ports, brackets, and zones). AI.md additionally requires
-  implicit trusted loopback/private/link-local/listener-subnet ranges; those
-  are not implemented. Proxy trust and client resolution share this code
+  incomplete. Client IP resolution trusts AI.md's implicit loopback, private,
+  link-local, and configured-listener subnet ranges plus explicitly configured
+  proxies. It follows the configured pinned header or AI.md's auto header
+  order, walks X-Forwarded-For and RFC 7239 Forwarded chains from the nearest
+  hop, and normalizes addresses with netip (including IPv4-mapped IPv6, ports,
+  brackets, and zones). Proxy trust and client resolution share this code
   across URL/CORS, reporting, and rate limiting. Required client-IP vectors
   now pass; shared external-cache enforcement is implemented for ordinary and
   failed-authentication limits, while scheduled/shared retention remains
@@ -383,9 +382,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   live theme enhancement, and generated runtime CSS for accent contrast and
   toast durations. The homepage now places the shared GET search form in its
   hero, and search and dictionary filters use the shared form, filter, and
-  result patterns; search controls now use the cataloged `.search-form-input`
-  class and component stylesheet selector. Pagination styles are cataloged but server-rendered web
-  result paging is not implemented. API pagination is tracked under the API
+  result patterns; search controls use the cataloged `.search-form-input`
+  class and component stylesheet selector. Server-rendered search results now
+  use the standard page and limit contract, preserve query filters in localized
+  previous/next links, and report the total result count. Pagination now has
+  numbered links (up to seven), gap ellipses, current-page state, and disabled
+  Previous/Next controls at the boundaries. Lookup no longer truncates shared
+  definition results before API or web pagination. API
+  pagination is tracked under the API
   contract above. POST handlers remain available for Redirect/GET submissions.
   Current submit buttons share the localized busy state, and the
   theme form replays a processed submit ID for ten minutes with a configurable
@@ -438,8 +442,22 @@ and the first test/lint/build gates are not listed as unfinished work.
   IDEA.md limits CLI commands to public, read-only lexical lookups, so there is
   currently no CLI operation that can return an issued owner token; the generic
   owner-token capture rule has no triggering operation for this command set.
-  Complete token workflow coverage, remaining client settings, and the required
-  TUI/GUI and command behavior remain unfinished. The CLI does not print a
+  The default interactive terminal path now uses the required Bubble Tea v2
+  full-screen menu, with views for each current server-facing CLI command and
+  keyboard navigation through query fields and results. `TERM=dumb` and
+  non-terminal test streams retain the line-oriented fallback. TUI submission
+  validation rejects missing and oversized lookup fields and unsupported match
+  strategies. `display.mode` now validates and honors `auto`, `tui`, and the
+  unavailable `gui` mode; `tui.enabled: false` keeps no-argument launches
+  CLI-only. The Bubble Tea first-run setup now accepts and checks a server URL,
+  optionally validates a token, and offers profile persistence plus setting
+  the default server. `TERM=dumb` and terminals narrower than 40 columns now use a
+  plain-line setup wizard with hidden token input, server and token validation,
+  Save to configuration and Set as default choices, and the same persistence
+  rules. Setup labels, prompts, instructions, and validation messages now have
+  entries in all six shipped locales. Live validation, TUI theme/mouse/Unicode
+  settings, terminal resize behavior, GUI artifact support,
+  and remaining client settings remain unfinished. The CLI does not print a
   startup banner, as required.
 - [ ] Implement required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
