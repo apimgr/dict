@@ -291,11 +291,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   persisted state and runs enabled tasks under the same durable lock and history
   contract as the server, refusing to overlap an active holder. Health now
   reports a scheduler check from the runner's atomic heartbeat and fails when
-  the loop is absent, stale, or stopped. Remaining scheduler work includes
-  CAPTCHA challenge cleanup and the other required task handlers, config-backed
-  enable/disable commands, full interrupted-run recovery and bounded in-flight
-  shutdown handling, retries, and runtime config reload,
-  audit, and failure notifications.
+  the loop is absent, stale, or stopped. The CLI's `enable`/`disable` commands
+  write the winning `server.yml` or `server.d/` source and update durable task
+  state; the running task loop applies those changes on config reload. Remaining
+  scheduler work includes CAPTCHA challenge cleanup and other required task
+  handlers, full interrupted-run recovery and bounded in-flight shutdown,
+  retries, schedule/timeout reload, audit, and failure notifications.
   Every-start environment precedence, the
   remaining credential migrations, and the SQLite
   mirror's outage journal, replay, conflict handling, and recovery sync remain.
