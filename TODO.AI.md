@@ -23,6 +23,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   status, feature and data-check shapes, live process-local request counters,
   compact uptime, localized HTML/text/JSON/GraphQL output, formatted frontend
   check/stat sections, and the 30-second refresh countdown with pause control.
+  Health negotiation now follows AI.md's exact explicit-media-type priority,
+  including q=0 and quality-order edge cases, and applies the documented
+  browser, CLI, text-browser, and HTTP-tool fallbacks. General API `.txt`
+  aliases and the route-model text serializer remain unfinished.
   The optional `/healthz` alias now follows
   `healthz.root.enabled` (default false). Remaining health work includes
   database-persisted counters and scheduled rolling-window refresh, real
