@@ -313,27 +313,31 @@ and the first test/lint/build gates are not listed as unfinished work.
   constant time and deletes the owner and token rows in one transaction.
   API token issue, create, reveal, rotate, update, and revoke paths now persist
   credential-free token audit records; primary revocation records its owner
-  event in the deletion transaction. Restore/merge and web-action audits remain
-  unfinished.
+  event in the deletion transaction. Web token actions still need localized
+  success/error states and audit-file integration beyond the SQLite mirror.
   SQLite now reserves the `system` owner on open, and `server.token` can list
   that owner's linked tokens and create new linked tokens. Its synthetic
   primary is masked as `adm_`; reveal, rotate, and revoke of that primary are
   rejected. Token audits for the operator's API token-management actions now
-  identify `actor: operator`. Operator resource authorization, linked-token
-  audit attribution (`operator:{prefix}`), cookie restore, and all state-changing
-  web token forms remain unfinished. The `/server/preferences/tokens` GET now
-  renders the responsive owner-token template in the shared page shell, reads
-  valid owner/operator cookies, lists masked token metadata, refreshes the
-  sliding cookie, and consumes a signed server-side one-use reveal cookie. A
-  plain GET test confirms the route does not issue a token; translations and
-  every POST action (issue, restore/merge, reveal, rotate, create, update,
-  revoke and forget) still need complete wiring.
+  identify `actor: operator`. Operator resource authorization and linked-token
+  audit attribution (`operator:{prefix}`) remain unfinished. The
+  `/server/preferences/tokens` GET renders the responsive owner-token template
+  in the shared page shell, reads valid owner/operator cookies, lists masked
+  token metadata, refreshes the sliding cookie, and consumes signed server-side
+  one-use reveal cookies. The web POST routes now issue, restore, merge, reveal,
+  rotate, create, update, revoke and forget tokens through existing API and
+  database logic, with CSRF checks, submit replay suppression, strict rate
+  limiting for sensitive actions, PRG redirects and token-free audits. Owner
+  merge moves the source primary and linked tokens transactionally, resolves
+  name conflicts, enforces the linked-token cap, and writes `token.merged` in
+  the same transaction. The dict project has no owner-owned mutable resources,
+  so merge and revoke report zero resources. Token labels currently use English text in non-English locales; full
+  translations and user-facing tests
+  for every web action remain unfinished.
   The versioned API primary-issuance
   route now returns a no-store owner token, rejects an already valid bearer
   credential with `409`, and consumes the strict rate limit. Full auth and
-  owner-resource cascade counts, full system-owner/operator-token mapping,
-  restore/link behavior, web token delivery, and broader
-  feature tables,
+  owner-resource cascade counts and broader feature tables,
   migrations, remote drivers, and the complete database implementation remain
   unfinished.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
