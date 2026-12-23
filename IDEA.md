@@ -9,6 +9,7 @@ project_org: apimgr
 internal_name: dict
 internal_org: apimgr
 maintainer_name: apimgr
+owner_token_cookie_suffix: unmmmcrg
 
 ## Business logic
 
