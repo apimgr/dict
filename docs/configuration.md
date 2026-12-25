@@ -283,7 +283,8 @@ name and system actor without recording credential values.
 | `server.branding.tagline` | string | `Self-hosted lexical reference` | Application tagline. |
 | `server.branding.content.privacy` | string | empty | Additional privacy-page text. |
 | `server.branding.content.terms` | string | empty | Operator terms-page text. |
-| `server.branding.content.footer` | string or language map | empty | Sanitized custom HTML rendered before built-in footer rows. A language map may include a `default` entry; `server.branding.content.footer.format` accepts `html`. |
+| `server.branding.content.footer.format` | string | `html` | Footer body format. `html` is the only supported format. |
+| `server.branding.content.footer.body` | string or language map | empty | Sanitized custom HTML rendered before built-in footer rows. A language map may include a `default` entry. Each body is limited to 256 KiB. |
 | `db.driver` | string | `sqlite` | SQLite is the only available driver in this build; configured libSQL, PostgreSQL, MySQL/MariaDB, or MSSQL drivers are rejected at startup. |
 | `db.url` | string | empty | Optional SQLite file path or local `file:` URL; empty selects the default file under the data directory. |
 | `cli.binary_download.dir` | string | `{data_dir}/cli` | Operator-provisioned CLI release files served by the API. Relative paths resolve below the data directory. The server validates each binary against `sha256.txt` before publishing or serving it. |

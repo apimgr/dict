@@ -1,51 +1,98 @@
 # dict
 
+[![Security](https://github.com/apimgr/dict/actions/workflows/security.yml/badge.svg)](https://github.com/apimgr/dict/actions/workflows/security.yml)
+[![Release](https://img.shields.io/github/v/release/apimgr/dict)](https://github.com/apimgr/dict/releases)
+[![License](https://img.shields.io/github/license/apimgr/dict)](LICENSE.md)
+[![Docs](https://img.shields.io/badge/docs-repository-blue)](docs/)
+
+## About
+
 `dict` is a self-hosted dictionary and lexical reference server written in Go.
-It provides an RFC 2229 DICT listener on TCP 2628, a server-rendered browser
-interface, a versioned JSON API, and a query-only GraphQL API. The UI supports
-English, Spanish, French, Arabic, German, and Italian, with dark, light, and
-system-matched themes. Compatible clients can identify the server through
-`GET /api/autodiscover`. Arabic pages use
-right-to-left direction. Outside an application container, the HTTP listener
-selects and persists an unused port in the 64000–64999 range; in an application
-container it listens on port 80. It can be configured independently from the
-DICT listener.
-Previously visited public browser pages remain available during network loss or
-brief service interruptions when a cached copy exists; otherwise the interface
-shows a localized recovery page.
+It provides an RFC 2229 DICT listener, a browser interface, a versioned JSON
+API, a query-only GraphQL API, and a companion command-line client. Dictionary
+sources are embedded in the server binary so lookups work without an external
+service or separately installed database files.
 
-Bundled sources are intended to remain unchanged and read-only. Each source is
-included only after its exact file, provenance, redistribution terms, and
-required notices have been reviewed. Source data keeps its own license; the
-project's MIT license applies to project code.
+## Features
 
-## Project status
+- Read-only lexical lookups over DICT, HTTP, JSON, GraphQL, and the CLI.
+- Browser interface translated into English, Spanish, French, Arabic, German,
+  and Italian, with right-to-left Arabic layout and dark, light, and automatic
+  themes.
+- Offline browser recovery for previously cached public pages.
+- An embedded corpus of 322 reviewed FreeDict dictionaries covering 52
+  languages. Source files remain unchanged and read-only; their licenses and
+  attribution are documented in [LICENSE.md](LICENSE.md).
+- Operator-configurable HTTP and DICT listeners, database, cache, and security
+  settings.
 
-The embedded corpus contains 322 individually reviewed FreeDict dictionaries
-covering 52 languages: Afrikaans, Arabic, Asturian, Bulgarian, Breton, Catalan,
-Central Kurdish, Czech, Welsh, Danish, German, Greek, English, Esperanto,
-Spanish, Estonian, Finnish, French, Irish, Scottish Gaelic, Hindi, Croatian,
-Hungarian, Indonesian, Icelandic, Italian, Japanese, Khasi, Northern Kurdish,
-Kurdish, Latin, Lithuanian, Malagasy, Macedonian, Norwegian Bokmål, Dutch,
-Norwegian Nynorsk, Norwegian, Occitan, Polish, Portuguese, Romany, Russian,
-Sanskrit, Slovak, Slovenian, Serbian, Swedish, Swahili, Turkish, Wolof, and
-Chinese. Each source's license,
-provenance, checksums, attribution, and original archive are listed in
-[LICENSE.md](LICENSE.md) and `src/data/freedict/catalog.json`. The corpus is
-read-only and included in the binary. Two FreeDict editions with combined GPL
-and AGPL conversion histories are excluded. Additional source families remain
-under review until their exact files and terms are cleared. See
-[IDEA.md](IDEA.md) for product scope and source review, [PLAN.AI.md](PLAN.AI.md)
-for implementation phases, and [AI.md](AI.md) for implementation requirements.
+## Production
 
-## Requirements
+### Docker Compose
 
-- Go version specified by `AI.md`
-- Docker for the maintained Go toolchain and container builds
+Run from a dedicated deployment directory. The Compose file publishes HTTP on
+`172.17.0.1:64580` and DICT on port `2628` by default.
+
+```sh
+mkdir -p dict-deployment
+cd dict-deployment
+curl -q -LSsf -o docker-compose.yml \
+  https://raw.githubusercontent.com/apimgr/dict/main/docker/docker-compose.yml
+docker compose up -d
+```
+
+Configuration and data are persisted under `./volumes/config` and
+`./volumes/data`. See [docs/configuration.md](docs/configuration.md) before
+changing deployment settings.
+
+## Client
+
+The companion client is built as `dict-cli`. Point it at the server URL
+provided by the operator and consult its built-in help for available lookup
+commands and options:
+
+```sh
+dict-cli --server https://YOUR_SERVER --help
+dict-cli --server https://YOUR_SERVER define WORD
+```
+
+## Configuration
+
+The server reads `server.yml`, ordered `server.d/` drop-ins, and `secrets.yml`
+from its configuration directory. On first run it creates an operator token in
+`secrets.yml` and displays the token once in the startup banner. Malformed
+configured tokens are preserved and fail operator authentication closed.
+
+The HTTP listener accepts the `LISTEN` and `PORT` environment overrides. Set
+the DICT listener with `--dict-address`, `--dict-port`, or `dictd.address` and
+`dictd.port`. The full implemented settings and precedence rules are in the
+[configuration guide](docs/configuration.md).
+
+## API
+
+`GET /api/v1/homepage` returns the localized homepage data used by `/`. Public
+lookup routes include `/api/v1/dictionaries`, `/api/v1/definitions`,
+`/api/v1/matches`, and `/api/v1/entries`. Server content routes expose the
+localized About, Help, Privacy, Terms, and contact-form data. The OpenAPI
+interface is available at `/server/docs/swagger` and the GraphQL endpoint is
+`/api/v1/graphql`.
+
+MCP Streamable HTTP is available at `/api/v1/server/mcp`, `/api/mcp`, and
+`/mcp`. It requires the server Bearer token and exposes eligible read-only API
+operations through `tools/list` and `tools/call`. `/server/help/mcp` documents
+its connection requirements.
+
+## Other
+
+The source catalog and project scope are documented in [IDEA.md](IDEA.md).
+Source provenance, checksums, licenses, and original archives are listed in
+[src/data/freedict/catalog.json](src/data/freedict/catalog.json) and
+[LICENSE.md](LICENSE.md). Source families are added only after their exact
+files and redistribution terms have been reviewed.
 
 ## Development
 
-Run the project targets from the repository root:
+Go commands run in the maintained Docker toolchain. From the repository root:
 
 ```sh
 make help
@@ -53,43 +100,25 @@ make build
 make test
 ```
 
-Builds and tests run in the Go toolchain container as required by `AI.md`.
-Generated binaries and test output are written outside the source tree.
+Builds and test output are written outside the checkout. Docker is required for
+the project toolchain and container builds.
 
-## Configuration
+## Disclaimer
 
-The server reads `server.yml`, optional ordered `server.d/` drop-ins, and
-`secrets.yml` from its configuration directory. See the
-[configuration guide](docs/configuration.md) for precedence, first-run
-environment values, permissions, and the settings currently implemented.
-The guide also covers the database/cache environment variables, symlinked
-configuration paths, and terminal output policy.
-On first run, `server.token` is generated into `secrets.yml` and shown once as
-`token: … (shown once)` inside every startup banner layout; malformed
-configured tokens are preserved and fail operator authentication closed.
-Interactive server starts print a responsive, localized banner; redirected
-output remains plain text.
-The HTTP listener accepts the `LISTEN` and `PORT` environment overrides;
-configure the DICT listener with `--dict-address`, `--dict-port`, or the
-`dictd.address` and `dictd.port` settings.
+This software and its bundled reference data are provided "as is" without
+warranty of any kind. Evaluate the software and each source's terms before
+production use.
 
-## HTTP API
+- **No warranty:** The project authors do not guarantee uninterrupted,
+  error-free, or vulnerability-free operation.
+- **Source terms:** Dictionary contents remain subject to the license and
+  attribution requirements of each upstream source.
+- **No professional advice:** Search results and reference content are not
+  legal, medical, financial, or other professional advice.
+- **Operational responsibility:** Operators are responsible for deployment
+  security, backups, and compliance with the applicable source licenses.
 
-`GET /api/v1/homepage` returns the localized homepage title, description,
-badge, lead component, actions, stats, and section data used by `/`. Other
-read-only lookup routes are listed in [IDEA.md](IDEA.md#api-routes) and the live
-OpenAPI document at
-`/api/v1/server/swagger`. The `/api/v1/server/about`, `/help`, `/privacy`,
-`/terms`, and `/contact` routes return the localized content used by their
-matching pages; GraphQL exposes them as `aboutPage`, `helpPage`, `privacyPage`,
-`termsPage`, and `contactPage`.
-
-MCP Streamable HTTP is available at `/api/v1/server/mcp`, `/api/mcp`, and
-`/mcp`. It requires the server Bearer token and exposes eligible read-only API
-operations through `tools/list` and `tools/call`. `/server/help/mcp` documents
-the connection headers and lists the live tools; its JSON mirror is
-`/api/v1/server/help/mcp`.
-GraphQL exposes the same connection data as `mcpHelp`.
+By using the software, you acknowledge these limitations.
 
 ## License
 

@@ -401,7 +401,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   request-time route dispatch are implemented.
 - [ ] Complete security, logging, health, limits, database/cache connection
   handling, maintenance behavior, time-zone handling, and
-  operator documentation required by `AI.md`. Common HTTP middleware now
+  operator documentation required by `AI.md`. Human-readable health and footer
+  timestamps now use the locale layout and server `TZ`, with UTC on onion and
+  I2P hosts. Other application timestamp surfaces remain to be audited. Common HTTP middleware now
   emits the specified default frame, XSS, isolation, cross-domain, origin-agent,
   and permissions policy headers, plus HSTS for TLS and trusted HTTPS proxy
   requests. HSTS is now configured by `web.hsts.enabled`,
@@ -647,7 +649,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   startup banner, as required. Finish cross-platform terminal-width detection
   and resize-watcher integration, synchronization with a shared console logger,
   and overlay and SMTP startup integration.
-- [ ] Complete provider CI/test/release workflows after all implementation
+- [ ] Complete provider CI/test/release workflows after all implementation;
+  README's build-status badge is pending the required CI workflow.
   gates and workflow requirements are satisfied. Expand tests to the new
   spec-driven contract: every observable ordered sequence, checklist behavior,
   MUST/NEVER rule, error, default, limit and UI state needs a rule-named test;
@@ -778,9 +781,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   cleanup once and shows a translated recovery panel after a second timeout.
   `/manifest.json` now serves app metadata, base-path-aware start/scope URLs,
   no-cache build-stamp ETags, and nine raster sizes plus 192/512 maskable icons.
-  Manifest and icon routes are covered by server tests. Shared and health pages
-  link to the manifest and the 180px Apple touch icon; splash-screen artwork
-  remains unfinished.
+  Manifest, icon, and splash routes are covered by server tests. Shared,
+  health, Swagger, and GraphQL pages link to the two required iPhone startup
+  images with matching device media queries.
   The theme preference form now uses CSRF validation, a no-JS POST fallback,
   live theme enhancement, and generated runtime CSS for accent contrast and
   toast durations. The homepage now places the shared GET search form in its
@@ -826,7 +829,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   `consent_required=1` notice when blocked. Consent banner text, policy link,
   button labels and offered categories now use validated configuration with
   localized fallbacks. A conditional CCPA opt-out control and CSRF-protected
-  writer are present on the privacy page. The `/server/preferences` page now uses one CSRF-protected form for theme, language, granular consent, and the conditional CCPA control, with Save/Cancel and a native Reset popover. Reset clears guest preference, consent, CCPA, and build cookies and sends `Clear-Site-Data: "storage"`; owner and CSRF credentials remain. The language selector now starts with a localized Automatic option, marks each native language with `lang`, clears the override when Automatic is saved, and pins a `?lang=` choice only after preference consent. Shared page and health footers now include the standard About, Privacy, Terms, Help, API, Preferences, and active-language links; the language link targets the preferences section. Built-in footer branding, the localized update stamp, sanitized custom footer HTML, locale-map fallback, supported HTML format validation, footer variables, and the conditional exposed Tor address render on shared and health pages. The built-in footer rows follow AI.md order. I2P address publication remains unfinished because the shared server has no running I2P overlay state. The shared route retains the header theme-toggle contract. `compliance.consent_updated` events now record the granular value, policy version, actor, and client IP in the audit log without touching owner-token last-used metadata. All nine analytics providers now generate CSP-compatible scripts behind granular analytics consent; the same-origin script endpoint returns 404 without consent and on onion/I2P hosts. Provider combinations are validated as a group during config-layer merges; invalid higher-layer settings warn and preserve the previous complete provider configuration. Consent audit identity now substitutes `tor` for loopback on onion-host requests and accepts a transport-attached circuit ID as `tor:{circuit_id}`. The Tor backend listener, PROXY-protocol parser, and exact configured-onion detection remain unfinished.
+  writer are present on the privacy page. The `/server/preferences` page now uses one CSRF-protected form for theme, language, granular consent, and the conditional CCPA control, with Save/Cancel and a native Reset popover. Reset clears guest preference, consent, CCPA, and build cookies and sends `Clear-Site-Data: "storage"`; owner and CSRF credentials remain. The language selector now starts with a localized Automatic option, marks each native language with `lang`, clears the override when Automatic is saved, and pins a `?lang=` choice only after preference consent. Shared page and health footers now include the standard About, Privacy, Terms, Help, API, Preferences, and active-language links; the language link targets the preferences section. Built-in footer branding, the localized update stamp, sanitized custom footer HTML, the configured `format`/`body` shape, locale-map fallback, the 256 KiB body limit, footer variables, contact-link suppression, and clearnet-link suppression on overlay hosts are implemented on shared, health, and Swagger pages. The built-in footer rows follow AI.md order. I2P address publication remains unfinished because the shared server has no running I2P overlay state. The shared route retains the header theme-toggle contract. `compliance.consent_updated` events now record the granular value, policy version, actor, and client IP in the audit log without touching owner-token last-used metadata. All nine analytics providers now generate CSP-compatible scripts behind granular analytics consent; the same-origin script endpoint returns 404 without consent and on onion/I2P hosts. Provider combinations are validated as a group during config-layer merges; invalid higher-layer settings warn and preserve the previous complete provider configuration. Consent audit identity now substitutes `tor` for loopback on onion-host requests and accepts a transport-attached circuit ID as `tor:{circuit_id}`. The Tor backend listener, PROXY-protocol parser, and exact configured-onion detection remain unfinished.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior. All
   application `http.Error` responses now resolve translated messages from the
