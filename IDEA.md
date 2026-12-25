@@ -77,7 +77,7 @@ sections: []
 
 ### API routes
 
-All project-defined HTTP API routes are public and read-only. Lexical lookup responses identify the source database for returned entries.
+Public API reads are unauthenticated. Lexical lookup responses identify the source database for returned entries; the contact-form GET is stateful because each request issues fresh single-use values.
 
 Ordinary JSON API routes also support explicit `Accept: text/plain`, HTTP-tool text detection, and `.txt` aliases with the same request parameters. An explicit JSON Accept range takes precedence over text detection; GraphQL and MCP keep their protocol formats, and source archives remain binary with no `.txt` form.
 
@@ -91,7 +91,8 @@ Ordinary JSON API routes also support explicit `Accept: text/plain`, HTTP-tool t
 | `POST` | `/api/{api_version}/server/mcp` | Bearer | Invoke eligible API operations through MCP Streamable HTTP | `-` | JSON-RPC 2.0 tools endpoint; also directly mounted at `/api/mcp` and `/mcp`. |
 | `GET` | `/api/{api_version}/server/privacy` | Public | Return localized privacy disclosures | `privacyPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/privacy`, including configured disclosures. |
 | `GET` | `/api/{api_version}/server/terms` | Public | Return localized service terms | `termsPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/terms`, including configured terms. |
-| `GET` | `/api/{api_version}/server/contact` | Public | Return public operator contact details | `contactPage` | Accepts an optional `lang` string; returns the title and ordered sections shown by `/server/contact`. |
+| `GET` | `/api/{api_version}/server/contact` | Public | Return a fresh report-form descriptor | `- (Stateful)` | Accepts optional `lang` and `type=abuse|dmca|privacy`; returns the offered types, the selected type's ordered fields, a fresh signed form token, a single-use simple CAPTCHA challenge, security policy URL, and public abuse contact address. This read is not cacheable and has no GraphQL field. |
+| `POST` | `/api/{api_version}/server/contact` | Public | Submit a report for review and confirmation | `-` | The first request validates the selected type and CAPTCHA, then returns the email/type/subject summary and a signed review token without delivering mail. Confirmation repeats the report fields and requires the token plus `confirmed=true`; email delivery follows the AI.md contact rules. |
 | `GET` | `/api/{api_version}/dictionaries` | Public | List available reference sources | `dictionaries` | Accepts optional `language` and `content_type`, standard `page` and `limit` pagination, and `sort` by `key`, `name`, `version`, or `license` with `order=asc|desc`; returns matching source metadata and standard pagination metadata. |
 | `GET` | `/api/{api_version}/definitions` | Public | Find definitions and lexical entries | `definitions` | Requires `term`; accepts optional `database`, standard `page` and `limit` pagination, and `sort` by `database`, `headword`, `source`, or `license` with `order=asc|desc`; returns entries and pagination metadata. |
 | `GET` | `/api/{api_version}/matches` | Public | Find headwords using a DICT matching strategy | `matches` | Requires `term`; accepts optional `database` and `strategy`, standard `page` and `limit` pagination, and `sort=database` with `order=asc|desc`; returns matching headwords grouped by source and pagination metadata. |
@@ -109,6 +110,8 @@ Ordinary JSON API routes also support explicit `Accept: text/plain`, HTTP-tool t
 | `/dictionaries` | `POST` | Filter dictionaries | Public | Accept dictionary filter values and redirect to the server-rendered GET page. | `language`, `content_type`, `lang` | `GET /api/{api_version}/dictionaries` |
 | `/entry` | `GET` | Dictionary entry | Public | Read the entry selected by database and headword, with source attribution. | N/A | `GET /api/{api_version}/entries` |
 | `/dictionaries/{database}/source` | `GET` | Source provenance | Public | Review source provenance, license, and attribution, and download its original archive. | N/A | `GET /api/{api_version}/sources/{source}/archive` |
+| `/server/contact` | `GET` | Report form chooser or type-specific form | Public | Offer only security reports, terms violations, DMCA notices, or privacy requests; never support or general inquiries. | Selected type's fields and CAPTCHA | `GET /api/{api_version}/server/contact` |
+| `/server/contact` | `POST` | Submit, confirm, or edit a report | Public | Validate the report and render the review step; confirmation requires a signed review token and explicit checkbox. | `type`, selected type's fields, `form_token`, `step`, CAPTCHA on submit, `review_token` and `confirmed` on confirm, plus CSRF token | `POST /api/{api_version}/server/contact` |
 
 ### Researched reference data and terms
 

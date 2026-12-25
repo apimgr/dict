@@ -59,7 +59,13 @@ active.
 The current built-in defaults and type checks are declared in
 `src/config/config.go`. This guide's key list covers that implemented subset;
 the full configuration schema and source-aware editing workflows remain in
-progress.
+progress. Run `dict --maintenance config show` to print the merged settings and
+the file, drop-in, or default layer that supplied each key. Credential values
+are masked. HTTP and DICT listener, mode, and output overrides show their flag
+or environment source. `data.dir`, `cache.dir`, `log.dir`, and `backup.dir`
+show their resolved value and winning flag, environment variable, or file
+source. `CONFIG_DIR` and `DATABASE_DIR` are listed separately because they do
+not have configuration keys.
 
 ## First-run environment values
 
@@ -70,18 +76,25 @@ After first run, change the saved value in the configuration files.
 |----------|---------------|
 | `APPLICATION_NAME` | `server.branding.title` in `server.yml` |
 | `APPLICATION_TAGLINE` | `server.branding.tagline` in `server.yml` |
-| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | `DB_TYPE` selects SQLite or libSQL; `DB_HOST` builds the SQLite file or libSQL URL; `DB_TOKEN` seeds `server.database.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
-| `DATABASE_URL` | `server.database.url`; credential-bearing URLs go to `secrets.yml` |
-| `CACHE_URL` | `server.cache.url`; accepts Valkey, Redis, or Unix socket URLs; credential-bearing URLs go to `secrets.yml` |
-| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `server.cache` settings when `CACHE_URL` is unset. `CACHE_HOST` accepts a Unix socket such as `unix:///run/valkey/valkey.sock`; it is stored as `host`, so the username, password, and database still apply. `CACHE_PORT` is ignored for a socket. `CACHE_PASSWORD` is stored in `secrets.yml`. |
+| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | `DB_TYPE` selects SQLite or libSQL; `DB_HOST` builds the SQLite file or libSQL URL; `DB_TOKEN` seeds `db.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
+| `DATABASE_URL` | `db.url`; credential-bearing URLs go to `secrets.yml`. Existing `server.database.*` settings migrate to `db.*` with a `.bak` copy; canonical values take precedence. |
+| `CACHE_URL` | `cache.url`; accepts Valkey, Redis, or Unix socket URLs; credential-bearing URLs go to `secrets.yml` |
+| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `cache` settings when `CACHE_URL` is unset. `CACHE_HOST` accepts a Unix socket such as `unix:///run/valkey/valkey.sock`; it is stored as `host`, so the username, password, and database still apply. `CACHE_PORT` is ignored for a socket. `CACHE_PASSWORD` is stored in `secrets.yml`. Existing `server.cache.*` values are migrated to `cache.*` with a `.bak` copy; a canonical value wins when both are present. |
 | `I2P_ENABLED` | `server.i2p.enabled` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | SMTP connection settings in `server.yml` |
-| `SMTP_PASSWORD` | `server.notifications.email.smtp.password` in `secrets.yml` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | `notify.email.smtp_host`, `smtp_port`, `smtp_username`, `smtp_tls` in `server.yml`. Existing `server.notifications.*` settings migrate to `notify.*` with a `.bak` copy; canonical values take precedence. |
+| `SMTP_PASSWORD` | `notify.email.smtp_password` in `secrets.yml` |
 | `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Sender settings in `server.yml` |
 
 Secrets are never copied into `server.yml`. Credentials in the database or
 cache URL user information or credential query parameters are written to
 `secrets.yml`. The server does not log these values.
+
+On load, recognized credential keys found in `server.yml` or a drop-in move to
+`secrets.yml`; the source file is saved as a byte-for-byte `.bak` first. A
+credential already present in `secrets.yml` keeps precedence. A legacy libSQL
+URL token supplied as `authToken`, `auth_token`, or `jwt` moves to `db.token`,
+and the token parameter is removed from the saved `db.url`. If `db.token` is
+already set, that value wins and the URL token is discarded.
 
 `server.token` is generated when absent or empty and written only to
 `secrets.yml`. The server discloses it once in the startup banner of the
@@ -98,7 +111,7 @@ file:
 | `CONFIG_DIR`, `DATA_DIR`, `CACHE_DIR`, `LOG_DIR`, `BACKUP_DIR` | Select runtime directories; the matching flag takes precedence, followed by the environment variable, the `data.dir`, `cache.dir`, `log.dir`, or `backup.dir` setting where applicable, then the platform default. `CONFIG_DIR` has no file setting because it locates `server.yml`. |
 | `PID_FILE` | Select the PID file path. |
 | `DOMAIN` | Override public host names. Comma-separated entries are normalized by removing `http://` or `https://`, path, query, fragment, port, and trailing dot, then lowercasing and collapsing duplicates. Production accepts only non-IP host names with an ICANN public suffix and rejects development-only suffixes; development also accepts dotted development names and `localhost`. IP addresses, single-label names other than development `localhost`, overlay-network suffixes, other schemes, and user information are ignored with a warning. |
-| `LISTEN`, `PORT` | Override the HTTP bind address and port. |
+| `LISTEN`, `PORT` | Override the bind address and web listener ports. `PORT` accepts one port or an `HTTP,HTTPS` pair, for example `8080,8443`. |
 | `MODE`, `DEBUG` | Select application mode and debug behavior. |
 | `NO_COLOR`, `TERM` | Control terminal color and terminal capabilities. |
 | `DICT_OUTPUT_COLOR`, `DICT_OUTPUT_EMOJI` | Set shared terminal color and emoji preferences for this binary; a non-empty `NO_COLOR` disables both. |
@@ -161,12 +174,96 @@ complete schema validation required by `AI.md`.
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `server.address` | string | `[::]` | HTTP bind address. |
-| `server.port` | integer | Random unused port from `64000`–`64999` on hosts; `80` in application containers | HTTP bind port. The first-run selection is written to `server.yml` and reused on later starts. |
+| `server.port` | integer or `HTTP,HTTPS` string | Random unused port from `64000`–`64999` on hosts; `80` in application containers | One HTTP port, or an HTTP and HTTPS pair such as `8080,8443`. In dual mode HTTP redirects to HTTPS except for ACME challenges, loopback peers, and overlay hosts. The first-run selection is written to `server.yml` and reused on later starts. |
+| `ssl.enabled` | boolean | `false` | Serve HTTPS on a single configured port. Port `443` enables HTTPS even when this is false. Dual-port mode always serves HTTPS on its second port. A valid host certificate must be available in the configured SSL search paths. |
+| `ssl.cert` | string | empty | Manual PEM certificate path. Relative paths resolve inside the configuration `ssl/` directory; absolute paths are supported. A valid manual pair takes precedence over certificate discovery. |
+| `ssl.key` | string | empty | Optional manual PEM private-key path. Empty uses the private key in `ssl.cert`; a key without a certificate is ignored with a warning. |
+| `ssl.min_version` | string | `TLS1.2` | Minimum TLS version: `TLS1.2` or `TLS1.3`. |
+| `ssl.letsencrypt.enabled` | boolean | `false` | Enables Let's Encrypt use. When HTTPS is active and no valid certificate is found, DNS-01 issuance is supported. |
+| `ssl.letsencrypt.email` | string | empty | Contact email for the ACME account. |
+| `ssl.letsencrypt.challenge` | string | `http-01` | Challenge selection: `http-01`, `tls-alpn-01`, or `dns-01`. When HTTPS is active and `dns-01` is selected, startup constructs the configured lego provider. |
+| `ssl.letsencrypt.staging` | boolean | `false` | Selects the Let's Encrypt staging directory for certificate requests. |
+| `ssl.letsencrypt.domains` | list | empty | Additional requested certificate names. |
+| `ssl.letsencrypt.dns_provider` | string | empty | lego DNS provider name, such as `cloudflare` or `rfc2136`. |
+| `ssl.letsencrypt.dns_credentials` | map of strings | empty | Flat map of lego environment-variable names to values. Credential values move to encrypted `secrets.yml`; `DNSUPDATE_TSIG_FILE` stays as a path in the operator configuration. |
 | `server.pid` | boolean | `true` | Create and check the server PID file at startup. Containers and Windows skip PID-file management. |
 | `server.mode` | string | `production` | Application mode. |
+| `metrics.enabled` | boolean | `true` | Mount metrics endpoints. |
+| `metrics.root.enabled` | boolean | `true` | Mount the root `/metrics` aliases. |
+| `metrics.allow_unauthenticated` | boolean | `false` | Skip metrics bearer checks; use only behind a trusted firewall. |
+| `metrics.include_system` | boolean | `true` | Expose CPU, memory, and data-filesystem metrics. |
+| `metrics.include_runtime` | boolean | `true` | Expose Go runtime metrics; changes apply on configuration reload. |
+| `metrics.loki.enabled` | boolean | `false` | Forward server, audit, and security log events asynchronously to Loki. Requires a full push URL ending in `/loki/api/v1/push`; HTTP is accepted only for loopback or private-network hosts. |
+| `metrics.loki.url` | string | empty | Full Loki push endpoint. Public hosts require HTTPS; URL credentials and query parameters are rejected. |
+| `metrics.loki.debug` | boolean | `false` | Forward debug log events to Loki when enabled. |
+| `metrics.loki.tenant` | string | empty | Loki tenant sent in `X-Scope-OrgID`. |
+| `metrics.loki.token.push` | secret | empty | Bearer token for Loki push authentication; stored in `secrets.yml`. Mutually exclusive with Basic credentials. |
+| `metrics.loki.username` | secret | empty | Loki Basic authentication username; stored in `secrets.yml` and requires `metrics.loki.password`. |
+| `metrics.loki.password` | secret | empty | Loki Basic authentication password; stored in `secrets.yml` and requires `metrics.loki.username`. |
+| `metrics.loki.environment` | string | empty | Optional low-cardinality `environment` label on pushed streams. |
+| `metrics.duration_buckets` | list of numbers | `[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]` | Request-duration histogram boundaries; changes apply on reload. |
+| `metrics.size_buckets` | list of numbers | `[100, 1000, 10000, 100000, 1000000, 10000000]` | Request and response-size histogram boundaries; changes apply on reload. |
 | `tracking.type` | string | empty | Consent-gated analytics provider: `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`, `umami`, `simple`, `cloudflare`, or `none`. |
 | `tracking.id` | string | empty | Provider site ID or token. Required by configured providers except `simple`. |
 | `tracking.url` | string | empty | HTTPS endpoint for self-hosted providers; required by Matomo, Piwik, OWA, and Umami, optional for Fathom and Plausible. |
+| `log.dir` | string | platform default | Directory for server, audit, and security log files; `--log` and `LOG_DIR` take precedence. |
+| `log.rotate` | string | `weekly,50MB` | Shared rotation triggers for ordinary and security logs: `never`, a time boundary, a size (`NMB` or `NGB`), or a comma-separated combination. |
+| `log.keep` | string | `none` | Shared retention for ordinary and security log archives: `none`, a count, an age (`Nd`, `Nw`, `Nm`), or `forever`. |
+| `log.compress` | boolean | `false` | Compress retained ordinary and security log archives. |
+| `log.security.type` | string | `fail2ban` | `fail2ban`, `syslog` (RFC 5424), `cef`, `json`, or `text` for `security.log`. |
+| `log.syslog.enabled` | boolean | `false` | Enable asynchronous remote syslog delivery. Requires a valid address. |
+| `log.syslog.forward_debug` | boolean | `false` | Forward debug events to syslog only when debug mode is producing them. |
+| `log.syslog.address` | string | empty | Syslog host, host and port, or an absolute Unix socket path. UDP/TCP default to port 514 and TLS to 6514. |
+| `log.syslog.transport` | string | `udp` | Remote transport: `udp`, `tcp`, or `tls`. Unix sockets support UDP and TCP. |
+| `log.syslog.app_name` | string | `dict` | RFC 5424 APP-NAME value. |
+| `log.syslog.facility` | string | `user` | RFC 5424 facility name or number from 0 through 23. |
+| `log.syslog.tls_verify_peer` | boolean | `true` | Verify the remote TLS certificate and hostname. |
+| `log.syslog.tls_ca_file` | string | empty | Optional CA bundle path relative to `{config_dir}/ssl/`. |
+| `log.syslog.tls_client_cert_file` | string | empty | Optional mutual TLS client certificate relative to `{config_dir}/ssl/`. Requires the client key. |
+| `log.syslog.tls_client_key_file` | string | empty | Optional mutual TLS key relative to `{config_dir}/ssl/`; the app enforces mode `0600`. Requires the client certificate. |
+| `log.audit.enabled` | boolean | `true` | Enable the authoritative append-only audit log. |
+| `log.audit.file` | string | `audit.log` | Audit JSONL filename inside the configured log directory. |
+| `log.audit.type` | string | `json` | Audit entry format. JSON is required by AI.md. |
+| `log.audit.rotate` | string | `daily` | Rotate on the UTC daily, weekly, monthly, or yearly boundary, a size limit (`NMB` or `NGB`), or the first trigger in a comma-separated combination. |
+| `log.audit.keep` | string | `none` | Keep no archives, the latest N archives, archives by age (`Nd`, `Nw`, `Nm`), or `forever`. Enabled GDPR, CCPA, HIPAA, SOC 2, PCI DSS, and ISO 27001 settings raise age or count retention to their strictest audit minimum (365, 2,190, or 1,095 days); `forever` remains unchanged. |
+| `log.audit.compress` | boolean or empty | empty | Compress retained archives; empty follows `log.compress`. |
+| `log.audit.group` | string | empty | Existing system-mode group for read access. Group ownership handling is not yet implemented. |
+| `log.audit.include_user_agent` | boolean | `true` | Include sanitized request user-agent values for request-originated audit events. |
+| `compliance.gdpr` | boolean | `false` | Enable the GDPR controls; requires at least 365 days of audit retention. |
+| `compliance.ccpa` | boolean | `false` | Enable the CCPA controls; requires at least 365 days of audit retention. |
+| `compliance.hipaa` | boolean | `false` | Enable the HIPAA controls; requires at least 2,190 days of audit retention. |
+| `compliance.soc2` | boolean | `false` | Enable the SOC 2 controls; requires at least 365 days of audit retention. |
+| `compliance.pci_dss` | boolean | `false` | Enable the PCI DSS controls; requires at least 365 days of audit retention. |
+| `compliance.iso27001` | boolean | `false` | Enable the ISO 27001 controls; requires at least 1,095 days of audit retention. |
+| `compliance.fedramp` | boolean | `false` | Enable the FedRAMP controls. |
+| `compliance.lgpd` | boolean | `false` | Enable the LGPD controls. |
+| `compliance.pipeda` | boolean | `false` | Enable the PIPEDA controls. |
+| `compliance.appi` | boolean | `false` | Enable the APPI controls. |
+| `compliance.pdpa` | boolean | `false` | Enable the PDPA controls. |
+
+When HTTPS is active, the server checks certificates in this order:
+`/etc/letsencrypt/live/domain/`, `/etc/letsencrypt/live/{DOMAIN}/`,
+`ssl/letsencrypt/{DOMAIN}/`, then `ssl/local/{DOMAIN}/` under the
+configuration directory. The certificate must be current and match the
+resolved public host. If no valid pair is found, startup requests a certificate
+through the configured HTTP-01, TLS-ALPN-01, or DNS-01 challenge when enabled. HTTP-01
+answers are served on the existing HTTP listener while startup requests the
+certificate. TLS-ALPN-01 uses the existing HTTPS listener for its challenge
+handshake. The built-in daily `ssl_renewal` task renews app-managed
+certificates when 30 days or fewer remain. RFC 2136 TSIG files in BIND
+`tsig-keygen`
+format and certbot `dns-rfc2136` format are imported at startup; the file must
+be a regular file and stays unchanged. Imported key material is encrypted in
+`secrets.yml`, and an explicit `DNSUPDATE_NAMESERVER` keeps precedence. DNS credential
+values configured under `ssl.letsencrypt.dns_credentials` are moved to
+`secrets.yml` and encrypted at rest; `DNSUPDATE_TSIG_FILE` stays as a path in
+the operator configuration. When HTTPS and DNS-01 are configured, startup
+constructs the selected lego provider with credentials scoped to construction
+and restores the process environment immediately afterward. A successful
+DNS-01 issuance records its UTC validation time in the database; changing the
+provider, TSIG key-file path, or DNS credential values clears that record on
+startup or configuration reload. Imported settings are audited by changed key
+name and system actor without recording credential values.
 | `limit.read.requests` | integer | `120` | Read requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
 | `limit.read.window` | integer | `60` | Read rate-limit window in seconds (`1`–`86400`). |
 | `limit.write.requests` | integer | `10` | Write requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
@@ -174,45 +271,74 @@ complete schema validation required by `AI.md`.
 | `limit.health.requests` | integer | `120` | Health and status requests allowed in the configured window per resolved client IP, or per valid configured operator Bearer credential. Valid range: `1`–`1000000`. |
 | `limit.health.window` | integer | `60` | Health rate-limit window in seconds (`1`–`86400`). |
 | `limit.global_burst` | integer | `240` | Absolute request ceiling per resolved client IP or valid configured operator Bearer credential across endpoint classes per minute. Valid range: `1`–`1000000`. |
-| `limit.strict.requests` | integer | `10` | Reserved limit for sensitive owner/token operations. The current application has no matching operations, so this setting is not enforced yet. Valid range: `1`–`1000000`. |
+| `limit.strict.requests` | integer | `10` | Limit for sensitive auth and selected owner/token operations, including primary issuance, reveal, rotation, and revoke. The full AI.md strict-operation route coverage remains incomplete. Valid range: `1`–`1000000`. |
 | `limit.strict.window` | integer | `900` | Strict rate-limit window in seconds (`1`–`86400`). |
 | `limit.auth_failures.requests` | integer | `5` | Failed MCP authentication attempts allowed per resolved client IP in the configured window; after the limit, requests from that IP are rejected until the window falls below the limit. Valid range: `1`–`1000000`. |
 | `limit.auth_failures.window` | integer | `900` | Authentication failure window in seconds (`1`–`86400`). |
 | `limit.auth_failures.prefix_requests` | integer | `20` | Failed comparisons allowed per existing operator-token prefix across all IPs. Valid range: `1`–`1000000`. |
 | `limit.auth_failures.global_requests` | integer | `1000` | Failed MCP authentication attempts allowed server-wide. Valid range: `1`–`1000000`. |
-| `server.i18n.default_language` | string | `en` | Default interface locale. |
+| `server.i18n.default_language` | string | `en` | Default interface locale. For server CLI output, `--lang` wins; an explicitly configured value then wins over `LC_ALL` and `LANG`. |
 | `server.i18n.available_languages` | list | `en`, `es`, `fr`, `de`, `it`, `ar` | Shipped interface locales. |
 | `server.branding.title` | string | `dict` | Application title. |
 | `server.branding.tagline` | string | `Self-hosted lexical reference` | Application tagline. |
 | `server.branding.content.privacy` | string | empty | Additional privacy-page text. |
 | `server.branding.content.terms` | string | empty | Operator terms-page text. |
-| `server.database.driver` | string | `sqlite` | SQLite is the only available driver in this build; configured libSQL, PostgreSQL, MySQL/MariaDB, or MSSQL drivers are rejected at startup. |
-| `server.database.url` | string | empty | Optional SQLite file path or local `file:` URL; empty selects the default file under the data directory. |
-| `server.database.token` | string | empty | libSQL authentication token; store in `secrets.yml`. |
-| `server.cache.url` | string | empty | Optional cache connection URL. |
-| `server.cache.type` | string | `memory` | Cache type: `memory`, `none`, `valkey`, or `redis`. |
-| `server.cache.host` | string | empty | Cache host or address. |
-| `server.cache.port` | integer | `6379` | Cache TCP port. |
-| `server.cache.db` | integer | `0` | Cache database index. |
-| `server.cache.username` | string | empty | Cache ACL username. |
-| `server.cache.password` | string | empty | Cache credential; store in `secrets.yml`. |
-| `server.cache.tls` | boolean | `false` | Enable cache TLS. |
-| `server.cache.tls_skip_verify` | boolean | `true` | Accept an unverified cache certificate when TLS is enabled. |
-| `server.cache.tls_ca` | string | empty | CA file under the configuration `ssl/` directory. |
-| `server.cache.tls_cert` | string | empty | Client certificate file under the configuration `ssl/` directory. |
-| `server.cache.tls_key` | string | empty | Client key file under the configuration `ssl/` directory. |
-| `server.cache.pool_size` | integer | `10` | Maximum Redis/Valkey connections in the pool. |
-| `server.cache.min_idle` | integer | `2` | Minimum idle Redis/Valkey connections. |
-| `server.cache.timeout` | duration | `5s` | Redis/Valkey connection and operation timeout. |
-| `server.cache.prefix` | string | `dict:` | Namespace for cache keys. |
-| `server.cache.ttl` | duration | `1h` | Default TTL for cache entries without a content-specific TTL. Public API response entries use the fixed 30-second TTL. |
-| `server.notifications.email.smtp.host` | string | empty | SMTP host. |
-| `server.notifications.email.smtp.port` | integer | `587` | SMTP port. |
-| `server.notifications.email.smtp.username` | string | empty | SMTP username. |
-| `server.notifications.email.smtp.password` | string | empty | SMTP credential; store in `secrets.yml`. |
-| `server.notifications.email.smtp.tls` | string | `auto` | SMTP TLS mode. |
-| `server.notifications.email.from.name` | string | `dict` | Email sender name. |
-| `server.notifications.email.from.email` | string | empty | Email sender address. |
+| `server.branding.content.footer` | string or language map | empty | Sanitized custom HTML rendered before built-in footer rows. A language map may include a `default` entry; `server.branding.content.footer.format` accepts `html`. |
+| `db.driver` | string | `sqlite` | SQLite is the only available driver in this build; configured libSQL, PostgreSQL, MySQL/MariaDB, or MSSQL drivers are rejected at startup. |
+| `db.url` | string | empty | Optional SQLite file path or local `file:` URL; empty selects the default file under the data directory. |
+| `cli.binary_download.dir` | string | `{data_dir}/cli` | Operator-provisioned CLI release files served by the API. Relative paths resolve below the data directory. The server validates each binary against `sha256.txt` before publishing or serving it. |
+| `cli.binary_download.require_auth` | boolean | `false` | Require the configured operator Bearer token to download CLI binaries. |
+| `update.cli_min_version` | string | empty | Minimum accepted CLI version in the same stable, beta, or devel format as the published CLI release. Invalid or mismatched values are omitted from autodiscovery. |
+| `db.token` | string | empty | libSQL authentication token; store in `secrets.yml`. |
+| `db.pool.max_open` | integer | `25` | Maximum open SQLite connections. |
+| `cache.url` | string | empty | Optional cache connection URL. |
+| `cache.type` | string | `memory` | Cache type: `memory`, `none`, `valkey`, or `redis`. |
+| `cache.host` | string | empty | Cache host or address. |
+| `cache.port` | integer | `6379` | Cache TCP port. |
+| `cache.db` | integer | `0` | Cache database index. |
+| `cache.username` | string | empty | Cache ACL username. |
+| `cache.password` | string | empty | Cache credential; store in `secrets.yml`. |
+| `cache.tls` | boolean | `false` | Enable cache TLS. |
+| `cache.tls_skip_verify` | boolean | `true` | Accept an unverified cache certificate when TLS is enabled. |
+| `cache.tls_ca` | string | empty | CA file under the configuration `ssl/` directory. |
+| `cache.tls_cert` | string | empty | Client certificate file under the configuration `ssl/` directory. |
+| `cache.tls_key` | string | empty | Client key file under the configuration `ssl/` directory. |
+| `cache.pool_size` | integer | `10` | Maximum Redis/Valkey connections in the pool. |
+| `cache.min_idle` | integer | `2` | Minimum idle Redis/Valkey connections. |
+| `cache.timeout` | duration | `5s` | Redis/Valkey connection and operation timeout. |
+| `cache.prefix` | string | `dict:` | Namespace for cache keys. |
+| `cache.ttl` | duration | `1h` | Default TTL for cache entries without a content-specific TTL. Public API response entries use the fixed 30-second TTL. |
+| `notify.email.smtp_host` | string | empty | SMTP host. |
+| `notify.email.smtp_port` | integer | `587` | SMTP port. |
+| `notify.email.smtp_username` | string | empty | SMTP username. |
+| `notify.email.smtp_password` | string | empty | SMTP credential; store in `secrets.yml`. |
+| `notify.email.smtp_tls` | string | `auto` | SMTP TLS mode. |
+| `notify.email.from_name` | string | `dict` | Email sender name. |
+| `notify.email.from_email` | string | empty | Email sender address. |
+| `notify.email.reply_to` | string | empty | Optional outgoing-message Reply-To address. |
+| `notify.email.events_startup` | boolean | `false` | Send the startup event email. |
+| `notify.email.events_shutdown` | boolean | `false` | Send the shutdown event email. |
+| `notify.email.events_backup_complete` | boolean | `false` | Send a successful-backup email. |
+| `notify.email.events_backup_failed` | boolean | `true` | Send a failed-backup email. |
+| `notify.email.events_ssl_expiring` | boolean | `true` | Send urgent certificate-expiry emails 7, 3, and 1 day before expiry; 30- and 14-day warnings are log-only. |
+| `notify.email.events_ssl_renewed` | boolean | `false` | Send a successful certificate-renewal email. |
+| `notify.email.events_ssl_renewal_failed` | boolean | `true` | Send a failed certificate-renewal email. |
+| `notify.email.events_security_alert` | boolean | `true` | Send security-alert emails. |
+| `notify.email.events_ip_blocked` | boolean | `false` | Send emails for configured or manual IP blocks. |
+| `notify.email.events_scheduler_error` | boolean | `true` | Send scheduler-failure emails without a dedicated event. |
+| `notify.email.events_update_available` | boolean | `false` | Send an update-available email. |
+| `notify.email.events_update_installed` | boolean | `true` | Send an update-installed email. |
+| `notify.email.events_update_failed` | boolean | `true` | Send an update-failed email. |
+| `notify.email.events_update_staged` | boolean | `true` | Send an update-staged email. |
+| `notify.database_error.enabled` | boolean | `true` | Enable repeated database-failure notifications. |
+| `notify.database_error.failures` | integer | `3` | Consecutive failed probes before a database notification. |
+| `notify.database_error.repeat` | duration | `24h` | Minimum interval between repeated database notifications. |
+| `notify.disk_low.enabled` | boolean | `true` | Enable low-disk checks and notifications. |
+| `notify.disk_low.threshold_percent` | integer | `85` | Used-space percentage that triggers a low-disk notification. |
+| `notify.disk_low.repeat` | duration | `24h` | Minimum interval between repeated low-disk notifications. |
+| `notify.webui.position` | string | `top-right` | Toast corner: `top-right`, `top-left`, `bottom-right`, or `bottom-left`. |
+| `notify.webui.duration` | integer | `3` | Success and info toast display duration in seconds. |
+| `notify.webui.warning_duration` | integer | `5` | Warning toast display duration in seconds. |
 | `server.privacy.data.sold` | boolean | `false` | Whether the instance reports personal-data sales as enabled. |
 | `server.privacy.data.sharing` | list | empty | Configured data-sharing disclosures. |
 | `server.privacy.data.stored_on_server` | boolean | `false` | Whether personal data is stored on the instance. |
@@ -233,8 +359,21 @@ complete schema validation required by `AI.md`.
 | `server.privacy.consent.preferences_text` | string | localized fallback | Granular preference link label; at most 40 characters. |
 | `server.privacy.third_party.services` | list | empty | Third-party service disclosures. |
 | `server.contact.general.name` | string | empty | Public operator name. |
-| `server.contact.general.email` | string | empty | Public operator email. |
+| `server.contact.general.email` | string | empty | Legacy public operator email; `contact.general.email` takes precedence. |
+| `contact.admin.email` | string | `webmaster@{fqdn}` | Private operator recipient. Never shown to visitors. |
+| `contact.abuse.email` | string | empty | Public abuse contact address; falls back to `contact.general.email` on the report chooser. |
+| `contact.dpo.name` | string | empty | Data protection officer name. |
+| `contact.dpo.email` | string | empty | Data protection officer address. |
+| `contact.general.email` | string | empty | Public general contact address. |
+| `contact.security.email` | string | `security@{fqdn}` | Security report recipient. |
+| `security.encryption_key` | secret base64 string | generated on first run | 32-byte AES-256-GCM key stored in `secrets.yml`; legacy `server.security.encryption_key` values migrate here. |
+| `security.encryption_key_version` | integer | `1` | Version of the at-rest encryption key, stored in `secrets.yml`. |
+| `security.reports.retention_days` | integer | `365` | Days to keep closed security reports before the daily cleanup task deletes them. Open reports are not purged. |
 | `page.contact.enabled` | boolean | `true` | Enable the security, abuse, DMCA, and privacy report form. When false, its HTML and API routes return 404. |
+| `page.contact.captcha` | string | `simple` | `simple`, `recaptcha`, or `hcaptcha`. External providers are not used for onion or I2P requests. |
+| `page.contact.captcha_site_key` | string | empty | Public widget key for reCAPTCHA or hCaptcha; ignored for `simple`. |
+| `page.contact.captcha_secret_key` | secret string | empty | Provider verification key stored in `secrets.yml`; ignored for `simple`. |
+| `page.contact.success_message` | string | localized fallback | Confirmation shown after an accepted contact report. |
 | `web.cors` | string | `*` | CORS policy: `*` allows any origin without credentials; an empty string disables CORS headers; `fqdn`, `remote`, and explicit HTTP(S) origins form a credentialed allow-list. Explicit lists also include `DOMAIN` origins and trusted-proxy origins after the configured sample threshold. |
 | `web.hsts.enabled` | boolean | `true` | Emit HSTS on HTTPS requests, including requests verified through a trusted HTTPS proxy. |
 | `web.hsts.max_age_seconds` | integer | `63072000` | HSTS lifetime in seconds, from `1` through `63072000`. |
@@ -245,6 +384,9 @@ complete schema validation required by `AI.md`.
 | `web.csp.enabled` | boolean | `true` | Emit a CSP response header. |
 | `web.csp.mode` | string | `enforce` | `enforce` or `report-only`; development mode always uses report-only. |
 | `web.csp.directives.*` | string | Per-directive CSP defaults | Replace a directive's source list. Values cannot contain semicolons or header control characters. `connect-src`, `frame-ancestors`, and `form-action` also include resolved server origins. |
+| `web.security.report_url` | HTTPS URL | GitHub private vulnerability reporting | Primary security-report channel shown in security.txt and the public security overview. Invalid values use the project GitHub security advisory URL. |
+| `web.security.expires` | RFC 3339 timestamp or ISO date | One year from response generation | Expiration written to generated security.txt. |
+| `web.security.policy` | Markdown string | Built-in coordinated-disclosure policy | Replaces the policy returned by the security policy API and shown on its public page. |
 | `web.headers.nel_enabled` | boolean | `true` | Emit Network Error Logging headers when an absolute reporting URL resolves. |
 | `web.headers.nel_max_age_seconds` | integer | `2592000` | NEL policy lifetime in seconds. |
 | `web.headers.nel_include_subdomains` | boolean | `true` | Include subdomains in NEL policy. |
@@ -278,14 +420,14 @@ when the report map reaches 10,000 entries. Any non-report request rejected by
 the general limiter currently receives the canonical JSON `429` error, even
 when the request targeted an HTML page. `limit.strict.*` is accepted by
 configuration but not enforced because the corresponding owner/token
-operations do not yet exist. Durable database counters, external cache
-integration, strict-operation enforcement, and shared report-bucket storage
-remain unfinished. Startup opens the SQLite store with separate bounded read
+operations are not all covered yet. The strict class uses the configured
+shared Redis/Valkey limiter when available and the SQLite-seeded local fallback
+after a cache failure. Startup opens the SQLite store with separate bounded read
 and write handles and creates only `server_state`, `rate_limits`, and
 `app_secrets` idempotently. The installation secret is created once and
 retained in `app_secrets`. Rate-limit counters are persisted in `rate_limits`,
-but shared external-cache enforcement and strict-operation limits are not yet
-implemented. The full AI.md schema, remote database drivers, and cached health
+but shared external-cache enforcement and full strict-operation route coverage
+are not yet implemented. The full AI.md schema, remote database drivers, and cached health
 probes are not implemented.
 
 ## Permissions and reload

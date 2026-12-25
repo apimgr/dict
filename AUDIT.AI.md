@@ -4,6 +4,16 @@ Started: 2026-12-22
 
 ## Pass 5: Spec Compliance
 
+## Pass 1: Security
+
+- [x] DICT response-size bound: framed status and MIME lines could push a
+  response beyond the configured cap even when its text-body estimate fit.
+  Preflight sizing now covers the complete successful wire response, with a
+  regression test for an oversized definition response.
+- [x] Browser-report rate-limit key generation ignored CSPRNG errors and could
+  retain partially written bytes. Initialization now checks the read result,
+  clears partial keys, logs failures, and has regression coverage.
+
 - [ ] PART 10, AI.md 15442–16001: SQLite now has bounded read/write handles,
   WAL, transaction retries, persistent `installation_secret`, and the core
   server-state, rate-limit, app-secret, audit-mirror, scheduler, backup,
@@ -12,8 +22,9 @@ Started: 2026-12-22
   journal/replay/recovery synchronization remain unfinished (TODO.AI.md §3).
 - [ ] PART 11, AI.md 16001–18382: shared Redis/Valkey enforcement covers
   ordinary read/write/health/global and failed-authentication limits. Browser
-  report and strict-operation limits remain local, cache recovery without
-  restart and scheduled/shared retention are unfinished, as are the full
+  report buckets remain local; selected strict-operation routes use the shared
+  backend, but full strict-route coverage, cache recovery without restart, and
+  scheduled/shared retention are unfinished, as are the full
   audit/security log and rotation requirements (TODO.AI.md §§1, 3).
 - [ ] PART 13, AI.md 19916–20869: cached disk, database, and cache probes and
   maintenance/restart/shutdown reporting exist. Scheduled rolling-window
@@ -25,25 +36,58 @@ Started: 2026-12-22
   OpenAPI/GraphQL parity now exist. Full registry-owned request/response models,
   complete schema generation/filtering, remaining API filtering/rate-limit
   contracts, and protocol-specific error parity remain unfinished (TODO.AI.md
-  §1).
+  §1). MCP now validates operator, primary-owner, and linked owner Bearer
+  tokens through their respective existing token stores; owner-token MCP
+  requests are no longer rejected or charged as authentication failures.
 - [ ] PART 16, AI.md 23894–32873: localized public pages, search, pagination,
   theme preference handling, and shared browser patterns are implemented.
-  Remaining gaps include navigation state, consent and preference controls,
-  contact delivery/CAPTCHA, copy controls, the complete component stylesheet
-  catalog and debug gallery, page recovery checks, and browser-state coverage
-  (TODO.AI.md §4).
-- [ ] PART 18–21, AI.md 33681–36455: runtime scheduler, GeoIP, metrics, backup,
-  and restore workflows remain incomplete. Database scheduler/backup tables do
-  not implement these services (TODO.AI.md §§1, 3).
+  The consent banner, granular privacy form, combined preferences form, CSRF
+  handlers, and consent audit are implemented. Contact delivery had a second
+  HTML body despite AI.md's plain-text-only rule; it now uses a text-only MIME
+  body ([x] fixed). Remaining gaps include
+  navigation state, contact blocked-word and blocked-email-domain checks,
+  optional reCAPTCHA/hCaptcha verification and fallback coverage, security
+  report flow, copy controls, the complete component stylesheet catalog and
+  debug gallery, page recovery checks, and browser-state coverage (TODO.AI.md
+  §4). Contact validation and review errors now resolve through locale keys.
+  The contact spam maps sweep expired identities once per minute and cap each
+  IP, email, strike, and ban map at 50,000 identities, evicting one existing
+  entry for a new identity at capacity. Overlay-looking Host headers no longer
+  bypass per-IP limits; the actual overlay providers and trusted runtime
+  identities remain unfinished.
+- [x] Pass 5: service-worker registration now requires installed-app or
+  explicitly required use; ordinary tabs remove the app-scoped registration
+  and caches. Update checks run on load, visibility return, reconnect, and
+  hourly with `updateViaCache: none`.
+- [ ] PART 18–21, AI.md 33681–36455: the durable runtime scheduler, CLI
+  controls, configuration updates, and selected task handlers are implemented.
+  Required built-in task handlers, GeoIP, metrics, backup, and restore services
+  remain incomplete; schema tables alone do not implement them (TODO.AI.md
+  §§1, 3).
 - [ ] PART 31, AI.md 49004–51563: Tor/I2P provider lifecycle and operator
   workflows remain unimplemented; health currently exposes disabled provider
   state (TODO.AI.md §1).
 - [ ] PART 32, AI.md 51563–54777: the command-line lookup client, setup wizard,
   and current TUI views are implemented in part. GUI artifact support, remaining
   client settings and command coverage, and per-platform auto-update/service
-  management remain unfinished (TODO.AI.md §5).
+  management remain unfinished (TODO.AI.md §5). Explicitly provided empty
+  `--server` values now fail validation instead of falling through to another
+  candidate, with regression coverage.
 
 ## Passes 1–4 and 6
 
+- [x] Pass 1: overlay-looking request `Host` values no longer bypass contact
+  per-IP limits or strike bans. Expired anti-spam identities are swept once per
+  minute, and the IP, email, strike, and ban maps each have a 50,000-identity
+  cap with one existing entry evicted when a new identity arrives at capacity.
+- [x] Pass 2: contact markup validation now rejects any closing BBCode tag,
+  including `[/i]`, as required by AI.md.
+- [x] Pass 3: contact form, CAPTCHA, content, fill-time, and review errors now
+  resolve from the request locale instead of returning hardcoded English text.
+- [x] Pass 4: the current `AI.md` and `IDEA.md` diffs were inspected. Their
+  existing edits were preserved; no spec file was changed in this audit pass.
+- [x] Pass 2 false positive cleared: `http.Error` appears only in the
+  `localizedHTTPError` wrapper, whose inspected callers use translated
+  `error.*` keys; no hardcoded HTTP error response finding remains.
 - [ ] Not completed in this audit pass; the exhaustive input/data-flow and
   cross-cutting security review remains outstanding.
