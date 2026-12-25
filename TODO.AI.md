@@ -751,11 +751,22 @@ and the first test/lint/build gates are not listed as unfinished work.
   above 50,000 URLs and serves bounded numbered child files. `/robots.txt` is
   generated from the configured allow/deny rules and the sitemap applies the
   same path rules. Public dictionary source pages are included as resource URLs
-  with the specified priority. Image entries remain unfinished.
+  with the specified priority. The configured per-file URL limit (capped at
+  the protocol maximum) now controls the sitemap index and child routes.
+  Public pages render the embedded icon as an absolute Open Graph and Twitter
+  image URL; image sitemap entries and their namespace are opt-in through
+  `seo.sitemap.include_images`. Configurable branding images and resource- or
+  page-specific image sources remain unfinished.
   The `page.contact.enabled` default and disabled
   behavior now return 404 from HTML and API reads. Terms and contact pages still
   provide baseline text.
-- [ ] Finish search and entry behavior required by `AI.md`.
+- [ ] Finish search and entry behavior required by `AI.md`. Search now renders
+  a localized no-results panel that repeats the term and links to an
+  unfiltered search; remaining search and entry requirements still need audit.
+- [ ] Complete generated SEO metadata and image branding per `AI.md`: canonical
+  URLs, descriptions, Open Graph and Twitter fields, structured data,
+  verification tags, configurable `seo.og_image` sources, and their validation
+  and asset lifecycle are not fully implemented.
 - [ ] Complete the shared template shell and navigation drawer behavior; the
   shared header and drawer copies each mark the current Home, Search or
   Dictionaries link with `aria-current="page"`. The checkbox-driven drawer, mobile overlay,
