@@ -396,6 +396,21 @@ name and system actor without recording credential values.
 | `web.reports.rate_limit_per_ip_burst` | integer | `10` | Capacity for the in-process browser-report token bucket, per resolved client IP. Valid range: `1`–`100000`. |
 | `seo.sitemap.max_urls` | integer | `50000` | Maximum URL entries in each sitemap file; valid range: `1`–`50000`. Larger sitemaps use the sitemap index and numbered child files. |
 | `seo.sitemap.include_images` | boolean | `false` | Add the page's absolute Open Graph image URL to each sitemap entry and declare the sitemap image namespace. |
+| `seo.canonical` | HTTPS origin | empty | Replaces the request origin in canonical and `og:url` metadata; a path, query, fragment, or non-HTTPS origin is ignored. |
+| `seo.noindex` | boolean | `false` | Marks every HTML page `noindex,nofollow` and emits the matching `X-Robots-Tag` header. Public pages otherwise use `index,follow`; private and internal pages fail closed. |
+| `seo.keywords` | list of strings | empty | Emits a comma-separated keywords meta tag when nonempty. |
+| `seo.author` | string | empty | Emits an author meta tag when nonempty. |
+| `seo.meta_tags` | map | empty | Emits up to 20 validated extra `name` meta tags; generated and reserved names are ignored. |
+| `seo.verification.*` | provider codes and custom tags | empty | Emits validated Google, Bing, Yandex, Baidu, Pinterest, Facebook, and custom verification tags. Invalid values are logged and skipped. |
+| `seo.opengraph.enabled` | boolean | `true` | Controls the generated Open Graph tag group. |
+| `seo.opengraph.type` | string | `website` | Sets `og:type`. |
+| `seo.opengraph.site_name` | string | application name | Sets `og:site_name`; empty uses the application name. |
+| `seo.twitter.enabled` | boolean | `true` | Controls the generated Twitter Card tag group. |
+| `seo.twitter.card` | string | `summary_large_image` | Accepts `summary` or `summary_large_image`. |
+| `seo.twitter_handle` | string | empty | Sets `twitter:site` when nonempty. |
+| `seo.twitter.creator` | string | empty | Sets `twitter:creator` when nonempty. |
+| `seo.title_separator` | string | ` - ` | Separates the localized page title from the application name; values over 8 characters use the built-in separator. |
+| `seo.og_image` | HTTPS URL | embedded app icon | Uses a valid HTTPS image URL for Open Graph, Twitter, and image sitemaps; unsupported source forms fall back to the embedded icon. |
 | `proxy.trusted` | list | empty | Explicit trusted proxy IP addresses or CIDRs. Hostnames are rejected. In the current implementation, no loopback, private, link-local, or listener-subnet range is trusted implicitly; forwarded headers from any peer not listed here are ignored. AI.md also requires implicit trusted ranges, which remain unimplemented. |
 | `proxy.ip_header` | string | `auto` | Client-IP header policy: `auto` tries `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, then `X-Client-IP`; a valid header name pins resolution to only that header. `X-Forwarded-For` and RFC 7239 `Forwarded` chains are walked right to left until the first untrusted hop; other headers provide one address. Invalid auto headers fall through to the next header, while an invalid pinned header falls back to the TCP peer. IPv4-mapped IPv6 addresses are normalized. |
 | `url_detection.learning` | boolean | `true` | Learn forwarded origins only from trusted proxy peers. |

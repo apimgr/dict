@@ -764,9 +764,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   a localized no-results panel that repeats the term and links to an
   unfiltered search; remaining search and entry requirements still need audit.
 - [ ] Complete generated SEO metadata and image branding per `AI.md`: canonical
-  URLs, descriptions, Open Graph and Twitter fields, structured data,
-  verification tags, configurable `seo.og_image` sources, and their validation
-  and asset lifecycle are not fully implemented.
+  URLs, descriptions, Open Graph and Twitter fields, route-aware robots
+  directives, JSON-LD, and the HTTPS-origin and noindex settings now render on
+  public templates. Localized branding title/tagline wiring and the full `seo.og_image`,
+  logo, and favicon data-URI/local-file/remote-fetch lifecycle.
 - [ ] Complete the shared template shell and navigation drawer behavior; the
   shared header and drawer copies each mark the current Home, Search or
   Dictionaries link with `aria-current="page"`. The checkbox-driven drawer, mobile overlay,
@@ -813,7 +814,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   control, and JavaScript updates the live theme only after a successful
   same-origin POST. The shared patterns still need their complete state gallery and
   browser-level layout coverage.
-  Browser-level tests for the JavaScript states remain. The preference sync
+  Browser-level tests for JavaScript states remain; an e2e case now asserts ordinary-tab cleanup of a prior worker and its `dict-*` cache. The required previous-build update and 10-second network-recovery scenarios remain uncovered. The preference sync
   endpoints now canonicalize and export the guest cookie set, decode shared
   codes and full URLs, apply direct values over imported values, enforce the
   per-device consent gate, expose the API mirrors, and render a server-side
