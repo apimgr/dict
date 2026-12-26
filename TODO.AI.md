@@ -740,8 +740,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   lifecycle health, overlay request identity, and gated address publication.
   Runtime configuration reload now restarts the provider, and `--status` reads
   the private-directory public address file even when public health exposure
-  is off. Full provider process recovery, scheduled health-task integration,
-  address regeneration, and container-level provider verification remain
+  is off. Runtime provider recovery now includes SAM liveness probes and
+  restart backoff. Address regeneration, integration with the scheduled
+  health-task framework, and container-level provider verification remain
   unfinished. Markup validation now rejects
   any closing BBCode tag. The SMTP sender probes configured and autodetected
   relays, checks TLS modes, blocks cleartext authentication, validates header
