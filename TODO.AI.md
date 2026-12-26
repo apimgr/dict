@@ -521,8 +521,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   `keyserver_retry`, `cve_update`, `log_rotation`, `backup_daily`,
   `backup_hourly`, `cookie_key_rotation`,
   `public_ip_refresh`, `ip_block_cleanup`, `health_probe`,
-  `tor_health`, and `i2p_health`. These handlers need their specified feature
-  stores and services; they are not represented as successful no-ops. The
+  `tor_health`. These handlers need their specified feature stores and
+  services; they are not represented as successful no-ops. The `i2p_health`
+  task now registers only while I2P is enabled and delegates probe/recovery to
+  the I2P runtime; mode changes add or remove it from the live scheduler. The
   `disk_check` handler validates the configured data volume's writability and
   minimum free space and is also available through scheduler maintenance runs.
   `scheduler.Runner` now exposes completion callbacks after persisted success
@@ -741,9 +743,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   Runtime configuration reload now restarts the provider, and `--status` reads
   the private-directory public address file even when public health exposure
   is off. Runtime provider recovery now includes SAM liveness probes and
-  restart backoff. Address regeneration, integration with the scheduled
-  health-task framework, and container-level provider verification remain
-  unfinished. Markup validation now rejects
+  restart backoff. Address regeneration and container-level provider
+  verification remain unfinished. Markup validation now rejects
   any closing BBCode tag. The SMTP sender probes configured and autodetected
   relays, checks TLS modes, blocks cleartext authentication, validates header
   inputs, and emits the required message headers. Regression coverage now
