@@ -1110,8 +1110,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   notification.
   The server-binary manual `--update yes` path now verifies and replaces an
   owner-writable installation, re-execs on Unix, and supervises readiness on
-  Windows. Remaining updater work includes scheduled privileged restart,
-  service-manager orchestration, and cross-identity recovery.
+  Windows. Scheduled Unix updates now request the supervisor restart path;
+  service-manager control, cross-identity recovery, and startup failure
+  notifications remain unfinished.
   The client
   `--update yes` path is implemented separately under the client updater above;
   it rejects nonlocal HTTP before creating staging files and uses a localized
@@ -1239,9 +1240,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   `{version}.ready` marker only after the probe passes. Focused tests cover the
   success and deadline paths; an earlier `make test` passed with 69.8%
   coverage, no vulnerabilities, and Docker HTTP/API/DICT integration checks.
-  The latest `go test ./src`, `golangci-lint run`, and Windows test-binary
-  cross-compilation pass; the latest full `make test` attempt was terminated
-  with status 143 before reporting a result. Manual
+  The latest `go test ./src ./src/server`, `golangci-lint run`, and Windows
+  test-binary cross-compilation pass; the latest full `make test` attempt was
+  terminated with status 143 before reporting a result. Manual
   `--update yes` now stages a selected official release, verifies its
   independently fetched checksum in the install directory, checks install
   ownership and write access, preserves the previous binary, records pending
@@ -1253,10 +1254,16 @@ and the first test/lint/build gates are not listed as unfinished work.
   `update.installed` and removes the pending record, marker, and `.previous`.
   Without readiness, startup records `update.rollback_started`, restores
   `.previous`, records `update.rolled_back` or `update.rollback_failed`, and
-  restarts the restored binary. This recovery requires the pending record to be
-  readable by the starting identity; Windows service-account handoff,
-  service-manager orchestration, and rollback notification remain unfinished.
-  Startup can
+  restarts the restored binary. Windows pending-record reads now rely on the
+  service account's effective read permission instead of requiring it to own
+  the administrator-created record. Startup skips finalize/rollback unless
+  the process is elevated or owns an owner-writable install, so a Windows
+  service can consume the one-shot marker without modifying install files.
+  The Windows service-management API now uses typed SCM start, stop, and query
+  operations rather than parsing localized `sc.exe` output while waiting for a
+  service to stop. The manual updater still does not use this control path for
+  service installs, and elevated finalization, service-manager handoff, and
+  rollback notification remain unfinished. Startup can
   now consume an exclusive, version-bound `.attempt` marker by atomically
   renaming it to `.attempt.consumed` after validating its pending record, but
   the updater does not yet create the marker for service-manager starts. Windows
