@@ -86,6 +86,20 @@ After first run, change the saved value in the configuration files.
 | `SMTP_PASSWORD` | `notify.email.smtp_password` in `secrets.yml` |
 | `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Sender settings in `server.yml` |
 
+## Overlay network settings
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `tor.enabled` | `true` | Starts the app-managed Tor hidden service when a Tor binary is available. |
+| `tor.binary` | `""` | Optional Tor executable path; an empty value enables automatic detection. |
+| `tor.expose` | `false` | Publishes the onion address through autodiscovery. |
+| `tor.contact_email` | `""` | Contact address for Tor responses. |
+| `tor.use_network` | `false` | Enables Tor for supported outbound application requests. |
+| `i2p.enabled` | Container-dependent | Enables the I2P eepsite; on by default in application containers and off elsewhere. |
+| `i2p.expose` | `false` | Publishes the I2P address through autodiscovery. |
+| `i2p.binary` | `""` | Optional i2pd executable path; an empty value enables automatic detection. |
+| `i2p.sam_address` | `""` | External SAM bridge address used only when no i2pd executable is available. |
+
 Secrets are never copied into `server.yml`. Credentials in the database or
 cache URL user information or credential query parameters are written to
 `secrets.yml`. The server does not log these values.
