@@ -79,9 +79,12 @@ Started: 2026-12-22
   Required built-in task handlers, GeoIP, metrics, backup, and restore services
   remain incomplete; schema tables alone do not implement them (TODO.AI.md
   §§1, 3).
-- [ ] PART 31, AI.md 49004–51563: Tor/I2P provider lifecycle and operator
-  workflows remain unimplemented; health currently exposes disabled provider
-  state (TODO.AI.md §1).
+- [ ] PART 31: I2P provider lifecycle, health, scheduled recovery, and the
+  loopback/operator-authenticated regeneration workflow are implemented. The
+  provider still needs the AI.md container-level process checks. Tor runtime
+  management and operator controls are implemented in part; startup discovery,
+  persistence of vanity progress across restarts, and real-process lifecycle
+  coverage remain open (TODO.AI.md §3).
 - [ ] PART 32, AI.md 51563–54777: the command-line lookup client, setup wizard,
   and current TUI views are implemented in part. GUI artifact support, remaining
   client settings and command coverage, and per-platform auto-update/service
