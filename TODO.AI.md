@@ -1227,7 +1227,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   and re-executes the candidate with the attempt environment marker. This path
   currently runs after audit logger startup rather than at the earliest
   specified step 7b point, and the system service account lookup is fixed to
-  `dict`; Windows service and per-user handoff remain unfinished. Startup
+  `dict`; Windows per-user handoff remains unfinished. Startup
   passes the service-account owner through staged-release, readiness-marker,
   and staging-cleanup validation. It validates the no-follow pending record
   and checks owner, regular-file type,
@@ -1247,8 +1247,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   independently fetched checksum in the install directory, checks install
   ownership and write access, preserves the previous binary, records pending
   state, replaces the executable, and restarts it with the attempt environment
-  marker. Windows waits for readiness and restores the previous binary when the
-  candidate misses the 90-second limit. Tests cover relaunch argument filtering,
+  marker. The Windows service updater now resolves the configured service
+  account SID, assigns staged files and the one-shot attempt marker to that
+  account, restarts through SCM, waits up to 90 seconds for readiness, and then
+  finalizes or stops, rolls back, audits, and restarts the restored service.
+  Per-user Windows updates still use direct process relaunch. Tests cover
+  relaunch argument filtering,
   one-shot marker consumption, staged-file cleanup, and readiness-gated
   finalization. On a later startup, a matching ready marker now records
   `update.installed` and removes the pending record, marker, and `.previous`.
@@ -1261,15 +1265,17 @@ and the first test/lint/build gates are not listed as unfinished work.
   service can consume the one-shot marker without modifying install files.
   The Windows service-management API now uses typed SCM start, stop, and query
   operations rather than parsing localized `sc.exe` output while waiting for a
-  service to stop. The manual updater still does not use this control path for
-  service installs, and elevated finalization, service-manager handoff, and
-  rollback notification remain unfinished. Startup can
+  service to stop. The manual service updater now uses this control path for
+  restart and rollback. A validated service-owned rollback notice is written
+  after rollback audit events and before the restored service starts; the
+  service consumes it once and sends the localized `update_failed` email with
+  both versions, stage, and reason. Unix per-user service-manager handoff and
+  the minimum one-minute cache pruning interval remain unfinished. Startup can
   now consume an exclusive, version-bound `.attempt` marker by atomically
-  renaming it to `.attempt.consumed` after validating its pending record, but
-  the updater does not yet create the marker for service-manager starts. Windows
-  service and per-user recovery, and the minimum
-  one-minute cache pruning
-  interval remain unfinished. Only the binary-replacement step of a server
+  renaming it to `.attempt.consumed` after validating its pending record; the
+  elevated Windows service updater now creates this marker before SCM restart.
+  Windows service runtime ACL behavior and per-user recovery remain unverified.
+  Only the binary-replacement step of a server
   update may run as root; update checks, branch selection, and state writes run
   as the service user.
 
