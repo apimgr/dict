@@ -27,12 +27,36 @@ and the first test/lint/build gates are not listed as unfinished work.
   their source route is inventoried, except the explicitly inventoried
   healthz.txt route. Security PGP fallback and announcement dismissal are
   registered. Preference sync now has stateless cookie export/import, code
-  decoding, consent-gated writes, and API mirror routes; its exact response,
-  redirect, CSRF, form-layout, reset, and complete preference-save contracts
-  still need implementation and coverage. `/debug/components` is now mounted
-  behind operator-token authentication and renders review examples in both
-  themes and directions; its gallery still needs full catalog, size and state
-  coverage. Security thanks now read from the database through the public page
+  decoding, consent-gated writes, and API mirror routes. Preference saves now
+  use the spec's root redirect default, carry a validated destination into the
+  Save and Cancel controls, and reject save/import loops with the configured
+  base path. Sync POST bodies are bounded, and preference cookies use the
+  resolved HTTPS scheme behind trusted proxies. Regression coverage now
+  includes empty web submissions, additive imports, oversized codes, control
+  field exclusion, CSRF rejection, bodyless no-store redirects, exact form
+  counts and controls, redirect targets, and secure proxy cookies. The sync
+  page has one export/import form with two non-submit copy controls and one
+  Import submit; the preferences page has one Save form, a validated Cancel
+  link, and a native Reset popover with one reset submit. Reset clears the
+  guest preference, consent, CCPA, build, app preference, announcement and
+  flash cookies while preserving credential and CSRF cookies, and sends
+  `Clear-Site-Data: "storage"`. HEAD requests to both web and API
+  import routes now preserve GET status and headers without applying cookies.
+  Non-string JSON preference values now appear in the API `ignored` list.
+  OpenAPI and the IDEA route inventory now document the optional `security_id`
+  parameter on the contact descriptor, including valid-ID security mode and
+  invalid-ID fallback behavior.
+  The served OpenAPI POST schema now describes optional partial fields and the
+  app-specific cookie-key pattern rather than requiring the GET response shape.
+  `/debug/components` is now mounted
+  behind operator-token authentication and renders catalog and feature
+  component examples, size/state fixtures, and both themes and directions.
+  Browser coverage now checks the four previews across the full declared
+  viewport matrix, plus native popover and modal states. Native modal opening,
+  initial focus, Tab and Shift+Tab wrapping, Escape closure, return focus, and
+  backdrop dismissal are covered. The broader catalog size/state matrix remains
+  open.
+  Security thanks now read from the database through the public page
   and API. The report status page hashes and compares its token in constant
   time, consumes it once per UTC day, leaves it unused for HEAD, and returns
   only public triage fields. The current 48-hour `security_id` is published in
@@ -106,8 +130,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   CLI update audit events now write audit-format lines to `cli.log` and stderr;
   update messages are localized in all six supported locales. Runtime
   verification of Windows replacement and CLI log rotation remain unfinished.
-  The parser still needs to apply every optional feature
-  mount condition before this test can pass on a feature-minimal instance.
+  The template route inventory now filters the optional `/healthz` alias by
+  `healthz.root.enabled`, filters metrics routes by `metrics.enabled`, and
+  filters root metrics aliases by `metrics.root.enabled`. Regression coverage
+  checks the disabled, enabled, and root-alias-disabled mount states; other
+  debug-only routes now appear in the active registry only when debug is
+  enabled, and route inventory coverage checks debug-off and debug-on states.
+  Other optional feature mount conditions may still need matching inventory
+  filters.
   AI.md's
   contract references a Scoped Agents API `{base}` table, but the file has no
   methoded `{base}` route row or scope base paths; such a row reports this
@@ -120,6 +150,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   required REST schema and GraphQL field. GraphQL errors carry canonical codes
   and statuses. Dictionary REST, GraphQL, and OpenAPI share an allowlisted
   provenance model that excludes embedded file paths and checksum internals.
+  RFC 2229 `STATUS` now counts the `dict` and `all` virtual databases alongside
+  physical sources, matching the entries returned by `SHOW DB`; wire-response
+  coverage checks the count with a physical source present. Empty-catalog
+  `SHOW DB` coverage also confirms both virtual databases remain available.
+  RFC 2229 `HELP` and `SHOW SERVER` now both disclose the supported commands,
+  matching strategies, project identity, and HTTP about-page pointer.
   Autodiscovery, the versioned API root, the unversioned health alias, the
   plain-text health route, GraphQL at the canonical versioned path with only
   its documented unversioned alias, OpenAPI aliases, and canonical archive
@@ -170,7 +206,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   limits; browser-report buckets remain local. Selected strict-operation routes
   use the shared backend, but complete AI.md route coverage is unfinished.
   Strict limits now cover primary issue/revoke, browser restore,
-  primary and linked reveal/rotate, and their web form routes; route
+  primary and linked reveal/rotate, and their web form routes. A rule-named
+  regression test enumerates these routes and checks ordinary writes stay in
+  the write class. Route
   authorization beyond token management and audit middleware remain
   incomplete. Client IP resolution trusts AI.md's implicit loopback, private,
   link-local, and configured-listener subnet ranges plus explicitly configured
@@ -215,8 +253,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   OpenAPI schemas and filtering are not yet generated from route definitions.
   The optional `/healthz` alias now follows
   `healthz.root.enabled` (default false). Remaining health work includes
-  shared cache use for token lookup, configured entry TTL,
-  live cache reload, and Tor/I2P provider lifecycle data. Hourly request buckets
+  live cache reload and Tor/I2P provider lifecycle data. Hourly request buckets
   are filtered against the rolling 24-hour window when a health snapshot is
   built, so no separate rolling-window refresh task is needed. Memory, Redis,
   and Valkey clients now initialize from the
@@ -231,8 +268,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   the AI.md per-event switches, database and disk thresholds/repeat intervals,
   email reply-to, and toast position; the template and delivery behavior is
   still unfinished. Cache entries written without an explicit TTL now expire
-  using configured `cache.ttl` (default one hour); shared cache use for token
-  lookup and live cache reload remain. Cache health probes
+  using configured `cache.ttl` (default one hour). Owner-token lookups now use
+  the shared cache with SHA-256 token-hash keys, expiry checks, token-level
+  pre-mutation barriers, owner-level barriers for merge/revoke, and invalidation
+  across rotation, expiry/name changes, revocation, owner merge, and idle purge.
+  Linked-token creation checks owner barriers before and within its write
+  transaction; cache reads and writes check the owner barrier carried by the
+  cached or loaded token. Cache misses, malformed values, and backend
+  errors fall back to the database. Live cache reload remains unfinished. Cache health probes
   run every 30 seconds and
   outages report degraded status without exposing backend details. Ordinary
   request rate limits now use atomic Redis/Valkey weighted-window updates, and
@@ -242,9 +285,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   counters also use the atomic shared backend. Public API GET and HEAD responses
   now cache for 30 seconds by method, path, sorted query, negotiated format,
   and language; authorization, owner/session cookies, binary and protocol
-  routes, errors, and private/no-store responses are excluded. Owner token
-  lookup caching, cache recovery without restart, and general cache operations
-  using the configured entry TTL remain unfinished. The
+  routes, errors, and private/no-store responses are excluded. Cache recovery
+  without restart remains unfinished. The
   data-volume check now creates/removes a private
   probe file, checks available space against 64 MiB, refreshes every 30 seconds,
   and exposes only cached status. Request totals and hourly 24-hour buckets
@@ -334,12 +376,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   required by AI.md Part 28.
   Mode/debug precedence and aliases, directory flags and precedence,
   Unix PID creation/stale detection/identity checks/cleanup, container and
-  Windows PID skips, and the local HTTP/DICT status probe are implemented. PID
+  Windows PID skips, and the health-only local HTTP status probe are implemented. PID
   enablement now uses AI.md's canonical `server.pid` key, and legacy
   `server.pidfile` values are rewritten with an exact `.bak` backup while
-  preserving canonical-key precedence. The
-  `--status` command now prints its health report and DICT listener result to
-  stdout, returning an error for degraded, unhealthy, or unreachable state;
+  preserving canonical-key precedence. The `--status` command reads the
+  versioned local health API and returns an error for degraded, unhealthy, or
+  unreachable health state; its exit result does not probe the DICT listener.
   the first-run HTTP port now selects and persists an unused 64000–64999 port
   outside application containers (port 80 inside them), including valid
   first-run `--port` and `PORT` overrides. `server.port` and `--port` now accept
@@ -375,10 +417,29 @@ and the first test/lint/build gates are not listed as unfinished work.
   reject symlinks and invalid variables, and fall back to embedded defaults.
   Scheduled task notifications wait until retries are exhausted, use a
   per-task 24-hour repeat limit, reset after success, and suppress the generic
-  scheduler event when the SSL-specific event is enabled. Remaining email
-  work includes the full AI.md template inventory, translation and template
-  dry-run CLI, validation of overrides on reload, and the other configured
-  event delivery paths. Scheduler audit integration remains unfinished.
+  scheduler event when the SSL-specific event is enabled. The
+  `--maintenance email test --dry-run` command now previews every embedded
+  template, validates overrides without sending, reports per-template errors,
+  and exits 65 on validation failure. Three localized maintenance templates
+  now notify the configured admin on entry, self-healing exhaustion, and
+  recovery; recovery records `server.maintenance_exited` even when its email
+  switch is off. Maintenance retry, cleanup, and notification defaults now
+  match `AI.md` and accept file overrides. The embedded inventory now has
+  eleven templates, including the localized `test` message. The real
+  `--maintenance email test [--to ADDRESS]` path now requires operator auth,
+  SMTP, and an available audit log; it sends the `[TEST]`-prefixed sample,
+  records `email.test_sent`, and confirms recipient, template, and subject.
+  It does not require a database. A private atomic `maintenance.json` marker preserves the
+  reason, start time, retry count, and exhausted state across process restarts;
+  a healthy operator restart now records recovery and clears the marker.
+  State persistence, symlink rejection, both recovery causes, the exit-email
+  switch, admin-only routing, and localized recovery values have unit coverage;
+  an end-to-end server restart lifecycle test remains.
+  Remaining email work includes the full AI.md inventory, complete preview
+  sample contract, override validation on reload, and the other configured
+  event delivery paths. Scheduled failures, manual runs, and enable/disable
+  actions now write audit events; duplicate suppression for subsystem-specific
+  backup failures remains pending with scheduled backup implementation.
   DNS-01 issuance now writes `app_secrets.dns_validated_at`; reloads clear it
   when the DNS provider, key-file path, or credential values change. RFC 2136
   BIND and certbot TSIG key-file parsing now runs during
@@ -451,10 +512,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   the operator token. The route inventory omits handler internals, the config
   view refreshes from merged settings with credentials redacted, cache
   counters report response-cache activity and health, and database statistics
-  report reader/writer pool counts and health. Generated `server.token` and
-  `security.encryption_key` creation now emits key-name-only
-  `config.secret_generated` events to the audit file and database mirror;
-  events for the remaining AI.md generated secrets are unfinished. Every-start
+  report reader/writer pool counts and health. Generated operator, metrics,
+  encryption, and configured contact-webhook secrets now emit key-name-only
+  `config.secret_generated` events to the audit file and database mirror.
+  Contact webhook URLs and generated signing secrets are migrated to
+  `secrets.yml`, persisted with private permissions, and retained on reload.
+  IDEA.md names no inbound webhook providers. Every-start
   environment precedence, the
   scheduler package now parses the specified five-field cron forms, common
   descriptors, and `@every` intervals and calculates the next run in a chosen
@@ -485,7 +548,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   handlers beyond database checks, token cleanup, `healthcheck_self`,
   `security_cleanup`, and `ssl_renewal`: `geoip_update`, `blocklist_update`,
   `keyserver_retry`, `cve_update`, `log_rotation`, `backup_daily`,
-  `backup_hourly`, `cookie_key_rotation`, `update_check`,
+  `backup_hourly`, `cookie_key_rotation`,
   `public_ip_refresh`, `ip_block_cleanup`, `health_probe`,
   `tor_health`, and `i2p_health`. These handlers need their specified feature
   stores and services; they are not represented as successful no-ops. The
@@ -496,7 +559,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   completions, or failures with a retry still scheduled. Terminal scheduled
   failures now use localized `scheduler_error` email, with 24-hour per-task
   suppression and reset after success; SSL renewal uses its dedicated event
-  when enabled and otherwise falls back to `scheduler_error`. The new audit
+  when enabled and otherwise falls back to `scheduler_error`. Dataset-task
+  notifications now wait for the third consecutive failed scheduled run;
+  their task log level stays WARN, and a successful run resets the count.
+  The new audit
   writer appends synced JSONL entries with ULIDs and a SHA-256 previous-line
   chain; scheduler terminal failures and manual run/enable/disable actions are
   appended before their database mirror rows. Manual runs invoke their audit
@@ -548,8 +614,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   `--maintenance update` may stay root; all other update and maintenance work
   must drop to the service user. The SQLite store has a transaction write
   helper, and scheduler maintenance commands plus owner-token persistence
-  workflows are implemented. Remaining application data persistence and other
-  maintenance workflows are still required.
+  workflows are implemented. Scheduler maintenance commands now require a
+  valid operator token or root, including read-only list/show/history;
+  regression coverage checks each action, invalid-token handling, and the
+  read-only config-show exception. Remaining application data persistence and
+  other maintenance workflows are still required.
   When SQLite cannot open or initialize `installation_secret`, startup now
   continues with both listeners available, marks public health as
   `maintenance`, and reports the database check as `error`; it uses a
@@ -646,15 +715,24 @@ and the first test/lint/build gates are not listed as unfinished work.
   color. The server
   uses the localized shared banner renderer and width-based layouts, including
   tested narrow-terminal wrapping that preserves long URLs; the CLI emits no
-  startup banner, as required. Finish cross-platform terminal-width detection
-  and resize-watcher integration, synchronization with a shared console logger,
-  and overlay and SMTP startup integration.
+  startup banner, as required. Cross-platform terminal-width tracking now
+  initializes from stdout, watches SIGWINCH on Unix and polls every 500 ms on
+  Windows, and rereads dimensions when the startup banner renders so a resize
+  during startup is reflected immediately; cancellation follows the server
+  context. Regression tests cover size updates, invalid-size retention, nil
+  fallback, and print-time refresh. Banner writes and local console log writes
+  now share one lock, while remote log delivery runs outside that lock.
+  Remaining terminal work is live overlay addresses;
+  the SMTP banner line now displays only a configured or detected relay that
+  passed its startup handshake.
 - [ ] Complete provider CI/test/release workflows after all implementation;
-  README's build-status badge is pending the required CI workflow.
-  gates and workflow requirements are satisfied. Expand tests to the new
-  spec-driven contract: every observable ordered sequence, checklist behavior,
-  MUST/NEVER rule, error, default, limit and UI state needs a rule-named test;
-  current tests cover only the implemented portions.
+  the current provider workflows cover browser E2E and security scanning, but
+  the AI.md-required core compile/test/lint/coverage and release workflows are
+  still missing across GitHub, GitLab, Gitea, Forgejo, and Jenkins. The
+  README's build-status badge is pending the required CI workflow. Expand tests
+  to the new spec-driven contract: every observable ordered sequence, checklist
+  behavior, MUST/NEVER rule, error, default, limit and UI state needs a
+  rule-named test; current tests cover only the implemented portions.
 
 ## 4. Complete the browser and API experience
 
@@ -680,8 +758,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   outcomes as well as the previously covered strikes and rate limits. The
   in-memory spam state sweeps expired identities once per minute and caps
   each IP, email, strike, and ban map at 50,000 identities, evicting one
-  existing entry when a new identity arrives at capacity. Overlay-looking Host headers no longer
-  bypass per-IP limits, while runtime overlay identity providers remain
+  existing entry when a new identity arrives at capacity. A trusted Tor backend
+  context now skips per-IP limits and strike bans while retaining per-email
+  and global limits; spoofed overlay Host headers do not receive that bypass.
+  Regression tests cover Tor circuit identity, IP-limit bypass, strike bypass,
+  and retained per-email limits. I2P runtime identity integration remains
   unfinished. Markup validation now rejects
   any closing BBCode tag. The SMTP sender probes configured and autodetected
   relays, checks TLS modes, blocks cleartext authentication, validates header
@@ -727,8 +808,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   are redacted. Browser-level locale resolution and preferences tests now run
   with the pure-Go chromedp harness through `tests/e2e.sh` and GitLab CI. The
   full page/layout conformance matrix, vendored axe checks, and security mode
-  remain unfinished. Markdown content and
-  the remaining preference and consent workflows also remain unfinished.
+  remain unfinished. MCP tool descriptions and configured `page.help.mcp`
+  guidance now render as sanitized Markdown on the browser help page, while
+  the MCP API preserves source Markdown. Other configured branding and help
+  content, plus the remaining preference and consent workflows, remain
+  unfinished.
   Contact
   pages retain `noindex,nofollow` metadata and
   response headers, and shared page and health footers no longer link to the
@@ -738,11 +822,16 @@ and the first test/lint/build gates are not listed as unfinished work.
   security_id generation and two-window validation are now wired. The current
   security_id is published in the security-report Contact line and API
   `contact_form` channel, and API field descriptors preserve explicit null
-  limits and conditional-rule properties. The contact form still does not
-  switch modes for a valid security_id or fall back while logging an invalid
-  one. Report storage, encrypted delivery,
-  acknowledgments, configured PGP key serving (the no-key 404 route is
-  present), and the thanks page/API remain unfinished. The policy
+  limits and conditional-rule properties. A valid id now selects the security
+  report form and API descriptor; invalid or expired ids fall back to the
+  ordinary report chooser and emit privacy-safe audit and security-log events
+  with requester IP, user-agent, and an eight-character SHA-256 prefix. The
+  confirm step validates and persists encrypted report/contact data, returns a
+  tracking id, and sends encrypted maintainer and researcher notifications
+  when configured. The configured public PGP key route and database-backed
+  security acknowledgments are implemented. PGP-encrypted maintainer reports
+  now use a standards-shaped PGP/MIME message; project-key lifecycle
+  management remains unfinished. The policy
   page now uses the shared Goldmark renderer with a bluemonday allow-list;
   external links receive the required `rel` attributes; other Markdown
   surfaces remain unfinished. Sitemap and split-child routes are registered;
@@ -753,29 +842,113 @@ and the first test/lint/build gates are not listed as unfinished work.
   same path rules. Public dictionary source pages are included as resource URLs
   with the specified priority. The configured per-file URL limit (capped at
   the protocol maximum) now controls the sitemap index and child routes.
-  Public pages render the embedded icon as an absolute Open Graph and Twitter
-  image URL; image sitemap entries and their namespace are opt-in through
-  `seo.sitemap.include_images`. Configurable branding images and resource- or
-  page-specific image sources remain unfinished.
+  Public pages render the configured image as an absolute Open Graph and
+  Twitter image URL; image sitemap entries and their namespace are opt-in
+  through `seo.sitemap.include_images`. The sitemap uses each page's configured
+  Open Graph image; IDEA.md defines no resource image data. The required
+  `/feed.xml` Atom
+  and `/rss.xml` RSS routes now return valid empty feeds with per-request
+  absolute self URLs because the bundled dictionary corpus has no per-item
+  creation timestamps. Both support GET and HEAD with stable ETag and
+  Last-Modified validators and conditional 304 responses. The configurable
+  `seo.feed.title` and bounded `seo.feed.max_items` setting are wired; the
+  title is XML-escaped. No current corpus resource has
+  both a public per-item permalink and creation timestamp, so empty feeds are
+  the required behavior under AI.md's no-invented-history rule.
   The `page.contact.enabled` default and disabled
   behavior now return 404 from HTML and API reads. Terms and contact pages still
   provide baseline text.
 - [ ] Finish search and entry behavior required by `AI.md`. Search now renders
   a localized no-results panel that repeats the term and links to an
-  unfiltered search; remaining search and entry requirements still need audit.
+  unfiltered search. Search and dictionary-filter empty states include an
+  accessible decorative icon, and the dictionary state explains how to change
+  or clear filters. Overlong query terms and unsupported match strategies now
+  mark the relevant control with `aria-invalid`, link to a localized inline
+  alert, and omit the duplicate generic status message. A shared strategy
+  normalizer now rejects unsupported values across DICT, REST, GraphQL, and
+  browser lookup paths. Browser coverage now checks the inline error’s
+  accessibility linkage and viewport bounds at 320, 768, and 1280 pixels;
+  missing entry pages now show a localized empty state and a search action.
+  The `/entry` page now requires non-empty `database` and `headword` values
+  before lookup and shows the localized required-fields error otherwise.
+  Regression coverage checks each missing or whitespace-only field.
+  Entry provenance now resolves from the canonical database returned by lookup,
+  so case-insensitive database names still show the source attribution.
+  Search now canonicalizes case-insensitive database names and supported
+  matching-strategy aliases before rendering the filter controls, preserving
+  the visible selected state for valid URL parameters.
+  The current pagination item is an `aria-current="page"` link, and an
+  end-to-end browser test with script execution disabled checks result items,
+  the current page link, and the empty state.
 - [ ] Complete generated SEO metadata and image branding per `AI.md`: canonical
   URLs, descriptions, Open Graph and Twitter fields, route-aware robots
   directives, JSON-LD, and the HTTPS-origin and noindex settings now render on
-  public templates. Localized branding title/tagline wiring and the full `seo.og_image`,
-  logo, and favicon data-URI/local-file/remote-fetch lifecycle.
+  public templates. Localized `branding.tagline` now feeds page titles and
+  follows the documented language/default/en/first-entry fallback order.
+  `branding.title` now reaches the shared header, app title, Swagger and
+  GraphQL branding. Logo, favicon, and `seo.og_image` accept validated data
+  URIs, asset filenames, and securely fetched HTTPS sources; remote images use
+  a 24-hour data-directory cache, SVG active content is rejected, and invalid
+  sources use embedded defaults. Shared, health, Swagger, and GraphQL page
+  shells render configured logo/favicon assets, while `/favicon.ico` serves
+  the favicon. Cached PNG variants now cover 50px and 200px logo widths, 16,
+  32, 48, 180, 192, and 512 square favicon sizes, and a center-cropped 1200×630
+  Open Graph image. PNG, JPEG, WebP, ICO, and sanitized SVG inputs are decoded
+  for scaling; changing a local asset changes the scaled-cache key. The
+  configured image is emitted for each public sitemap page when image entries
+  are enabled; IDEA.md defines no resource-specific images.
 - [ ] Complete the shared template shell and navigation drawer behavior; the
   shared header and drawer copies each mark the current Home, Search or
   Dictionaries link with `aria-current="page"`. The checkbox-driven drawer, mobile overlay,
   close control, desktop overflow enhancement, and matching header structure
   on public, health, and generic error pages are implemented with focused
-  markup and order coverage. Browser layout and JavaScript state coverage,
-  remaining preferences/cookie controls, and CSS catalog/layer lint required
-  by the latest `AI.md` remain unfinished. The router and the shared page path helper
+  markup and order coverage. Swagger and GraphQL documentation pages now use
+  the shared page template, header, footer, theme form, navigation drawer,
+  branding and page-path handling; tests assert their shared shell. Browser
+  layout and JavaScript state coverage, remaining preferences/cookie controls,
+  and full CSS catalog/token coverage remain unfinished. The contact page's
+  dependent report-field validation now has its own scoped script and the
+  required IDEA.md feature row. Browser coverage checks conditional required
+  state and CVE-specific length changes, including restoration of the default
+  length. The template conformance test verifies the scoped file is declared,
+  loaded only on contact, and ordered after `app.js`. Project
+  styles are now split into `common.css`, `components.css`, and `public.css`;
+  the parser-backed architecture test checks layer membership, IDs,
+  `!important`, component selector limits, logical properties, template class
+  styling, and allowed project stylesheet names. The browser's 13 shared
+  semantic color roles are compared against the Go dark and light palettes;
+  both themes also check primary/on-primary, error/on-error, text, muted, and
+  strong-border contrast against the documented surfaces. CSS variable
+  references are checked against stylesheet definitions, with the dynamic
+  submit-width property verified against its JavaScript setter. Custom-property
+  names are checked against the token sections in `AI.md`; component and
+  project properties must match their allowed naming form and be consumed.
+  Undefined status-border aliases were removed in favor of the documented
+  status color tokens. CSS variable alias-cycle checks now guard the contract.
+  Literal nonzero dimensions and durations outside the tokens layer are now
+  rejected by the architecture test; fixtures cover component, page, and token
+  declarations. Existing stylesheet literals were replaced with scale,
+  semantic, or project/component properties. Full CSS token and catalog audits
+  remain unfinished.
+  Swagger and GraphiQL now serve generated light, dark and automatic theme CSS
+  from the Go palettes with conditional ETags, linked only on their pages.
+  Theme generation and HTTP caching have focused tests.
+  Responsive stylesheet rules now use only named, mobile-first `min-width`
+  breakpoints; owner-token actions use the mobile layout by default and switch
+  to the wider layout at `md`. The CSS conformance test rejects `max-width`
+  media queries, unnamed widths, and missing breakpoint comments. The browser
+  matrix now covers every AI.md viewport for the component gallery, search
+  validation, and 14 public server-rendered pages, and removes the overflow
+  backstop before measuring document width. Running the same matrix across
+  every registered page and error state, plus complete CSS token/catalog
+  auditing, remains unfinished. Project
+  custom properties must now be consumed, with a regression fixture for unused
+  `--dict-*` names.
+  A separate conformance test
+  rejects inline styles, event handlers, executable inline scripts, forbidden
+  dynamic JavaScript APIs, and over-budget frontend files; scoped scripts must
+  be declared in IDEA.md and loaded by a page template. The full CSS catalog,
+  full token analysis, and browser state checks remain unfinished. The router and shared page path helper
   now honor `server.baseurl`; browser layout and JavaScript state coverage
   remain unfinished. The localized
   homepage API/HTML contract now includes the configured search action and an
@@ -787,6 +960,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   visibility return, reconnect, and hourly with updateViaCache disabled. The
   worker is registered and served only at AI.md's canonical `/sw.js` path,
   with `no-cache` and a build-stamp ETag for conditional revalidation. The
+  generated `/static/css/` stylesheets now use network-first fetches with a
+  cached fallback on network failure; browser coverage verifies repeat online
+  fetches reach the server. The
   version-change purge now sets the one-year `dict_build` cookie on successful
   top-level HTML navigations and sends `Clear-Site-Data: "cache", "storage"`
   only when the cookie is stale. A bounded client watchdog retries worker/cache
@@ -809,10 +985,20 @@ and the first test/lint/build gates are not listed as unfinished work.
   definition results before API or web pagination. API
   pagination is tracked under the API
   contract above. POST handlers remain available for Redirect/GET submissions.
-  Current submit buttons share the localized busy state. Theme forms contain
-  only the CSRF token and selected theme; the preferences page has its own
-  control, and JavaScript updates the live theme only after a successful
-  same-origin POST. The shared patterns still need their complete state gallery and
+  Submit controls now use the localized busy text and preserve their width
+  through the permitted `--btn-hold-width` CSS custom property. The handler
+  discovers controls through `form.elements`, including controls associated
+  from outside the form; fallback clipboard UI uses a stylesheet class instead
+  of inline styles. A browser test covers button and input submit states and
+  an externally associated input. Theme forms contain only the CSRF token and
+  selected theme; the preferences page has its own control, and JavaScript
+  updates the live theme only after a successful same-origin POST. The server
+  now keys URL-encoded and multipart form submissions by owner-cookie hash or
+  resolved client IP, method, request URI, and body hash; identical requests
+  wait for and replay the first response for five seconds. Tests cover
+  concurrent and recent duplicates, distinct bodies and clients, expiry, and
+  exclusion of JSON protocol POSTs. The shared
+  patterns still need their complete state gallery and
   browser-level layout coverage.
   Browser-level tests for JavaScript states remain; an e2e case now asserts ordinary-tab cleanup of a prior worker and its `dict-*` cache. The required previous-build update and 10-second network-recovery scenarios remain uncovered. The preference sync
   endpoints now canonicalize and export the guest cookie set, decode shared
@@ -832,16 +1018,17 @@ and the first test/lint/build gates are not listed as unfinished work.
   also requires its warning text and exactly one submit action, the reset
   confirmation.
   Functional homepage component sections are not implemented; the current
-  IDEA.md declares none. Credential-safe copy controls, the feature-row class,
-  complete component stylesheet catalog and `/debug/components` gallery, and
-  page recovery checks remain. The consent banner now accepts or declines
+  IDEA.md declares none. Credential-safe copy controls, the remaining component
+  stylesheet catalog and token audit, and page recovery checks remain.
+  `/debug/components` is mounted behind operator-token authentication and its
+  gallery is covered by browser tests. The consent banner now accepts or declines
   optional categories, the privacy page has a no-JavaScript granular form, and
   the handler stores a timestamped consent cookie with CSRF/origin checks.
   Theme preference writes are gated on Preferences consent and show a
   `consent_required=1` notice when blocked. Consent banner text, policy link,
   button labels and offered categories now use validated configuration with
   localized fallbacks. A conditional CCPA opt-out control and CSRF-protected
-  writer are present on the privacy page. The `/server/preferences` page now uses one CSRF-protected form for theme, language, granular consent, and the conditional CCPA control, with Save/Cancel and a native Reset popover. Reset clears guest preference, consent, CCPA, and build cookies and sends `Clear-Site-Data: "storage"`; owner and CSRF credentials remain. The language selector now starts with a localized Automatic option, marks each native language with `lang`, clears the override when Automatic is saved, and pins a `?lang=` choice only after preference consent. Shared page and health footers now include the standard About, Privacy, Terms, Help, API, Preferences, and active-language links; the language link targets the preferences section. Built-in footer branding, the localized update stamp, sanitized custom footer HTML, the configured `format`/`body` shape, locale-map fallback, the 256 KiB body limit, footer variables, contact-link suppression, and clearnet-link suppression on overlay hosts are implemented on shared, health, and Swagger pages. The built-in footer rows follow AI.md order. I2P address publication remains unfinished because the shared server has no running I2P overlay state. The shared route retains the header theme-toggle contract. `compliance.consent_updated` events now record the granular value, policy version, actor, and client IP in the audit log without touching owner-token last-used metadata. All nine analytics providers now generate CSP-compatible scripts behind granular analytics consent; the same-origin script endpoint returns 404 without consent and on onion/I2P hosts. Provider combinations are validated as a group during config-layer merges; invalid higher-layer settings warn and preserve the previous complete provider configuration. Consent audit identity now substitutes `tor` for loopback on onion-host requests and accepts a transport-attached circuit ID as `tor:{circuit_id}`. The Tor backend listener, PROXY-protocol parser, and exact configured-onion detection remain unfinished.
+  writer are present on the privacy page. The `/server/preferences` page now uses one CSRF-protected form for theme, language, granular consent, and the conditional CCPA control, with Save/Cancel and a native Reset popover. Reset clears guest preference, consent, CCPA, and build cookies and sends `Clear-Site-Data: "storage"`; owner and CSRF credentials remain. The language selector now starts with a localized Automatic option, marks each native language with `lang`, clears the override when Automatic is saved, and pins a `?lang=` choice only after preference consent. Shared page and health footers now include the standard About, Privacy, Terms, Help, API, Preferences, and active-language links; the language link targets the preferences section. Built-in footer branding, the localized update stamp, sanitized custom footer HTML, the configured `format`/`body` shape, locale-map fallback, the 256 KiB body limit, footer variables, contact-link suppression, and clearnet-link suppression on overlay hosts are implemented on shared, health, and Swagger pages. The built-in footer rows follow AI.md order. I2P address publication remains unfinished because the shared server has no running I2P overlay state. The shared route retains the header theme-toggle contract. `compliance.consent_updated` events now record the granular value, policy version, actor, and client IP in the audit log without touching owner-token last-used metadata. All nine analytics providers now generate CSP-compatible scripts behind granular analytics consent; the same-origin script endpoint returns 404 without consent and on onion/I2P hosts. Provider combinations are validated as a group during config-layer merges; invalid higher-layer settings warn and preserve the previous complete provider configuration. Consent audit identity now substitutes `tor` for loopback on onion-host requests and accepts a transport-attached circuit ID as `tor:{circuit_id}`. The Tor backend listener and PROXY-protocol parser are implemented. Exact runtime onion-host detection now uses the active service address and requires an exact Host match; unrelated `.onion` hosts follow clearnet rules.
 - [ ] Complete translation parity for server CLI and client CLI, then audit
   all browser pages and controls for accessibility and mobile behavior. All
   application `http.Error` responses now resolve translated messages from the
@@ -849,7 +1036,94 @@ and the first test/lint/build gates are not listed as unfinished work.
   keys, empty messages, incomplete metadata, and mismatched interpolation
   variables; rule-named tests cover those integrity failures. Unsupported
   request locales now fall back to the configured default, with request-level
-  regression tests. Broader CLI and browser content parity remains open.
+  regression tests. Client API discovery, token checks, and CLI update requests
+  now send the selected locale in `Accept-Language`; localized header tests
+  cover discovery requests. The client `--help` output is localized for all six
+  shipped languages and honors `--lang`, with a French regression test. The
+  pre-parse shell help path also uses the selected language. Client setup
+  token-check failures are localized in the interactive wizard and inline
+  setup; the wizard's incomplete and invalid-state failures now have localized
+  messages in every shipped locale. The no-verified-server error now keeps its
+  attempted URL list while using the selected locale. Missing-command,
+  command-usage and unknown-command errors now use locale keys and the running
+  binary name; read-only setup guidance is localized too. French regression
+  tests cover these paths. Server `--help` and pre-parse `--shell --help` now
+  use localized messages for all six locales, with English fallback for an
+  unsupported language and a French regression test. Client GUI/TUI
+  availability, interactive-mode guidance, invalid output format, and debug
+  status now use localized messages; unsupported `--lang` also falls back to
+  English. Server `--status` queries the versioned health API under the
+  configured base URL, uses health alone for the exit result, treats
+  `restart_required` as healthy, and adds a localized Unix PID line. Status
+  failures are localized. `--status` now formats the health response as
+  localized human-readable text with feature, check, statistics, build, and
+  degraded-reason sections instead of printing raw JSON. It reads the last
+  successful update-check row without making a release request and reports
+  available/current only for a matching running version checked within 48
+  hours; stale or missing state is unknown, and the latest scheduler failure
+  is shown without replacing the prior success. The database read and status
+  formatting have regression tests. The database now exposes a validated
+  singleton upsert for successful update-check results, with replacement and
+  invalid-channel regression coverage. Server update defaults now include
+  `branch`, `auto_install`, and bounded `defer_days`, with spec-backed
+  validation coverage. The scheduled `update_check` task now fetches GitHub
+  releases, applies stable/beta/devel ordering and scheduled per-release
+  deferral, and persists successful results while retaining the prior row on
+  fetch or parse failure. Tests cover release selection, tag validation,
+  deferral, update persistence, and task registration. Manual `--update check`
+  and `--maintenance update check` now bypass deferral and persist the result;
+  `--update branch` and its maintenance alias persist canonical channel names,
+  and shell completions and localized help include `--update`. Startup config
+  migration now independently randomizes and saves the four third-party task
+  schedules with `crypto/rand`, replacing only missing or legacy fixed
+  defaults while preserving custom values. Accepted `update.branch` aliases
+  are normalized and persisted as `devel` during startup. The optional
+  `update_available`
+  operator email now has a localized template in all six supported languages
+  and sends once per newly detected version when enabled; it includes a
+  localized manual update command with system, per-user and Windows elevation
+  guidance. A scheduled
+  `auto_install` check on a non-elevated Unix process now keeps the successful
+  update result, records `update.install_skipped` with `not_elevated` and the
+  version, and leaves the task successful. A Windows service also skips
+  automatic installation. The updater now exposes a release asset staging
+  primitive that accepts only approved HTTPS GitHub hosts, bounds download
+  sizes, verifies the exact platform asset against the release `sha256.txt`,
+  and writes the binary, informational checksum and version selector with
+  owner-only permissions. An elevated Unix scheduled `auto_install` check now
+  stages the selected verified release and records `update.staged`; a regression
+  test verifies the selected binary reaches the staging directory. Staging
+  failures now record a path-free `update.failed` event with a bounded stage and
+  reason, covered by malformed-checksum regression coverage. Checksum failures
+  also send the configured localized `update_failed` operator email using the
+  version and fixed failure codes; all six locale templates are covered.
+  A new verified staging run removes the prior binary, digest, and version
+  selector before writing its replacement, and refuses to remove a directory
+  or special file at a staged path. Scheduled privileged restart and startup
+  application of staged releases remain unfinished.
+  The server-binary manual `--update yes` path now verifies and replaces an
+  owner-writable installation, re-execs on Unix, and supervises readiness on
+  Windows. Remaining updater work includes scheduled privileged restart,
+  service-manager orchestration, and cross-identity recovery.
+  The client
+  `--update yes` path is implemented separately under the client updater above;
+  it rejects nonlocal HTTP before creating staging files and uses a localized
+  error in all shipped locales. Windows `--status` now
+  queries the `dict` service through
+  SCM, prints its state beside health, and classifies access-denied, missing
+  service, RPC-unavailable, and other query failures without changing the
+  health exit result. Windows state and failure-class mapping tests are in
+  place; an actual Windows SCM runtime check remains outstanding. The remaining
+  maintenance/operator output remains open.
+  The homepage and search labels are now
+  visible; the header/footer sizing avoids `100vw`, the mobile drawer uses safe
+  area insets on all edges, and 1024px breakpoints carry the required marker.
+  Footer links now meet the 44px tap target minimum, and the fixed consent
+  banner respects horizontal safe-area insets. Regression coverage is in place.
+  The preference sync page title, export/import labels, and copy controls now
+  use complete translations in all six shipped locales; its French rendering
+  has a regression test.
+  The rest of the browser page, accessibility, and mobile audit remains open.
 - [ ] Finish API schemas, error contracts, OpenAPI documentation, and
   GraphQL behavior to match the complete route inventory.
 
@@ -890,7 +1164,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   owner-token capture rule has no triggering operation for this command set.
   The default interactive terminal path now uses the required Bubble Tea v2
   full-screen menu, with views for each current server-facing CLI command and
-  keyboard navigation through query fields and results. `TERM=dumb` and
+  keyboard navigation through query fields and results; `/` now opens Search
+  directly, and the help screen documents the shortcut in every shipped
+  locale. `TERM=dumb` and
   non-terminal test streams retain the line-oriented fallback. TUI submission
   validation rejects missing and oversized lookup fields and unsupported match
   strategies. `display.mode` now validates and honors `auto`, `tui`, and the
@@ -907,23 +1183,78 @@ and the first test/lint/build gates are not listed as unfinished work.
   layout on resize; the client menu and setup use compact layouts for small
   terminals, enforce the documented minimum width, and support mouse selection
   where enabled. Lookup results support keyboard and mouse-wheel scrolling. All
-  current interactive TUI labels and input validation messages have matching
+  small-screen help now uses the compact localized shortcut guide and fits the
+  active viewport; standard and larger terminals retain the full help text.
+  Regression coverage checks both compact and micro breakpoints. The `g` and
+  `G` keys move menu selection and result scrolling to the top and bottom; the
+  full and compact help screens document them in all six locales. Current
+  interactive TUI labels and input validation messages have matching
   keys in all six shipped locales. Input fields now validate while users type
-  and prevent advancing from an invalid field. GUI artifact support and
+  and prevent advancing from an invalid field. CLI color, shell, update-action,
+  and interactive-server validation messages now use localized keys in all six
+  locales. Server URL validation is localized in discovery and setup paths.
+  Other hardcoded CLI and updater diagnostics, GUI artifact support, and
   remaining client settings remain unfinished. The CLI does not print a
   startup banner, as required.
-- [ ] Implement required update and service-management workflows for each
+- [ ] Finish required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
   watchdog behavior, rollback, and minimum one-minute cache pruning interval.
-  Only the binary-replacement step of an update may run as root; update checks,
-  branch selection, and state writes run as the service user.
+  CLI Windows replacement now renames the running image aside, rolls back if
+  installing the sibling fails, and removes the previous image on the restarted
+  process; Unix keeps atomic replacement. Scheduled server updates now use the
+  privilege state captured at process startup, including after config reloads.
+  A protected-staging verifier now opens the staged directory and files without
+  following symlinks/reparse points, checks owner/type/size, refetches the exact
+  official release checksum, and copies verified bytes into an owner-only
+  install-directory file. Platform-specific server replacement primitives now
+  preserve the current executable as a sibling `.previous`, refuse an existing
+  backup, install only a sibling protected file, and restore the backup. The
+  swap writes the private pending record before moving the executable and clears
+  it only after a successful rollback. Focused Linux behavior tests and Windows
+  cross-compilation pass. Startup step 7b does not call the verifier or
+  replacement yet. Startup validates the no-follow pending record and checks
+  owner, regular-file type,
+  private mode on Unix, size, and strict JSON fields. New server updates now
+  check for an existing pending record before staging and leave the staged
+  release untouched while recovery is
+  pending. A candidate accepts only a `DICT_UPDATE_ATTEMPT` matching its
+  running release and a matching pending record, starts a 60-second watchdog,
+  probes local health after listeners start, and writes an exclusive mode-0600
+  `{version}.ready` marker only after the probe passes. Focused tests cover the
+  success and deadline paths; `make test` passes with 69.8% coverage, no
+  vulnerabilities, and Docker HTTP/API/DICT integration checks. Manual
+  `--update yes` now stages a selected official release, verifies its
+  independently fetched checksum in the install directory, checks install
+  ownership and write access, preserves the previous binary, records pending
+  state, replaces the executable, and restarts it with the attempt environment
+  marker. Windows waits for readiness and restores the previous binary when the
+  candidate misses the 90-second limit. Tests cover relaunch argument filtering,
+  one-shot marker consumption, staged-file cleanup, and readiness-gated
+  finalization. On a later startup, a matching ready marker now records
+  `update.installed` and removes the pending record, marker, and `.previous`.
+  Without readiness, startup records `update.rollback_started`, restores
+  `.previous`, records `update.rolled_back` or `update.rollback_failed`, and
+  restarts the restored binary. This recovery requires the pending record to be
+  readable by the starting identity; Windows service-account handoff,
+  service-manager orchestration, rollback notification, and the scheduled
+  privileged restart remain unfinished. Startup step 7b still does not apply
+  staged releases. Startup can
+  now consume an exclusive, version-bound `.attempt` marker by atomically
+  renaming it to `.attempt.consumed` after validating its pending record, but
+  the updater does not yet create the marker for service-manager starts. Windows
+  service and per-user recovery, and the minimum
+  one-minute cache pruning
+  interval remain unfinished. Only the binary-replacement step of a server
+  update may run as root; update checks, branch selection, and state writes run
+  as the service user.
 
 ## 6. Finish release readiness
 
 - [ ] Complete required build metadata declarations for both server and client
   binaries; server metadata lives in `src/version.go` and client metadata now
   lives in `src/client/version.go`, both deriving RFC 3339 UTC `BuildDate` from
-  `BuildEpoch`. Remaining release metadata and artifact checks are unfinished.
+  `BuildEpoch`; both use `N/A` as the unset `CommitID`. Remaining release
+  metadata and artifact checks are unfinished.
 - [ ] Complete operational/security documentation, dependency and embedded
   asset attribution review, packaging, and release checks.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant
