@@ -80,7 +80,7 @@ After first run, change the saved value in the configuration files.
 | `DATABASE_URL` | `db.url`; credential-bearing URLs go to `secrets.yml`. Existing `server.database.*` settings migrate to `db.*` with a `.bak` copy; canonical values take precedence. |
 | `CACHE_URL` | `cache.url`; accepts Valkey, Redis, or Unix socket URLs; credential-bearing URLs go to `secrets.yml` |
 | `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Separate `cache` settings when `CACHE_URL` is unset. `CACHE_HOST` accepts a Unix socket such as `unix:///run/valkey/valkey.sock`; it is stored as `host`, so the username, password, and database still apply. `CACHE_PORT` is ignored for a socket. `CACHE_PASSWORD` is stored in `secrets.yml`. Existing `server.cache.*` values are migrated to `cache.*` with a `.bak` copy; a canonical value wins when both are present. |
-| `I2P_ENABLED` | `server.i2p.enabled` |
+| `I2P_ENABLED` | `i2p.enabled` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | `notify.email.smtp_host`, `smtp_port`, `smtp_username`, `smtp_tls` in `server.yml`. Existing `server.notifications.*` settings migrate to `notify.*` with a `.bak` copy; canonical values take precedence. |
 | `SMTP_PASSWORD` | `notify.email.smtp_password` in `secrets.yml` |
 | `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Sender settings in `server.yml` |

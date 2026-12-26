@@ -816,6 +816,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   same path rules. Public dictionary source pages are included as resource URLs
   with the specified priority. The configured per-file URL limit (capped at
   the protocol maximum) now controls the sitemap index and child routes.
+  The source provenance download link now resolves to its versioned archive
+  API route; the browser layout suite verifies internal links across its
+  covered pages.
   Public pages render the configured image as an absolute Open Graph and
   Twitter image URL; image sitemap entries and their namespace are opt-in
   through `seo.sitemap.include_images`. The sitemap uses each page's configured
