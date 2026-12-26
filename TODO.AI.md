@@ -1206,7 +1206,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   startup banner, as required.
 - [ ] Finish required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
-  watchdog behavior, rollback, and minimum one-minute cache pruning interval.
+  watchdog behavior and rollback.
   CLI Windows replacement now renames the running image aside, rolls back if
   installing the sibling fails, and removes the previous image on the restarted
   process; Unix keeps atomic replacement. Scheduled server updates now use the
@@ -1227,7 +1227,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   and re-executes the candidate with the attempt environment marker. This path
   currently runs after audit logger startup rather than at the earliest
   specified step 7b point, and the system service account lookup is fixed to
-  `dict`; Windows per-user handoff remains unfinished. Startup
+  `dict`; Windows per-user one-shot handoff remains unfinished. Startup
   passes the service-account owner through staged-release, readiness-marker,
   and staging-cleanup validation. It validates the no-follow pending record
   and checks owner, regular-file type,
@@ -1251,8 +1251,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   account SID, assigns staged files and the one-shot attempt marker to that
   account, restarts through SCM, waits up to 90 seconds for readiness, and then
   finalizes or stops, rolls back, audits, and restarts the restored service.
-  Per-user Windows updates still use direct process relaunch. Tests cover
-  relaunch argument filtering,
+  Per-user Windows updates still use direct process relaunch without the
+  one-shot marker flow. Unix manual updates now detect an installed systemd
+  user service or launchd agent, write a one-shot attempt marker, restart the
+  service, wait up to 90 seconds for readiness, and finalize or roll back;
+  without a user manager, they leave the marker for startup recovery. A direct
+  user-owned Windows candidate records `update.installed` and removes its
+  pending record, attempt marker, readiness marker and `.previous` after a
+  successful local health check. Tests cover relaunch argument filtering,
   one-shot marker consumption, staged-file cleanup, and readiness-gated
   finalization. On a later startup, a matching ready marker now records
   `update.installed` and removes the pending record, marker, and `.previous`.
@@ -1269,8 +1275,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   restart and rollback. A validated service-owned rollback notice is written
   after rollback audit events and before the restored service starts; the
   service consumes it once and sends the localized `update_failed` email with
-  both versions, stage, and reason. Unix per-user service-manager handoff and
-  the minimum one-minute cache pruning interval remain unfinished. Startup can
+  both versions, stage, and reason. Real service-manager runtime behavior and
+  Windows per-user one-shot recovery remain unverified. Startup can
   now consume an exclusive, version-bound `.attempt` marker by atomically
   renaming it to `.attempt.consumed` after validating its pending record; the
   elevated Windows service updater now creates this marker before SCM restart.
