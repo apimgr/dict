@@ -188,6 +188,10 @@ complete schema validation required by `AI.md`.
 | `ssl.letsencrypt.dns_credentials` | map of strings | empty | Flat map of lego environment-variable names to values. Credential values move to encrypted `secrets.yml`; `DNSUPDATE_TSIG_FILE` stays as a path in the operator configuration. |
 | `server.pid` | boolean | `true` | Create and check the server PID file at startup. Containers and Windows skip PID-file management. |
 | `server.mode` | string | `production` | Application mode. |
+| `i2p.enabled` | boolean | `false` outside application containers; `true` inside | Starts the I2P eepsite provider. Disabled startup contacts no provider and allocates no I2P ports. This value is initialized from `I2P_ENABLED` only when the config file is first created. |
+| `i2p.expose` | boolean | `false` | Publishes the running `.b32.i2p` address in autodiscovery and health output. The local `--status` command can still read the address from the data directory. |
+| `i2p.binary` | string | empty | Optional i2pd binary path. The application manages a dedicated i2pd process when a binary is available. |
+| `i2p.sam_address` | string | empty | Explicit external SAM bridge address used only when no i2pd binary is available, such as `127.0.0.1:7656`. The application manages the SAM session and destination key, not the external router. |
 | `metrics.enabled` | boolean | `true` | Mount metrics endpoints. |
 | `metrics.root.enabled` | boolean | `true` | Mount the root `/metrics` aliases. |
 | `metrics.allow_unauthenticated` | boolean | `false` | Skip metrics bearer checks; use only behind a trusted firewall. |
