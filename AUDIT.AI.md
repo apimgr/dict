@@ -81,8 +81,9 @@ Started: 2026-12-22
   §§1, 3).
 - [ ] PART 31: I2P provider lifecycle, health, scheduled recovery, and the
   loopback/operator-authenticated regeneration workflow are implemented. The
-  provider still needs the AI.md container-level process checks. Tor runtime
-  management and operator controls are implemented in part; startup discovery,
+  Docker basic tier now verifies a real i2pd Model A bootstrap; real external
+  SAM Model B container coverage remains open. Tor runtime management and
+  operator controls are implemented in part; startup discovery,
   persistence of vanity progress across restarts, and real-process lifecycle
   coverage remain open (TODO.AI.md §3).
 - [ ] PART 32, AI.md 51563–54777: the command-line lookup client, setup wizard,
