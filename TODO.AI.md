@@ -1099,8 +1099,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   version and fixed failure codes; all six locale templates are covered.
   A new verified staging run removes the prior binary, digest, and version
   selector before writing its replacement, and refuses to remove a directory
-  or special file at a staged path. Scheduled privileged restart and startup
-  application of staged releases remain unfinished.
+  or special file at a staged path. On Unix, a successfully staged update now
+  requests graceful shutdown with exit 75 when the process has a recognized
+  systemd, launchd, runit, s6, or rc.d supervisor parent. Unsupervised starts
+  remain running with the release staged and send the localized `update_staged`
+  email. Unix root startup now verifies
+  and applies staged releases through the protected-copy and pending-update
+  flow described below; this currently runs after audit logger startup, and
+  verification failures record `update.failed` without the required operator
+  notification.
   The server-binary manual `--update yes` path now verifies and replaces an
   owner-writable installation, re-execs on Unix, and supervises readiness on
   Windows. Remaining updater work includes scheduled privileged restart,
@@ -1211,9 +1218,18 @@ and the first test/lint/build gates are not listed as unfinished work.
   backup, install only a sibling protected file, and restore the backup. The
   swap writes the private pending record before moving the executable and clears
   it only after a successful rollback. Focused Linux behavior tests and Windows
-  cross-compilation pass. Startup step 7b does not call the verifier or
-  replacement yet. Startup validates the no-follow pending record and checks
-  owner, regular-file type,
+  cross-compilation pass. Unix root startup now calls the verifier before
+  applying a staged release: the version selector must match the configured
+  channel, release metadata must identify an official newer version, and the
+  protected copy must match the independently fetched checksum. It then
+  preserves the previous binary, writes pending state, removes staged files,
+  and re-executes the candidate with the attempt environment marker. This path
+  currently runs after audit logger startup rather than at the earliest
+  specified step 7b point, and the system service account lookup is fixed to
+  `dict`; Windows service and per-user handoff remain unfinished. Startup
+  passes the service-account owner through staged-release, readiness-marker,
+  and staging-cleanup validation. It validates the no-follow pending record
+  and checks owner, regular-file type,
   private mode on Unix, size, and strict JSON fields. New server updates now
   check for an existing pending record before staging and leave the staged
   release untouched while recovery is
@@ -1221,8 +1237,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   running release and a matching pending record, starts a 60-second watchdog,
   probes local health after listeners start, and writes an exclusive mode-0600
   `{version}.ready` marker only after the probe passes. Focused tests cover the
-  success and deadline paths; `make test` passes with 69.8% coverage, no
-  vulnerabilities, and Docker HTTP/API/DICT integration checks. Manual
+  success and deadline paths; an earlier `make test` passed with 69.8%
+  coverage, no vulnerabilities, and Docker HTTP/API/DICT integration checks.
+  The latest `go test ./src`, `golangci-lint run`, and Windows test-binary
+  cross-compilation pass; the latest full `make test` attempt was terminated
+  with status 143 before reporting a result. Manual
   `--update yes` now stages a selected official release, verifies its
   independently fetched checksum in the install directory, checks install
   ownership and write access, preserves the previous binary, records pending
@@ -1236,9 +1255,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   `.previous`, records `update.rolled_back` or `update.rollback_failed`, and
   restarts the restored binary. This recovery requires the pending record to be
   readable by the starting identity; Windows service-account handoff,
-  service-manager orchestration, rollback notification, and the scheduled
-  privileged restart remain unfinished. Startup step 7b still does not apply
-  staged releases. Startup can
+  service-manager orchestration, and rollback notification remain unfinished.
+  Startup can
   now consume an exclusive, version-bound `.attempt` marker by atomically
   renaming it to `.attempt.consumed` after validating its pending record, but
   the updater does not yet create the marker for service-manager starts. Windows
