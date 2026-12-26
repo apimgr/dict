@@ -740,9 +740,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   persists the destination key privately before session creation, uses
   separate control and forward sockets with `SILENT=true`, and exposes
   lifecycle health, overlay request identity, and gated address publication.
-  Runtime configuration reload now restarts the provider, and `--status` reads
-  the private-directory public address file even when public health exposure
-  is off. Runtime provider recovery now includes SAM liveness probes and
+  Runtime configuration reload now restarts the provider, and localized
+  `--status` labels show the I2P lifecycle state and provider while reading the private-directory
+  public address file even when public health exposure is off. Runtime provider
+  recovery now includes SAM liveness probes and
   restart backoff, and the scheduled `i2p_health` task delegates to that
   manager. A loopback/operator-authenticated regeneration endpoint requires
   confirmation, removes only the managed site directory, and restarts with a
@@ -1283,6 +1284,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   `BuildEpoch`; both use `N/A` as the unset `CommitID`. Remaining release
   metadata and artifact checks are unfinished.
 - [ ] Complete operational/security documentation, dependency and embedded
-  asset attribution review, packaging, and release checks.
+  asset attribution review, packaging, and release checks. CI now includes
+  GitLab lint, compile, and coverage gates, but GitHub, Gitea, Forgejo, and
+  Jenkins still lack the required build/test workflows; GitLab and the other
+  providers also lack the complete release, image, and artifact workflow set
+  required by `AI.md` PART 27.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant
   provider workflow validation after the remaining implementation is complete.

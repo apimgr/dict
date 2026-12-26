@@ -22,8 +22,9 @@ non-administrator uses `%AppData%\apimgr\dict` for configuration and
 
 Fresh setup creates `server.yml` and `secrets.yml`; it does not create
 `server.d/`. Files with hidden names, backup suffixes (`.bak`, `~`, `.orig`),
-other extensions, or nested directories are ignored. A drop-in symlink is
-accepted only when its resolved target remains inside `server.d/`.
+other extensions, or nested directories are ignored. A drop-in symlink is read
+through its link even when its target is outside `server.d/`; the target is
+left unchanged, and settings supplied by that drop-in cannot be written back.
 
 Older installations may have a `yaml.d/` directory. If `server.d/` is absent,
 the server renames `yaml.d/` to `server.d/` once. If that rename cannot be
@@ -464,6 +465,6 @@ App-owned paths such as the configuration directory, `server.d/`,
 asset file symlinks through their targets without changing target permissions.
 
 Listener address and port changes require a restart. The server never creates
-drop-ins. Configuration writes must preserve unrelated file content and
-comments and target the file supplying the value; that source-aware writer is
-not yet implemented for this project.
+drop-ins. `Manager.Set` writes to the file supplying a setting and preserves
+unrelated content and comments. Remaining configuration mutations still need
+to use that source-aware writer.

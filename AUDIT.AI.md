@@ -4,6 +4,13 @@ Started: 2026-12-22
 
 ## Pass 5: Spec Compliance
 
+- [ ] PART 27, AI.md 40176–44545: `.gitlab-ci.yml` now has the required
+  lint, compile, and coverage gates, and its workflow policy checks GitLab
+  image digests. The GitHub, Gitea, Forgejo, and Jenkins configs still expose
+  only security jobs, and GitLab still lacks the full release, image, SBOM,
+  and artifact workflows. The branch-triggered Docker-based E2E job was
+  removed because AI.md permits E2E in CI only as a manual, non-blocking job.
+  See TODO.AI.md §6.
 - [ ] Configuration baseline, AI.md "Configuration Files" and "Configuration
   Key Reference": the loader previously merged unknown keys; it now drops
   them with a file/line/key warning. The remaining configuration contract is
