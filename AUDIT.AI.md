@@ -4,6 +4,14 @@ Started: 2026-12-22
 
 ## Pass 5: Spec Compliance
 
+- [ ] Configuration baseline, AI.md "Configuration Files" and "Configuration
+  Key Reference": the loader previously merged unknown keys; it now drops
+  them with a file/line/key warning. The remaining configuration contract is
+  unfinished: complete key-specific validation and secret-key coverage,
+  exhaustive legacy-key migration, source-aware writes for remaining
+  mutations, whole-app symlink resolution/repair, Windows protected ACLs, and
+  the full operator key reference/source report (TODO.AI.md §3).
+
 ## Pass 1: Security
 
 - [x] DICT response-size bound: framed status and MIME lines could push a

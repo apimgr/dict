@@ -334,40 +334,11 @@ and the first test/lint/build gates are not listed as unfinished work.
 ## 3. Complete the mandatory server baseline
 
 - [ ] Complete file-backed configuration per `AI.md`: validate every
-  spec-defined key, complete legacy-key migration, and finish Windows ACL
-  behavior. The loader
-  now uses ordered `server.d/` drop-ins, migrates or reads legacy `yaml.d/`,
-  applies lower-layer fallback for null/empty/invalid values, seeds the listed
-  init-only environment values on first run, and creates private
-  `server.yml`/`secrets.yml`. Symlinked config directories and config files are
-  followed, including dangling app-owned config links, and nested drop-in and
-  asset links are read without changing target permissions. Per-file last-good
-  retention, config/assets reload, and listener precedence are implemented.
-  Still apply the full symlink rules to every app-owned path, validate complete
-  secret-key coverage and wire the generalized source-aware writer into
-  remaining configuration mutations. `--maintenance config show` now reports
-  every-start environment and config-backed flag sources, including language
-  precedence, directory variables, `CONFIG_DIR`/`DATABASE_DIR`, and the
-  intentional `DEBUG`/`PID_FILE` omissions; complete-source regression tests
-  cover these contracts. CLI language follows `--lang`, explicit
-  configuration, then `LC_ALL`/`LANG` when the key is still at its built-in
-  default. Complete legacy-key migration and Windows ACL behavior also remain.
-  Recognized credential keys now migrate from `server.yml` and drop-ins into
-  `secrets.yml` with source backups and configured secret precedence; legacy
-  libSQL URL tokens now move into `db.token` and are removed from `db.url`.
-  The retained legacy `server.security.headers.clear_site_data.*` keys now
-  normalize to their canonical `web.headers.clear_site_data_*` names.
-  `server.token` migration removes its legacy entry, preserves unrelated YAML
-  content, and keeps a byte-for-byte source backup. `Manager.Set` now validates
-  values and writes to the winning file, keeps comments, and refuses read-only
-  or symlinked sources; scheduler enablement uses it.
-  The operator guide documents this implemented subset; its full key reference
-  is unfinished. `--maintenance config show` reports HTTP and DICT listener
-  flag sources, output color and emoji environment overrides, the explicit
-  color flag, and effective directory paths with their winning flag,
-  environment, or file source. `CONFIG_DIR` and `DATABASE_DIR` are reported as
-  standalone paths because they have no configuration keys; other runtime
-  source coverage remains unfinished.
+  spec-defined key and secret key, complete legacy-key migration, finish
+  Windows ACL enforcement, apply symlink rules to every app-owned path, and
+  connect source-aware writes to remaining configuration mutations. The
+  operator guide's complete configuration key reference and runtime source
+  coverage remain unfinished.
 - [ ] Complete remaining server flags and workflows: service install/control,
   daemon mode, first-run setup, and maintenance/update
   commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
@@ -807,8 +778,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   asynchronously, and an end-to-end dual-sink test confirms configured secrets
   are redacted. Browser-level locale resolution and preferences tests now run
   with the pure-Go chromedp harness through `tests/e2e.sh` and GitLab CI. The
-  full page/layout conformance matrix, vendored axe checks, and security mode
-  remain unfinished. MCP tool descriptions and configured `page.help.mcp`
+  browser layout coverage now checks twenty public pages at fourteen viewports,
+  and validates the server-rendered landmarks, skip-link order, inline markup,
+  labels, CSRF fields, and table wrappers. The full page/layout conformance
+  matrix, vendored axe checks, and security mode remain unfinished. MCP tool
+  descriptions and configured `page.help.mcp`
   guidance now render as sanitized Markdown on the browser help page, while
   the MCP API preserves source Markdown. Other configured branding and help
   content, plus the remaining preference and consent workflows, remain
@@ -1206,7 +1180,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   startup banner, as required.
 - [ ] Finish required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
-  watchdog behavior and rollback.
+  runtime verification of per-user watchdog and rollback behavior.
   CLI Windows replacement now renames the running image aside, rolls back if
   installing the sibling fails, and removes the previous image on the restarted
   process; Unix keeps atomic replacement. Scheduled server updates now use the
@@ -1227,7 +1201,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   and re-executes the candidate with the attempt environment marker. This path
   currently runs after audit logger startup rather than at the earliest
   specified step 7b point, and the system service account lookup is fixed to
-  `dict`; Windows per-user one-shot handoff remains unfinished. Startup
+  `dict`; Windows per-user runtime behavior remains unverified. Startup
   passes the service-account owner through staged-release, readiness-marker,
   and staging-cleanup validation. It validates the no-follow pending record
   and checks owner, regular-file type,
@@ -1238,11 +1212,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   running release and a matching pending record, starts a 60-second watchdog,
   probes local health after listeners start, and writes an exclusive mode-0600
   `{version}.ready` marker only after the probe passes. Focused tests cover the
-  success and deadline paths; an earlier `make test` passed with 69.8%
-  coverage, no vulnerabilities, and Docker HTTP/API/DICT integration checks.
-  The latest `go test ./src ./src/server`, `golangci-lint run`, and Windows
-  test-binary cross-compilation pass; the latest full `make test` attempt was
-  terminated with status 143 before reporting a result. Manual
+  success and deadline paths. The latest full `make test` passes with 69.1%
+  coverage, no vulnerabilities, and Docker HTTP/API/DICT integration checks;
+  the focused `go test ./src ./src/svcmgr`, `golangci-lint run`, and Windows
+  test-binary cross-compilation also pass. Manual
   `--update yes` now stages a selected official release, verifies its
   independently fetched checksum in the install directory, checks install
   ownership and write access, preserves the previous binary, records pending
@@ -1251,8 +1224,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   account SID, assigns staged files and the one-shot attempt marker to that
   account, restarts through SCM, waits up to 90 seconds for readiness, and then
   finalizes or stops, rolls back, audits, and restarts the restored service.
-  Per-user Windows updates still use direct process relaunch without the
-  one-shot marker flow. Unix manual updates now detect an installed systemd
+  Per-user Windows updates now write a one-shot marker, launch the candidate,
+  wait up to 90 seconds for readiness, then finalize or roll back. Unix manual
+  updates detect an installed systemd
   user service or launchd agent, write a one-shot attempt marker, restart the
   service, wait up to 90 seconds for readiness, and finalize or roll back;
   without a user manager, they leave the marker for startup recovery. A direct
@@ -1275,12 +1249,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   restart and rollback. A validated service-owned rollback notice is written
   after rollback audit events and before the restored service starts; the
   service consumes it once and sends the localized `update_failed` email with
-  both versions, stage, and reason. Real service-manager runtime behavior and
-  Windows per-user one-shot recovery remain unverified. Startup can
+  both versions, stage, and reason. Real service-manager and Windows per-user
+  runtime recovery remain unverified. Startup can
   now consume an exclusive, version-bound `.attempt` marker by atomically
   renaming it to `.attempt.consumed` after validating its pending record; the
   elevated Windows service updater now creates this marker before SCM restart.
-  Windows service runtime ACL behavior and per-user recovery remain unverified.
+  Windows service runtime ACL behavior and per-user runtime recovery remain unverified.
   Only the binary-replacement step of a server
   update may run as root; update checks, branch selection, and state writes run
   as the service user.
