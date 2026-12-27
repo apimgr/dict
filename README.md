@@ -3,7 +3,7 @@
 [![Security](https://github.com/apimgr/dict/actions/workflows/security.yml/badge.svg)](https://github.com/apimgr/dict/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/apimgr/dict)](https://github.com/apimgr/dict/releases)
 [![License](https://img.shields.io/github/license/apimgr/dict)](LICENSE.md)
-[![Docs](https://img.shields.io/badge/docs-repository-blue)](docs/)
+[![Docs](https://img.shields.io/badge/docs-configuration-blue)](docs/configuration.md)
 
 ## About
 
@@ -47,14 +47,17 @@ changing deployment settings.
 
 ## Client
 
-The companion client is built as `dict-cli`. Point it at the server URL
-provided by the operator and consult its built-in help for available lookup
-commands and options:
+The companion client is built as `dict-cli`. With the default Docker Compose
+port mapping, list the dictionaries and look up a term with:
 
 ```sh
-dict-cli --server https://YOUR_SERVER --help
-dict-cli --server https://YOUR_SERVER define WORD
+dict-cli --server http://172.17.0.1:64580 dictionaries
+dict-cli --server http://172.17.0.1:64580 define hello
 ```
+
+Use `dict-cli --help` for the complete command and option list. If the
+deployment uses different published ports or a reverse proxy, pass that
+instance's reachable URL with `--server`.
 
 ## Configuration
 

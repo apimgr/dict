@@ -1285,10 +1285,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   `BuildEpoch`; both use `N/A` as the unset `CommitID`. Remaining release
   metadata and artifact checks are unfinished.
 - [ ] Complete operational/security documentation, dependency and embedded
-  asset attribution review, packaging, and release checks. CI now includes
-  GitLab lint, compile, and coverage gates, but GitHub, Gitea, Forgejo, and
-  Jenkins still lack the required build/test workflows; GitLab and the other
-  providers also lack the complete release, image, and artifact workflow set
+  asset attribution review, packaging, and release checks. GitHub now has
+  code CI, coverage, security and image-scan jobs, plus manual E2E execution;
+  collecting and uploading E2E failure artifacts remains unfinished. GitHub
+  release, beta, devel, and Docker workflows remain unfinished, as do the
+  required build/test and release workflows for Gitea, Forgejo, and Jenkins;
+  GitLab also lacks its complete release, image, and artifact workflow set
   required by `AI.md` PART 27.
 - [ ] Complete PART 28 binary validation: add the required operator-token
   status matrix and full IDEA endpoint/content-negotiation coverage to
