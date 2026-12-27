@@ -81,9 +81,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   material, and a malformed configured key fails closed. Pasted researcher
   keys and HTTPS key URLs are validated; private, loopback and other non-public
   URL destinations are rejected, and supplied researcher keys encrypt the
-  content-free acknowledgment. The configured security address receives the
-  encrypted report body as an attachment, but full PGP/MIME notification and
-  project-key lifecycle management remain unfinished. `security update` now
+  content-free acknowledgment. Security notifications now use a
+  standards-shaped PGP/MIME message when a project PGP key is available;
+  project-key lifecycle management remains unfinished. `security update` now
   sends localized, content-free status/CVE notices from encrypted contact data
   when SMTP is available, and encrypts the notice to a supplied researcher
   key. Comment-only updates do not send notices. Webhook summary delivery
@@ -763,9 +763,6 @@ and the first test/lint/build gates are not listed as unfinished work.
   back to the self-hosted provider on onion/I2P requests. SMTP default-gateway
   discovery now reads Linux's route table and uses the native route command on
   macOS, FreeBSD, and Windows, preserving the specified candidate order.
-  Remaining contact work includes blocked word and email-domain rules; AI.md
-  requires fixed values but does not state the word or domain lists, so those
-  values must be supplied by the spec before implementation rather than guessed.
   Per-service authenticated Prometheus, Grafana, and Loki-status endpoints,
   token generation/redaction, HTTP/runtime/application metrics, database pool
   gauges, contact rejection counts, and scheduler execution totals, statuses,
@@ -850,8 +847,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   both a public per-item permalink and creation timestamp, so empty feeds are
   the required behavior under AI.md's no-invented-history rule.
   The `page.contact.enabled` default and disabled
-  behavior now return 404 from HTML and API reads. Terms and contact pages still
-  provide baseline text.
+  behavior now return 404 from HTML and API reads. The built-in Terms page now
+  renders all five sections required by AI.md, substitutes the configured
+  application name, and exposes the same section content through its API.
 - [ ] Finish search and entry behavior required by `AI.md`. Search now renders
   a localized no-results panel that repeats the term and links to an
   unfiltered search. Search and dictionary-filter empty states include an
