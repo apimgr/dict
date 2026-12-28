@@ -4,7 +4,7 @@
 [![CI](https://github.com/apimgr/dict/actions/workflows/ci.yml/badge.svg)](https://github.com/apimgr/dict/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/apimgr/dict)](https://github.com/apimgr/dict/releases)
 [![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
-[![Docs](https://img.shields.io/badge/docs-repository-blue)](docs/)
+[![Docs](https://img.shields.io/badge/docs-repository-blue)](https://github.com/apimgr/dict/tree/main/docs)
 
 ## About
 
@@ -22,8 +22,9 @@ service or separately installed database files.
   themes.
 - Offline browser recovery for previously cached public pages.
 - An embedded corpus of 322 reviewed FreeDict dictionaries covering 52
-  languages and an Apertium English morphological lexicon. Source files remain
-  unchanged and read-only; their licenses and attribution are documented in
+  languages, an Apertium English morphological lexicon, and Open English
+  WordNet 2026 definitions and synonym sets. Source files remain unchanged and
+  read-only; their licenses and attribution are documented in
   [LICENSE.md](LICENSE.md).
 - Operator-configurable HTTP and DICT listeners, database, cache, and security
   settings.
@@ -79,19 +80,21 @@ the DICT listener with `--dict-address`, `--dict-port`, or `dictd.address` and
 lookup routes include `/api/v1/dictionaries`, `/api/v1/definitions`,
 `/api/v1/matches`, and `/api/v1/entries`. Server content routes expose the
 localized About, Help, Privacy, Terms, and contact-form data. The OpenAPI
-interface is available at `/server/docs/swagger` and the GraphQL endpoint is
-`/api/v1/graphql`.
+interface is available at `/server/docs/swagger`, and GraphQL is available at
+`/api/v1/server/graphql` with the `/api/graphql` alias.
 
 MCP Streamable HTTP is available at `/api/v1/server/mcp`, `/api/mcp`, and
 `/mcp`. It requires the server Bearer token and exposes eligible read-only API
-operations through `tools/list` and `tools/call`. `/server/help/mcp` documents
-its connection requirements.
+operations through `tools/list` and `tools/call`.
+`/api/v1/server/help/mcp` documents its connection requirements.
 
 ## Other
 
 The source catalog and project scope are documented in [IDEA.md](IDEA.md).
 Source provenance, checksums, licenses, and original archives are listed in
-[src/data/freedict/catalog.json](src/data/freedict/catalog.json) and
+[src/data/freedict/catalog.json](src/data/freedict/catalog.json),
+[src/data/apertium/catalog.json](src/data/apertium/catalog.json),
+[src/data/oewn/catalog.json](src/data/oewn/catalog.json), and
 [LICENSE.md](LICENSE.md). Source families are added only after their exact
 files and redistribution terms have been reviewed.
 
@@ -106,7 +109,8 @@ make test
 ```
 
 Builds and test output are written outside the checkout. Docker is required for
-the project toolchain and container builds.
+the project toolchain and container builds. Translation contributors can use
+the [translation guide](docs/translating.md).
 
 ## Disclaimer
 

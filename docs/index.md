@@ -35,4 +35,5 @@ The source collection is embedded in the server and remains unchanged and
 read-only. Per-source provenance, licenses, and attribution are in the
 repository's [LICENSE.md](https://github.com/apimgr/dict/blob/main/LICENSE.md),
 [FreeDict catalog](https://github.com/apimgr/dict/blob/main/src/data/freedict/catalog.json),
-and [Apertium catalog](https://github.com/apimgr/dict/blob/main/src/data/apertium/catalog.json).
+the [Apertium catalog](https://github.com/apimgr/dict/blob/main/src/data/apertium/catalog.json),
+and the [Open English WordNet catalog](https://github.com/apimgr/dict/blob/main/src/data/oewn/catalog.json).

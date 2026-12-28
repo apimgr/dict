@@ -7,7 +7,9 @@ Started: 2026-12-22
 - [x] Browser and source documentation: the documentation homepage lacked
   browser usage, and its source link named only the FreeDict catalog. Added the
   browser routes and preferences overview and linked both FreeDict and
-  Apertium catalogs.
+  Apertium catalogs. Corrected README's GraphQL and MCP help paths and added
+  the Apertium catalog link. The docs badge now targets the repository's docs
+  tree; the client guide lists the current flags and their behavior.
 - [x] Configuration and CLI documentation: corrected the stale terminal-policy
   claim, distinguished application secrets from file configuration, and
   clarified that built-in lexical CLI commands are public.
@@ -66,6 +68,11 @@ Started: 2026-12-22
   §1). MCP now validates operator, primary-owner, and linked owner Bearer
   tokens through their respective existing token stores; owner-token MCP
   requests are no longer rejected or charged as authentication failures.
+- [ ] GraphQL public reads: the security overview, disclosure policy, and
+  acknowledgments REST reads had no GraphQL fields despite PART 14's public
+  read mapping contract. Added typed fields, OpenAPI field declarations,
+  request-aware private caching for host-dependent results, and regression
+  coverage. The primary session still needs to run the test suite.
 - [ ] PART 16, AI.md 24047–33852: localized public pages, search, pagination,
   themes, consent and preferences, contact reporting, security reports, and
   CAPTCHA providers are implemented in substantial part. Contact delivery had

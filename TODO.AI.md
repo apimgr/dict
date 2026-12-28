@@ -13,16 +13,16 @@ and the first test/lint/build gates are not listed as unfinished work.
   longer misstates the template-owned preferences POST contract. Tests now
   validate every declared page/action and paired API route against the router,
   and every declared API route against the router and OpenAPI. The complete
-  AI.md methoded-table parser now validates the current template inventory,
-  including optional paths, method lists and `{base}` prefixes. Registered API
+  AI.md methoded-table parser now validates optional paths and method lists and
+  rejects `{base}` paths because this API template defines no Scoped Agents
+  inventory. Registered API
   routes are now checked in reverse against `IDEA.md` and the AI.md methoded
   inventory. Registered page and form-action routes now receive the same
   reverse check against both inventories; static assets, generated discovery
   text, tracking JavaScript, service-worker and manifest routes remain covered
   by their specific AI.md contracts and dedicated conformance tests.
   The AI.md forward-parity test now checks template routes against the runtime
-  registry and validates `ALL` prefixes. A fixture verifies `{base}` expansion
-  for enabled admin and user scopes while omitting the disabled org scope.
+  registry and validates `ALL` prefixes with an absolute-path fixture.
   Registered generated `.txt` aliases under `ALL` prefixes are accepted when
   their source route is inventoried, except the explicitly inventoried
   healthz.txt route. Security PGP fallback and announcement dismissal are
@@ -142,6 +142,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   matching REST routes and route-derived GraphQL fields. The DPO HTML and JSON
   endpoints now apply the configured name and email fallback chain, include
   request-resolved privacy URLs, and expose the DPO read through GraphQL.
+  Security overview, policy, and acknowledgments reads now have typed GraphQL
+  fields matching their OpenAPI operations; request-host-dependent fields use
+  private no-store caching, and a regression test covers the request-resolved
+  security data. Remaining route/schema parity is still open.
   Homepage has its
   required REST schema and GraphQL field. GraphQL errors carry canonical codes
   and statuses. Dictionary REST, GraphQL, and OpenAPI share an allowlisted
@@ -325,10 +329,14 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Continue expanding the verified lexical corpus with additional eligible
   Apertium language repositories, per-file LibreOffice/Aspell dictionaries,
   and other dictionary, thesaurus, and reference datasets. The pinned
-  `apertium-eng` revision `70255f5324992ed14922a3cc6d194581cd9145e6` is now
+  `apertium-eng` revision `70255f5324992ed14922a3cc6d194581cd9145e6` is
   embedded unchanged with its original source archive, GPL-3.0-or-later
-  attribution, metadata, and runtime lookup support. Other exact resources
-  still require independent terms and notice verification before inclusion.
+  attribution, metadata, and runtime lookup support. Open English WordNet's
+  pinned 2026 edition is now embedded unchanged with both CC BY 4.0 and
+  Princeton WordNet notices retained in its original archive, catalog
+  metadata, and runtime definition/synset lookup support. Other exact
+  resources still require independent terms and notice verification before
+  inclusion.
 
 ## 3. Complete the mandatory server baseline
 
@@ -352,9 +360,11 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete remaining server flags and workflows: service install/control,
   daemon mode, first-run setup, and maintenance/update
   commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
-  Move configuration and startup orchestration out of `src/main.go` into the
-  testable `src/app` package, leaving the entry file as the thin process wrapper
-  required by AI.md Part 28.
+  Process flags and resolved paths now flow through `config.Load` and
+  `config.ServerConfig`; startup and Windows service cancellation run through
+  `app.Run`, and `src/main.go` is the thin process wrapper required by AI.md
+  Part 28. The app lifecycle test uses a cancelable context, injected loopback
+  listeners, a readiness signal, one request, and clean cancellation.
   Mode/debug precedence and aliases, directory flags and precedence,
   Unix PID creation/stale detection/identity checks/cleanup, container and
   Windows PID skips, and the health-only local HTTP status probe are implemented. PID

@@ -37,7 +37,8 @@ Do not write generated binaries or runtime data into the source tree.
 - `docs/` contains user, operator, and integrator documentation.
 - `tests/` contains executable integration scripts; Go unit tests are beside
   the packages they cover.
-- `src/data/freedict/catalog.json` records the embedded source catalog.
+- `src/data/freedict/catalog.json`, `src/data/apertium/catalog.json`, and
+  `src/data/oewn/catalog.json` record the embedded source metadata.
 
 ## Changes and review
 

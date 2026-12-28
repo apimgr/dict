@@ -40,6 +40,26 @@ lexicon.
 
 ---
 
+## Embedded Open English WordNet
+
+The binary embeds the unchanged official Open English WordNet source archive
+for the `2026-edition` revision
+`31eff7383c1e4e23e795047ee6ffa5299cc21155`. The exact upstream archive is
+10,653,828 bytes with SHA-512
+`c409e4ede9b3d6eb72195d0bfe9c207eba0962c9a048090c9aa465ac7f5c62185bd0a50b249ce9a7240f406ce59ea5848b5ce7e940ae6466530c04dfef13c9c1`.
+It preserves `LICENSE.md`, which states CC BY 4.0 and the OEWN attribution,
+and `WNDB_License.txt`, which preserves the Princeton WordNet copyright notice
+and disclaimer. Retrieval date: 2026-12-28. Modifications: none. Origin:
+[Open English WordNet 2026 edition](https://github.com/globalwordnet/english-wordnet/tree/31eff7383c1e4e23e795047ee6ffa5299cc21155).
+The project MIT license applies to code only and does not relicense the data.
+This attribution does not imply Princeton endorsement.
+
+| Source key | Edition and embedded files | Attribution | Data license |
+|------------|----------------------------|-------------|--------------|
+| `oewn-en-2026-31eff7383c1e4e23e795047ee6ffa5299cc21155` | `english-wordnet-31eff7383c1e4e23e795047ee6ffa5299cc21155.tar.gz` | Open English WordNet contributors and Princeton WordNet contributors; see both preserved archive notices | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); Princeton WordNet 3.1 notice |
+
+---
+
 ## Embedded FreeDict dictionaries
 
 The binary embeds 322 current FreeDict editions as unchanged, read-only dictd payloads. Each edition includes its upstream `.dict.dz`, `.index`, and exact original `.src.tar.xz` source archive. The archive preserves the TEI edition header, contributor and copyright notices, license statements, and corresponding source files. Attribution below lists the named authors, contributors, and maintainers from the edition header; the full original notices remain in the downloadable archive. Every source archive was checked against the SHA-512 checksum in the official FreeDict database. SHA-512 checksums for all three embedded files are recorded in `src/data/freedict/catalog.json`. Retrieval date: 2026-12-03. Modifications: none. Origin: [FreeDict](https://freedict.org/), official catalog and download service. The project MIT license applies to code only and does not relicense dictionary data.

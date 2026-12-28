@@ -30,14 +30,25 @@ commands are:
 Use `--database` to scope lexical requests and `--strategy` with `match` to
 select the matching behavior. `--language` filters dictionary listing.
 
-## Connection and output options
+## Flags
 
-`--server URL` selects the server. `--token` or `--token-file` supplies a
-Bearer token for an API that requires authentication; the documented lexical
-commands are public and do not require one. `--config` selects the client
-configuration file. `--format` selects supported output formats. `--lang`,
-`--color`, and `--debug` control language, terminal colors, and diagnostics.
-`--version` and `--help` work without a server.
+| Flag | Purpose |
+|---|---|
+| `--server URL` | Select a server for this run; the client verifies it with `/api/autodiscover`. |
+| `--token TOKEN`, `--token-file FILE` | Supply a Bearer token. The built-in lexical commands are public. |
+| `--config NAME` | Select a configuration profile or file. |
+| `--format table\|json\|plain` | Choose the response format. |
+| `--language CODE` | Filter dictionary listings by language. |
+| `--lang CODE` | Select the interface language; `auto` follows the locale environment. |
+| `--color auto\|on\|off` | Set terminal color behavior; `NO_COLOR` disables it. |
+| `--debug` | Enable diagnostic output. |
+| `--update check\|yes` | Report an available update or install it for this run. |
+| `--shell completions [SHELL]`, `--shell init [SHELL]` | Print shell completions or an eval-ready wrapper. |
+| `--help`, `--version` | Show usage or build metadata without contacting a server. |
+
+`DICT_OUTPUT_COLOR` and `DICT_OUTPUT_EMOJI` override their `cli.yml` settings
+when set. Color and emoji output follows the shared TTY, `TERM`, and
+`NO_COLOR` policy. The configuration guide covers the other client settings.
 
 The client also provides an interactive terminal interface when launched
 without a command in an interactive terminal. Set `display.mode` to `tui` to
