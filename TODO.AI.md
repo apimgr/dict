@@ -336,7 +336,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   Princeton WordNet notices retained in its original archive, catalog
   metadata, and runtime definition/synset lookup support. Other exact
   resources still require independent terms and notice verification before
-  inclusion.
+  inclusion. The Portuguese `apertium-por` revision
+  `ef7d280f1e16b4ec5727418d04e2f9f9a3e71620` is now embedded unchanged with
+  its original source archive, GPL-3.0-only notice, catalog metadata, and
+  Portuguese lemma lookup coverage.
 
 ## 3. Complete the mandatory server baseline
 
@@ -1014,10 +1017,13 @@ and the first test/lint/build gates are not listed as unfinished work.
   to the wider layout at `md`. The CSS conformance test rejects `max-width`
   media queries, unnamed widths, and missing breakpoint comments. The browser
   matrix now covers every AI.md viewport for the component gallery, search
-  validation, and 14 public server-rendered pages, and removes the overflow
+  validation, and 21 public server-rendered pages plus a themed 404, and removes the overflow
   backstop before measuring document width. Running the same matrix across
   every registered page and error state, plus complete CSS token/catalog
-  auditing, remains unfinished. Project
+  auditing, remains unfinished. Shared page containers now use the AI.md
+  widths for list/results, content, owner-token, and health page kinds. The
+  browser matrix also includes the preferences-sync page and a shared-shell
+  404 response. Project
   custom properties must now be consumed, with a regression fixture for unused
   `--dict-*` names.
   A separate conformance test
@@ -1372,15 +1378,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   lives in `src/client/version.go`, both deriving RFC 3339 UTC `BuildDate` from
   `BuildEpoch`; both use `N/A` as the unset `CommitID`. Remaining release
   metadata and artifact checks are unfinished.
-- [ ] Complete operational/security documentation, dependency and embedded
-  asset attribution review, packaging, and release checks. GitHub now has
-  code CI, coverage, security and image-scan jobs, plus manual E2E execution;
-  collecting and uploading E2E failure artifacts remains unfinished. GitHub,
-  Gitea, Forgejo, and GitLab now contain the required stable release, beta,
-  devel, and Docker workflows. Jenkins has stable, beta, devel, and Docker
-  stages in `Jenkinsfile`. GitLab YAML/workflow-policy validation, Jenkinsfile
+- [ ] Complete operational/security documentation and embedded asset
+  attribution review, packaging and release artifact checks, E2E failure
+  artifact collection, GitLab workflow-policy validation, Jenkinsfile
   validation against a configured controller, hosted CI execution, and
-  publisher credential configuration remain to be verified.
+  publisher credential configuration.
 - [ ] Verify PART 28 binary validation after the latest integration-suite
   changes. `tests/docker.sh` now covers the IDEA public API reads and lexical
   routes with JSON, plain-text, `.txt`, and browser/HTTP-tool negotiation,

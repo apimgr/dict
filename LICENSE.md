@@ -38,6 +38,22 @@ lexicon.
 |------------|----------------------------|-------------|--------------|
 | `apertium-eng-70255f5324992ed14922a3cc6d194581cd9145e6` | `apertium-eng.eng.dix`; `apertium-eng-70255f5324992ed14922a3cc6d194581cd9145e6.tar.gz` | Apertium English contributors; see `AUTHORS` in the preserved archive | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) |
 
+## Embedded Apertium Portuguese lexicon
+
+The binary embeds the unchanged `apertium-por.por.dix` source file and the
+original official GitHub codeload archive for Apertium revision
+`ef7d280f1e16b4ec5727418d04e2f9f9a3e71620`. Its upstream `COPYING`, `AUTHORS`,
+README, and other notices remain inside the downloadable source archive. The
+`COPYING` file licenses the source under GNU GPL version 3 and does not grant
+later versions. Retrieval date: 2026-12-28. Modifications: none. Origin:
+[Apertium Portuguese data repository](https://github.com/apertium/apertium-por/tree/ef7d280f1e16b4ec5727418d04e2f9f9a3e71620).
+The project's MIT license applies to code only and does not relicense the
+lexicon.
+
+| Source key | Edition and embedded files | Attribution | Data license |
+|------------|----------------------------|-------------|--------------|
+| `apertium-por-ef7d280f1e16b4ec5727418d04e2f9f9a3e71620` | `apertium-por.por.dix`; `apertium-por-ef7d280f1e16b4ec5727418d04e2f9f9a3e71620.tar.gz` | Apertium Portuguese contributors; see `AUTHORS` in the preserved archive | [GPL-3.0-only](https://www.gnu.org/licenses/gpl-3.0.html) |
+
 ---
 
 ## Embedded Open English WordNet
@@ -399,6 +415,7 @@ Applicable license texts:
 - [CC-BY-SA-4.0](https://creativecommons.org/licenses/by-sa/4.0/legalcode)
 - [GFDL-1.1-or-later](https://www.gnu.org/licenses/old-licenses/fdl-1.1.html)
 - [GPL-2.0-or-later](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)
+- [GPL-3.0-only](https://www.gnu.org/licenses/gpl-3.0.html)
 - [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html)
 
 ## Third-party software

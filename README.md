@@ -22,9 +22,9 @@ service or separately installed database files.
   themes.
 - Offline browser recovery for previously cached public pages.
 - An embedded corpus of 322 reviewed FreeDict dictionaries covering 52
-  languages, an Apertium English morphological lexicon, and Open English
-  WordNet 2026 definitions and synonym sets. Source files remain unchanged and
-  read-only; their licenses and attribution are documented in
+  languages, Apertium English and Portuguese morphological lexicons, and Open
+  English WordNet 2026 definitions and synonym sets. Source files remain
+  unchanged and read-only; their licenses and attribution are documented in
   [LICENSE.md](LICENSE.md).
 - Operator-configurable HTTP and DICT listeners, database, cache, and security
   settings.
