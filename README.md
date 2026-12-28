@@ -22,8 +22,9 @@ service or separately installed database files.
   themes.
 - Offline browser recovery for previously cached public pages.
 - An embedded corpus of 322 reviewed FreeDict dictionaries covering 52
-  languages. Source files remain unchanged and read-only; their licenses and
-  attribution are documented in [LICENSE.md](LICENSE.md).
+  languages and an Apertium English morphological lexicon. Source files remain
+  unchanged and read-only; their licenses and attribution are documented in
+  [LICENSE.md](LICENSE.md).
 - Operator-configurable HTTP and DICT listeners, database, cache, and security
   settings.
 

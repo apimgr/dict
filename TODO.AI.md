@@ -256,8 +256,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   connection and TLS settings. Cache configuration now uses the AI.md
   `cache.*`, `db.*`, and `notify.*` keys and translates legacy
   `server.cache.*`, `server.database.*`, and current SMTP/toast
-  `server.notifications.*` settings during load, including legacy secret
-  values, with canonical values taking precedence;
+  `server.notifications.*` settings during load, including legacy webhook
+  secrets, with canonical values taking precedence. Legacy application secrets
+  are imported transactionally into `app_secrets` before source-file removal;
   regular config files are backed up and rewritten, while read-only symlink
   targets are translated in memory without modification. Configured remote
   database drivers remain unsupported. Notification defaults now include
@@ -321,21 +322,26 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 ## 2. Expand the verified lexical corpus
 
-- [ ] Research and add eligible Apertium language resources, per-file
-  LibreOffice/Aspell dictionaries, and additional dictionary, thesaurus, and
-  reference datasets with verified terms, required notices, complete
-  metadata, and source availability. The current eligible FreeDict editions
-  and source archives are embedded and documented.
+- [ ] Continue expanding the verified lexical corpus with additional eligible
+  Apertium language repositories, per-file LibreOffice/Aspell dictionaries,
+  and other dictionary, thesaurus, and reference datasets. The pinned
+  `apertium-eng` revision `70255f5324992ed14922a3cc6d194581cd9145e6` is now
+  embedded unchanged with its original source archive, GPL-3.0-or-later
+  attribution, metadata, and runtime lookup support. Other exact resources
+  still require independent terms and notice verification before inclusion.
 
 ## 3. Complete the mandatory server baseline
 
 - [ ] Complete file-backed configuration per `AI.md`: validate every
-  spec-defined key and secret key, complete legacy-key migration, finish
-  Windows ACL enforcement, verify private-path enforcement on Windows, apply
-  symlink rules to every app-owned path, and connect
-  source-aware writes to remaining configuration mutations. The operator
-  guide's complete configuration key reference and runtime source coverage
-  remain unfinished. Startup now repairs the config root, `server.yml`,
+  spec-defined key and secret key, finish legacy-key migration (including the
+  `server.security.installation_secret*` and
+  `server.security.encryption_key_previous*` import into database
+  `app_secrets`), finish Windows ACL enforcement, verify private-path
+  enforcement on Windows, apply symlink rules to every app-owned path, and
+  connect source-aware writes to remaining configuration mutations. The
+  operator guide's complete configuration key reference and its documented
+  runtime defaults are implemented; Windows runtime verification remains
+  open. Startup now repairs the config root, `server.yml`,
   `secrets.yml`, `server.d/`, `yaml.d/`, and regular YAML drop-ins before the
   first config load; nested drop-in symlinks remain untouched. Dangling
   symlinked config directories are created at their targets. `Paths.Ensure`
@@ -490,6 +496,16 @@ and the first test/lint/build gates are not listed as unfinished work.
   report reader/writer pool counts and health. Generated operator, metrics,
   encryption, and configured contact-webhook secrets now emit key-name-only
   `config.secret_generated` events to the audit file and database mirror.
+  HTTP access/error streams now use the selected Apache Combined, Apache
+  Common, Nginx-compatible, JSON Lines, or custom access format, with request
+  IDs, credential-redacted custom query fields, health suppression, safe
+  filenames, and shared rotation/retention. The DICT listener now writes
+  separate term-free JSON Lines access and error streams through the shared
+  rotation/retention pipeline; request outcomes and safe failure categories
+  are recorded without raw commands or credentials. Status output uses the
+  shared terminal semantic palette and color/emoji gates, and startup records
+  migrated legacy secret key names in the audit log. Exact runtime behavior
+  and the wider logging contract still need the primary verification gates.
   Contact webhook URLs and generated signing secrets are migrated to
   `secrets.yml`, persisted with private permissions, and retained on reload.
   IDEA.md names no inbound webhook providers. Every-start
@@ -689,10 +705,10 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
   parsing and `DICT_OUTPUT_*`/config gates are implemented. The client now
   reads `output.emoji` and applies the shared `DICT_OUTPUT_EMOJI`/config/TTY/
-  `NO_COLOR` policy to TUI result and error markers; complete semantic palette
-  styling across CLI command, status, and error output remains unfinished.
-  Client table headers use ANSI only when the shared TTY/NO_COLOR policy
-  enables color. The server
+  `NO_COLOR` policy to TUI result and error markers. Client command, status,
+  result, and error output now use semantic palette roles, gated by the shared
+  TTY/NO_COLOR/TERM policy. Server `--status` still needs the same semantic
+  color treatment. The server
   uses the localized shared banner renderer and width-based layouts, including
   tested narrow-terminal wrapping that preserves long URLs; the CLI emits no
   startup banner, as required. Cross-platform terminal-width tracking now
@@ -710,15 +726,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   prioritized network interface. `public_ip_refresh` runs on startup and
   follows its configured scheduler interval.
 - [ ] Complete provider CI/test/release workflows after all implementation;
-  GitHub, Gitea, and Forgejo now have the AI.md-required core compile,
-  test/coverage, lint, secret, workflow-policy, vulnerability, and image-scan
-  CI jobs, with manual browser E2E on GitHub, Gitea, and Forgejo. Required
-  release workflows and remaining provider parity are still unfinished across
-  GitHub, GitLab, Gitea, Forgejo, and Jenkins. The
-  README's build-status badge is pending the required CI workflow. Expand tests
-  to the new spec-driven contract: every observable ordered sequence, checklist
-  behavior, MUST/NEVER rule, error, default, limit and UI state needs a
-  rule-named test; current tests cover only the implemented portions.
+  the required CI, stable release, beta, devel, and Docker workflows now exist
+  across GitHub, GitLab, Gitea, Forgejo, and Jenkins, and GitHub has the
+  documentation build/Pages workflow plus MkDocs and Read the Docs
+  configuration. Provider workflow-policy and syntax validation, hosted CI
+  execution, and publisher credentials remain to be verified. README has the
+  CI badge and repository-docs link. Expand tests to the new spec-driven
+  contract: every observable ordered sequence, checklist behavior, MUST/NEVER
+  rule, error, default, limit and UI state needs a rule-named test; current
+  tests cover only implemented portions.
 
 ## 4. Complete the browser and API experience
 
@@ -1311,11 +1327,12 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete operational/security documentation, dependency and embedded
   asset attribution review, packaging, and release checks. GitHub now has
   code CI, coverage, security and image-scan jobs, plus manual E2E execution;
-  collecting and uploading E2E failure artifacts remains unfinished. GitHub
-  release, beta, devel, and Docker workflows remain unfinished, as do the
-  required build/test and release workflows for Gitea, Forgejo, and Jenkins;
-  GitLab also lacks its complete release, image, and artifact workflow set
-  required by `AI.md` PART 27.
+  collecting and uploading E2E failure artifacts remains unfinished. GitHub,
+  Gitea, Forgejo, and GitLab now contain the required stable release, beta,
+  devel, and Docker workflows. Jenkins has stable, beta, devel, and Docker
+  stages in `Jenkinsfile`. GitLab YAML/workflow-policy validation, Jenkinsfile
+  validation against a configured controller, hosted CI execution, and
+  publisher credential configuration remain to be verified.
 - [ ] Verify PART 28 binary validation after the latest integration-suite
   changes. `tests/docker.sh` now covers the IDEA public API reads and lexical
   routes with JSON, plain-text, `.txt`, and browser/HTTP-tool negotiation,

@@ -2,16 +2,23 @@
 
 Started: 2026-12-22
 
+## Pass 4: Documentation Completeness
+
+- [x] Browser and source documentation: the documentation homepage lacked
+  browser usage, and its source link named only the FreeDict catalog. Added the
+  browser routes and preferences overview and linked both FreeDict and
+  Apertium catalogs.
+- [x] Configuration and CLI documentation: corrected the stale terminal-policy
+  claim, distinguished application secrets from file configuration, and
+  clarified that built-in lexical CLI commands are public.
+
 ## Pass 5: Spec Compliance
 
-- [ ] PART 27, AI.md 40236–44605: `.gitlab-ci.yml` now has the required
-  lint, compile, and coverage gates, and its workflow policy checks GitLab
-  image digests. GitHub now has code CI, coverage, security, image-scan, and
-  manual E2E jobs. Gitea and Forgejo still expose only security jobs; Jenkins
-  still has only security stages. GitHub, GitLab, Gitea, Forgejo, and Jenkins
-  still lack portions of the required release, image, SBOM, and artifact
-  workflows. E2E failure-artifact collection remains unfinished.
-  See TODO.AI.md §6.
+- [ ] PART 27, AI.md 40269–44671: GitHub, GitLab, Gitea, Forgejo, and Jenkins
+  now contain CI and stable, beta, devel, and Docker workflow/stage coverage.
+  Provider syntax and workflow-policy validation, hosted CI execution, and
+  publisher credentials remain unverified. GitHub E2E failure-artifact
+  collection remains unfinished. See TODO.AI.md §6.
 - [ ] Configuration baseline, AI.md "Configuration Files" and "Configuration
   Key Reference": the loader previously merged unknown keys; it now drops
   them with a file/line/key warning. The remaining configuration contract is

@@ -32,8 +32,9 @@ select the matching behavior. `--language` filters dictionary listing.
 
 ## Connection and output options
 
-`--server URL` selects the server; `--token` or `--token-file` supplies an
-owner token when an operation requires one. `--config` selects the client
+`--server URL` selects the server. `--token` or `--token-file` supplies a
+Bearer token for an API that requires authentication; the documented lexical
+commands are public and do not require one. `--config` selects the client
 configuration file. `--format` selects supported output formats. `--lang`,
 `--color`, and `--debug` control language, terminal colors, and diagnostics.
 `--version` and `--help` work without a server.

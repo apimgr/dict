@@ -159,8 +159,9 @@ path to the corresponding application route.
 `NO_COLOR`; pipes and files always receive plain output. `--color` also accepts
 the shared truthy and falsey values. The server and client parse this policy;
 `output.color` and `output.emoji` in `server.yml` apply to the server when no
-higher-priority environment or CLI value is set. Applying colors and emoji
-consistently to command output remains unfinished.
+higher-priority environment or CLI value is set. Command status and result
+output use semantic colors and symbols when the shared terminal policy permits
+them; redirected output stays plain.
 
 ## Debug diagnostics
 
@@ -191,7 +192,7 @@ flag has no `server.yml` setting and must be enabled per run.
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
 - Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths. The one entry of `ssl.letsencrypt.dns_credentials` that is not a secret is the key file path `DNSUPDATE_TSIG_FILE`: a path is no credential, so it stays in `server.yml` or a drop-in and never moves to `secrets.yml` ("Secrets File").
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 32), never in these tables; the SERVER's own `cli.binary_download.*` keys (the CLI distribution) are the `cli.*` section below.
-- Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
+- **Reload:** Every setting in the reference is live-reloaded after saving unless its key is in this exact restart-required set: `server.port`, `server.address`, `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`, every `db.*` key, `ssl.enabled`, `ssl.cert`, `ssl.key`, `ssl.min_version`, `log.audit.group`, and `log.audit.file`. These settings apply at the next start and produce a warning when changed. Every other listed setting, including all `ssl.letsencrypt.*` settings, applies without a restart; ACME settings take effect at the next certificate issuance or renewal.
 
 #### `server.*`: Server identity
 
@@ -1035,7 +1036,7 @@ separate per-IP in-process token bucket. Strict limits cover selected owner and
 token operations, with additional strict-route coverage still unfinished.
 Non-report requests rejected by the general limiter receive the canonical JSON
 `429` error, including requests to HTML pages. SQLite uses bounded read and
-write handles and stores configuration secrets, account and token state,
+write handles and stores application secrets, account and token state,
 security reports, audit state, limiter counters, and server statistics. Remote
 database drivers and complete schema validation remain unfinished; database
 and cache health are served from periodic cached probes.

@@ -22,6 +22,24 @@ SOFTWARE.
 
 ---
 
+## Embedded Apertium English lexicon
+
+The binary embeds the unchanged `apertium-eng.eng.dix` source file and the
+original official GitHub codeload archive for Apertium revision
+`70255f5324992ed14922a3cc6d194581cd9145e6`. The revision is pinned by commit;
+its upstream `COPYING`, `AUTHORS`, and other notices remain inside the
+downloadable source archive. The `.dix` header and `COPYING` identify GNU
+GPL version 3 or any later version. Retrieval date: 2026-12-28. Modifications:
+none. Origin: [Apertium English data repository](https://github.com/apertium/apertium-eng/tree/70255f5324992ed14922a3cc6d194581cd9145e6).
+The project's MIT license applies to code only and does not relicense the
+lexicon.
+
+| Source key | Edition and embedded files | Attribution | Data license |
+|------------|----------------------------|-------------|--------------|
+| `apertium-eng-70255f5324992ed14922a3cc6d194581cd9145e6` | `apertium-eng.eng.dix`; `apertium-eng-70255f5324992ed14922a3cc6d194581cd9145e6.tar.gz` | Apertium English contributors; see `AUTHORS` in the preserved archive | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) |
+
+---
+
 ## Embedded FreeDict dictionaries
 
 The binary embeds 322 current FreeDict editions as unchanged, read-only dictd payloads. Each edition includes its upstream `.dict.dz`, `.index`, and exact original `.src.tar.xz` source archive. The archive preserves the TEI edition header, contributor and copyright notices, license statements, and corresponding source files. Attribution below lists the named authors, contributors, and maintainers from the edition header; the full original notices remain in the downloadable archive. Every source archive was checked against the SHA-512 checksum in the official FreeDict database. SHA-512 checksums for all three embedded files are recorded in `src/data/freedict/catalog.json`. Retrieval date: 2026-12-03. Modifications: none. Origin: [FreeDict](https://freedict.org/), official catalog and download service. The project MIT license applies to code only and does not relicense dictionary data.
