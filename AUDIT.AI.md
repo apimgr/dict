@@ -26,12 +26,14 @@ Started: 2026-12-22
   them with a file/line/key warning. The remaining configuration contract is
   unfinished: complete key-specific validation and secret-key coverage,
   exhaustive legacy-key migration, source-aware writes for remaining
-  mutations, whole-app symlink resolution/repair, Windows protected ACLs, and
-  the full operator key reference/source report (TODO.AI.md §3).
+  mutations, whole-app symlink resolution/repair, and the full operator key
+  reference/source report (TODO.AI.md §3). Windows system-mode private ACL
+  enforcement is implemented for the service identity and elevated admin
+  processes; live Windows runtime verification remains open.
   Startup now enforces config-root, base-file, and regular drop-in modes before
   loading configuration. `Paths.Ensure` recursively repairs the required Unix
-  private runtime trees and skips nested symlinks; Windows protected ACLs and
-  complete whole-app symlink behavior remain open.
+  private runtime trees and skips nested symlinks; complete whole-app symlink
+  behavior remains open.
 
 ## Pass 1: Security
 
@@ -117,11 +119,13 @@ Started: 2026-12-22
   persistence of vanity progress across restarts, and real-process lifecycle
   coverage remain open (TODO.AI.md §3).
 - [ ] PART 32, AI.md 51890–55390: the command-line lookup client, setup wizard,
-  and current TUI views are implemented in part. GUI artifact support, remaining
-  client settings and command coverage, and per-platform auto-update/service
-  management remain unfinished (TODO.AI.md §5). Explicitly provided empty
-  `--server` values now fail validation instead of falling through to another
-  candidate, with regression coverage.
+  and current TUI views are implemented in part. IDEA.md selects no GUI
+  artifact, and AI.md requires the configured `gui` mode to report that GUI is
+  unavailable. Remaining client settings and command coverage, and
+  per-platform auto-update/service management remain unfinished
+  (TODO.AI.md §5). Explicitly provided empty `--server` values now fail
+  validation instead of falling through to another candidate, with regression
+  coverage.
 
 ## Passes 1–4 and 6
 

@@ -347,8 +347,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   spec-defined key and secret key, finish legacy-key migration (including the
   `server.security.installation_secret*` and
   `server.security.encryption_key_previous*` import into database
-  `app_secrets`), finish Windows ACL enforcement, verify private-path
-  enforcement on Windows, apply symlink rules to every app-owned path, and
+  `app_secrets`), verify Windows ACL and private-path enforcement at runtime,
+  apply symlink rules to every app-owned path, and
   connect source-aware writes to remaining configuration mutations. The
   operator guide's complete configuration key reference and its documented
   runtime defaults are implemented; Windows runtime verification remains
@@ -365,11 +365,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   first config load; nested drop-in symlinks remain untouched. Dangling
   symlinked config directories are created at their targets. `Paths.Ensure`
   recursively repairs `assets/`, `security/`, `tor/`, `ssl/` and `i2p/`,
-  skipping nested symlinks. Windows system-mode private paths now receive
-  protected ACLs for the service account, SYSTEM, and Administrators; live
-  Windows runtime verification remains open.
-- [ ] Complete remaining server flags and workflows: service install/control,
-  daemon mode, first-run setup, and maintenance/update
+  skipping nested symlinks. Windows system mode recognizes the service
+  identity and elevated administrator token, then applies protected ACLs to
+  system paths; live Windows runtime verification remains open.
+- [ ] Complete remaining server flags and workflows: daemon mode, first-run
+  setup, and maintenance/update
   commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
   Process flags and resolved paths now flow through `config.Load` and
   `config.ServerConfig`; startup and Windows service cancellation run through
@@ -384,6 +384,16 @@ and the first test/lint/build gates are not listed as unfinished work.
   preserving canonical-key precedence. The `--status` command reads the
   versioned local health API and returns an error for degraded, unhealthy, or
   unreachable health state; its exit result does not probe the DICT listener.
+  Service-manager install definitions and dispatch are now present for
+  systemd, OpenRC, SysVinit, runit, s6, BSD rc.d, macOS launchd, and Windows
+  SCM. User installs dispatch to systemd --user, a launchd LaunchAgent, or a
+  Windows Task Scheduler ONLOGON task; unsupported non-root platforms print
+  localized no-user-service guidance and exit successfully. User-service
+  control and removal are wired through the app. A root-owned private record
+  tracks only service-created Unix accounts and groups so uninstall preserves
+  pre-existing identities. Remaining work includes runtime verification
+  across init systems and operating systems, plus the remaining server flags
+  and workflows.
   the first-run HTTP port now selects and persists an unused 64000–64999 port
   outside application containers (port 80 inside them), including valid
   first-run `--port` and `PORT` overrides. `server.port` and `--port` now accept
@@ -985,7 +995,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   test now checks the mobile drawer baseline, keyboard opening, focus entry,
   both focus-trap directions, Escape closing, and focus restoration. Remaining
   browser layout and JavaScript state coverage, preferences/cookie controls,
-  and full CSS catalog/token coverage remain unfinished. The contact page's
+  and primary verification of the full CSS catalog/token suite remain unfinished. The contact page's
   dependent report-field validation now has its own scoped script and the
   required IDEA.md feature row. Browser coverage checks conditional required
   state and CVE-specific length changes, including restoration of the default
@@ -1003,12 +1013,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   names are checked against the token sections in `AI.md`; component and
   project properties must match their allowed naming form and be consumed.
   Undefined status-border aliases were removed in favor of the documented
-  status color tokens. CSS variable alias-cycle checks now guard the contract.
+  status color tokens. CSS variable alias-cycle checks now guard the contract,
+  and the component catalog test checks variants and sizes against their block
+  classes.
   Literal nonzero dimensions and durations outside the tokens layer are now
   rejected by the architecture test; fixtures cover component, page, and token
   declarations. Existing stylesheet literals were replaced with scale,
-  semantic, or project/component properties. Full CSS token and catalog audits
-  remain unfinished.
+  semantic, or project/component properties. CSS token and catalog tests now
+  compare AI.md tokens and component variants/sizes; primary verification
+  remains.
   Swagger and GraphiQL now serve generated light, dark and automatic theme CSS
   from the Go palettes with conditional ETags, linked only on their pages.
   Theme generation and HTTP caching have focused tests.
@@ -1017,10 +1030,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   to the wider layout at `md`. The CSS conformance test rejects `max-width`
   media queries, unnamed widths, and missing breakpoint comments. The browser
   matrix now covers every AI.md viewport for the component gallery, search
-  validation, and 21 public server-rendered pages plus a themed 404, and removes the overflow
-  backstop before measuring document width. Running the same matrix across
-  every registered page and error state, plus complete CSS token/catalog
-  auditing, remains unfinished. Shared page containers now use the AI.md
+  validation, and 24 rendered-route cases, including the root health alias and
+  security-report not-found state, and removes the overflow backstop before
+  measuring document width. The debug gallery and themed 500 page also run at
+  every declared viewport. Primary verification and any resulting fixes remain.
+  Shared page containers now use the AI.md
   widths for list/results, content, owner-token, and health page kinds. The
   browser matrix also includes the preferences-sync page and a shared-shell
   404 response. Project
@@ -1029,10 +1043,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   A separate conformance test
   rejects inline styles, event handlers, executable inline scripts, forbidden
   dynamic JavaScript APIs, and over-budget frontend files; scoped scripts must
-  be declared in IDEA.md and loaded by a page template. The full CSS catalog,
-  full token analysis, and browser state checks remain unfinished. The router and shared page path helper
-  now honor `server.baseurl`; browser layout and JavaScript state coverage
-  remain unfinished. The localized
+  be declared in IDEA.md and loaded by a page template. CSS token/catalog and
+  complete browser-state verification remain unfinished. The router and shared
+  page path helper now honor `server.baseurl`; the browser matrix checks 44 px
+  control targets, labels, IDs, `lang`/`dir`, and page overflow. The localized
   homepage API/HTML contract now includes the configured search action and an
   empty section list; the
   public-page service-worker cache, retry, variant, fallback, and update
@@ -1100,8 +1114,18 @@ and the first test/lint/build gates are not listed as unfinished work.
   also requires its warning text and exactly one submit action, the reset
   confirmation.
   Functional homepage component sections are not implemented; the current
-  IDEA.md declares none. Credential-safe copy controls, the remaining component
-  stylesheet catalog and token audit, and page recovery checks remain.
+  IDEA.md declares none. Credential-safe copy controls now provide localized
+  success/failure status and toast feedback. The shared toast API implements
+  bounded queuing, dismissal, Escape handling, and configured success/warning
+  durations, with browser coverage for copy outcomes, queue behavior, and live
+  automatic-theme changes. All
+  required HTTP error statuses use the shared themed page, with a constant
+  HTML/JSON fallback for panic and template failures; server tests cover the
+  status and fallback paths. The responsive page matrix now includes 24
+  rendered-route cases plus the debug gallery and themed 500 page, and checks
+  the single labeled toast region, AI.md container widths, and interactive
+  target sizes. Remaining work is primary verification and resolution of any
+  test or lint failures.
   `/debug/components` is mounted behind operator-token authentication and its
   gallery is covered by browser tests. The consent banner now accepts or declines
   optional categories, the privacy page has a no-JavaScript granular form, and
@@ -1287,8 +1311,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   token-validation GET requests. Pager behavior, quiet/verbose output, stored
   flag defaults, and client log level/rotation/retention settings are wired
   through the CLI. Explicit server-candidate and updater failures now use
-  localized message keys. Remaining client work is the other hardcoded
-  CLI/updater diagnostics. The CLI does not print a
+  localized message keys. Config/profile I/O and validation, discovery,
+  update staging/replacement, and update-audit/log diagnostics now have
+  matching keys in all six locales; the remaining client work is a source-wide
+  user-facing string audit and completion of unrelated client contracts. The CLI does not print a
   startup banner, as required.
 - [ ] Finish required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and

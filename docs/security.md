@@ -21,6 +21,24 @@ private key files with the platform's private-path permissions: Unix files
 use mode `0600`, and Windows system-mode paths grant access only to the
 service account, SYSTEM, and Administrators.
 
+## Browser request protection
+
+Mutating browser forms use a stateless signed double-submit CSRF token. The
+server sets a `csrf_token` cookie with `SameSite=Strict`, `Secure` according to
+`web.csrf.secure`, and without `HttpOnly` so the page's JavaScript can read it.
+Each form submits the same token in a hidden `csrf_token` field; same-origin
+script requests use the `X-CSRF-Token` header. The signed token is bound to the
+current `owner_token` cookie, so a token issued in one owner context cannot be
+replayed in another.
+
+CSRF checks apply to state-changing frontend routes. `/api/**` routes are
+outside CSRF scope, and requests using an `Authorization: Bearer` header do
+not need the browser token. There is no `Origin`-header bypass. Invalid or
+missing tokens return `403` with `CSRF_FAILED` and are recorded as
+`security.csrf_failure`. The `web.csrf.enabled` setting may be disabled only
+for deployments with no browser forms; configured frontend exemptions are
+listed under `web.csrf.exempt_paths`.
+
 ## Network exposure
 
 Bind listeners to loopback when a reverse proxy is the public entry point.

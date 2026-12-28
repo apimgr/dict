@@ -48,12 +48,18 @@ On supported systems, install the service using the server's service command:
 ```sh
 sudo ./dict --service --install
 sudo ./dict --service start
-sudo ./dict --service status
+sudo ./dict --status
 ```
 
 The service manager owns process startup and shutdown. Use
 `./dict --service --help` to see supported actions for the current platform.
 For Windows, run service installation from an elevated terminal.
+
+Manual starts run in the foreground by default. On Unix, use `./dict
+--daemon` to detach a one-off manual start, or set `server.daemonize: true`
+in `server.yml` to make manual starts detach by default. Service-managed
+starts and application containers stay in the foreground; Windows ignores
+daemon mode and should use the Windows service instead.
 
 ## First start
 
