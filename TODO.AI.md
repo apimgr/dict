@@ -138,10 +138,6 @@ and the first test/lint/build gates are not listed as unfinished work.
   enabled, and route inventory coverage checks debug-off and debug-on states.
   Other optional feature mount conditions may still need matching inventory
   filters.
-  AI.md's
-  contract references a Scoped Agents API `{base}` table, but the file has no
-  methoded `{base}` route row or scope base paths; such a row reports this
-  missing spec mapping. The
   about, help, privacy, terms, and contact pages share localized data through
   matching REST routes and route-derived GraphQL fields. The DPO HTML and JSON
   endpoints now apply the configured name and email fallback chain, include
@@ -528,7 +524,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   `security_cleanup`, and `ssl_renewal`: `geoip_update`, `blocklist_update`,
   `keyserver_retry`, `cve_update`, `log_rotation`, `backup_daily`,
   `backup_hourly`, `cookie_key_rotation`,
-  `public_ip_refresh`, `ip_block_cleanup`, `health_probe`,
+  `ip_block_cleanup`, `health_probe`,
   `tor_health`. These handlers need their specified feature stores and
   services; they are not represented as successful no-ops. The `i2p_health`
   task now registers only while I2P is enabled and delegates probe/recovery to
@@ -691,10 +687,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   migrations, remote drivers, and the complete database implementation remain
   unfinished.
 - [ ] Complete shared terminal output policy: `NO_COLOR` and TTY-aware color
-  parsing and `DICT_OUTPUT_*`/config gates are implemented, but shared emoji
-  use and complete color application across commands are unfinished; client
-  table headers now use ANSI only when the shared TTY/NO_COLOR policy enables
-  color. The server
+  parsing and `DICT_OUTPUT_*`/config gates are implemented. The client now
+  reads `output.emoji` and applies the shared `DICT_OUTPUT_EMOJI`/config/TTY/
+  `NO_COLOR` policy to TUI result and error markers; complete semantic palette
+  styling across CLI command, status, and error output remains unfinished.
+  Client table headers use ANSI only when the shared TTY/NO_COLOR policy
+  enables color. The server
   uses the localized shared banner renderer and width-based layouts, including
   tested narrow-terminal wrapping that preserves long URLs; the CLI emits no
   startup banner, as required. Cross-platform terminal-width tracking now
@@ -708,12 +706,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   reports running with a known address. The SMTP banner line displays only a
   configured or detected relay that passed its startup handshake. It now
   includes the effective user/group identity and uses one box without inner
-  dividers. The refreshed global-IP listener line remains blocked on global-IP
-  detection and its scheduled refresh handler.
+  dividers. The global-IP listener line uses public addresses from an up,
+  prioritized network interface. `public_ip_refresh` runs on startup and
+  follows its configured scheduler interval.
 - [ ] Complete provider CI/test/release workflows after all implementation;
-  the current provider workflows cover browser E2E and security scanning, but
-  the AI.md-required core compile/test/lint/coverage and release workflows are
-  still missing across GitHub, GitLab, Gitea, Forgejo, and Jenkins. The
+  GitHub, Gitea, and Forgejo now have the AI.md-required core compile,
+  test/coverage, lint, secret, workflow-policy, vulnerability, and image-scan
+  CI jobs, with manual browser E2E on GitHub, Gitea, and Forgejo. Required
+  release workflows and remaining provider parity are still unfinished across
+  GitHub, GitLab, Gitea, Forgejo, and Jenkins. The
   README's build-status badge is pending the required CI workflow. Expand tests
   to the new spec-driven contract: every observable ordered sequence, checklist
   behavior, MUST/NEVER rule, error, default, limit and UI state needs a
@@ -917,8 +918,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   on public, health, and generic error pages are implemented with focused
   markup and order coverage. Swagger and GraphQL documentation pages now use
   the shared page template, header, footer, theme form, navigation drawer,
-  branding and page-path handling; tests assert their shared shell. Browser
-  layout and JavaScript state coverage, remaining preferences/cookie controls,
+  branding and page-path handling; tests assert their shared shell. A browser
+  test now checks the mobile drawer baseline, keyboard opening, focus entry,
+  both focus-trap directions, Escape closing, and focus restoration. Remaining
+  browser layout and JavaScript state coverage, preferences/cookie controls,
   and full CSS catalog/token coverage remain unfinished. The contact page's
   dependent report-field validation now has its own scoped script and the
   required IDEA.md feature row. Browser coverage checks conditional required
@@ -1313,12 +1316,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   required build/test and release workflows for Gitea, Forgejo, and Jenkins;
   GitLab also lacks its complete release, image, and artifact workflow set
   required by `AI.md` PART 27.
-- [ ] Complete PART 28 binary validation: expand `tests/docker.sh` to full
-  IDEA endpoint/content-negotiation coverage. Docker, systemd and OpenRC runs
-  passed with `REQUIRE_OVERLAY=1`, including live Tor and I2P providers,
-  operator-token matrices, service lifecycle, and reboot. The Docker script
-  currently covers core lexical HTTP/DICT and CLI reads plus Tor and I2P
-  Model A bootstrap.
+- [ ] Verify PART 28 binary validation after the latest integration-suite
+  changes. `tests/docker.sh` now covers the IDEA public API reads and lexical
+  routes with JSON, plain-text, `.txt`, and browser/HTTP-tool negotiation,
+  the IDEA server-rendered pages, source archive, contact submission rejection,
+  and the debug operator-token matrix; Tor's loopback-protected status route
+  also checks the operator token without exposing it. Run the Docker basic tier
+  and the explicit Incus systemd/OpenRC lifecycle tiers; the newly expanded
+  suite has not yet been verified against the running binaries.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant
   provider workflow validation after the remaining implementation is complete.
   The current full `make test` passed with 68.2% coverage, no vulnerabilities,

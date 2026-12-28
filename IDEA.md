@@ -43,6 +43,17 @@ sections: []
 - Dictionary visitors can use public, read-only lookups through the DICT service, REST API, and browser interface.
 - Operators deploy and configure the self-hosted service. Bundled source contents remain read-only; operator configuration does not edit or relicense them.
 
+### DICT service logs
+
+The DICT listener uses service id `dict` and has two protocol-specific log streams under `log.dir`:
+
+| Stream id | File default | Format default | Records |
+|-----------|--------------|----------------|---------|
+| `access` | `dict-access.log` | `json` (JSON Lines) | Completed DICT commands, including remote peer, command name, response status, outcome, and elapsed time. |
+| `error` | `dict-error.log` | `json` (JSON Lines) | Rejected commands and protocol, server, or peer I/O failures, including remote peer, command name when known, response status when available, and a stable error category. |
+
+Neither stream records lookup terms, raw command lines, response bodies, credentials, or secret material. Values are encoded as JSON and each event occupies one line. Both streams use the common log rotation, retention, compression, and private-file rules. Their file settings accept only a safe basename inside `log.dir`; the format setting accepts `json` only.
+
 ### Data model & sensitivity
 
 - A reference source has a stable database identity, language coverage, content type, publisher or author, edition, source, license, and required attribution.

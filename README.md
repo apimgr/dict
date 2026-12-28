@@ -1,9 +1,10 @@
 # dict
 
 [![Security](https://github.com/apimgr/dict/actions/workflows/security.yml/badge.svg)](https://github.com/apimgr/dict/actions/workflows/security.yml)
+[![CI](https://github.com/apimgr/dict/actions/workflows/ci.yml/badge.svg)](https://github.com/apimgr/dict/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/apimgr/dict)](https://github.com/apimgr/dict/releases)
-[![License](https://img.shields.io/github/license/apimgr/dict)](LICENSE.md)
-[![Docs](https://img.shields.io/badge/docs-configuration-blue)](docs/configuration.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
+[![Docs](https://img.shields.io/badge/docs-repository-blue)](docs/)
 
 ## About
 
