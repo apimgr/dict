@@ -13,7 +13,9 @@ and source archive responses keep their own formats.
 | `GET` | `/api/autodiscover` | Public | Identify the server, API version, CLI releases, and public origins. |
 | `GET` | `/api/v1/server/healthz` | Public | Structured health and feature state. |
 | `GET` | `/api/v1/server/healthz.txt` | Public | Plain-text health summary. |
-| `GET` | `/server/healthz` | Public | Browser health page. |
+| `GET` | `/api/healthz` | Public | Unversioned direct alias of the current versioned health API. |
+| `GET` | `/server/healthz` | Public | Health result negotiated as HTML, JSON, or text. |
+| `GET` | `/healthz` | Public, when enabled | Optional root health page alias, controlled by `healthz.root.enabled`. |
 
 Health output reports public component status and checks. It does not expose
 filesystem paths or operator credentials.
@@ -43,6 +45,39 @@ requires a signed review token and `confirmed=true` for confirmation. The
 security reporting fields are selected by a valid current or recently issued
 `security_id`.
 
+Additional server endpoints include:
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/server/auth/check` | Bearer token | Validate an operator or owner token without returning it or updating its use time. |
+| `GET` | `/api/v1/server/dpo` | Public | Return the configured DPO name, contact address, and privacy URL. |
+| `GET` | `/api/v1/server/security` | Public | Return security reporting contacts, policy links, and PGP-key metadata. |
+| `GET` | `/api/v1/server/security/policy` | Public | Return the coordinated-disclosure policy. |
+| `GET` | `/api/v1/server/security/thanks` | Public | List published security acknowledgements. |
+| `POST` | `/api/v1/server/reports/{name}` | Public | Accept browser security and network reports; supported media types receive an empty `204` for valid or malformed payloads. Rate-limited requests receive an empty `429`; unsupported media types receive `415`. |
+| `GET` | `/api/v1/server/preferences/tokens` | Primary owner or operator Bearer token | List masked token metadata for that owner; the operator token addresses the system owner. |
+| `POST` | `/api/v1/server/preferences/tokens` | Primary owner or operator Bearer token | Create a linked token for that owner; the operator token addresses the system owner. |
+| `POST` | `/api/v1/server/preferences/tokens/primary` | Public | Issue a primary owner token on request; a caller with any existing valid token receives `409`. |
+| `POST` | `/api/v1/server/preferences/tokens/primary/reveal` | Primary owner Bearer token | Reveal the primary token on explicit request. |
+| `POST` | `/api/v1/server/preferences/tokens/primary/rotate` | Primary owner Bearer token | Replace the primary token while preserving its owner and linked tokens. |
+| `DELETE` | `/api/v1/server/preferences/tokens/primary` | Primary owner Bearer token | Revoke the primary and delete its owner and linked tokens. |
+| `POST` | `/api/v1/server/preferences/tokens/{token_id}/reveal` | Primary owner or operator Bearer token | Reveal a linked token on explicit request; the operator can manage system-owner linked tokens. |
+| `POST` | `/api/v1/server/preferences/tokens/{token_id}/rotate` | Primary owner or operator Bearer token | Replace a linked token; the operator can manage system-owner linked tokens. |
+| `PATCH` | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner or operator Bearer token | Rename a linked token or change its expiry; the operator can manage system-owner linked tokens. |
+| `DELETE` | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner or operator Bearer token | Revoke a linked token; the operator can manage system-owner linked tokens. |
+| `GET` | `/api/v1/server/metrics[/{service}]` | Service-specific Bearer token by default | Return Prometheus, Grafana, or Loki endpoint data. |
+| `GET` | `/api/metrics[/{service}]` | Service-specific Bearer token by default | Unversioned alias for the current versioned metrics handlers. |
+| `GET` | `/metrics[/{service}]` | Service-specific Bearer token by default | Root alias, mounted when `metrics.root.enabled` is true (default true). |
+
+Token-management API routes accept Bearer credentials only; browser cookies
+do not authorize API requests. Owner primary tokens manage that owner's
+tokens, while the operator token can manage linked tokens for the system
+owner. Linked tokens cannot manage tokens, and the operator token cannot
+reveal, rotate, or revoke the system owner's primary token. Primary-token
+issuance requires no token but returns `409` when the caller already presents
+a valid token. Token secrets are returned only by explicit issuance, reveal,
+or rotation actions in no-store responses.
+
 ## OpenAPI and GraphQL
 
 - OpenAPI JSON: `/api/v1/server/swagger` and `/api/swagger`.
@@ -56,9 +91,12 @@ contracts; this page summarizes the public integration points.
 ## MCP
 
 MCP Streamable HTTP uses `POST /api/v1/server/mcp`, with aliases `/api/mcp` and
-`/mcp`. It requires the operator Bearer token and exposes eligible read-only
-API operations. `GET /api/v1/server/help/mcp` describes the configured
-endpoint and available tools.
+`/mcp`. Every request requires a valid REST Bearer token: an owner primary or
+linked token, or the operator token. A linked token is recommended for an
+integration and can be limited to the `read` scope; the tool registry exposes
+only operations allowed for that token, and MCP's `read` scope admits
+read-only tools. `GET /api/v1/server/help/mcp` describes the endpoint and
+eligible tools.
 
 ## Response and error behavior
 

@@ -75,8 +75,8 @@ After first run, change the saved value in the configuration files.
 
 | Variable | Saved setting |
 |----------|---------------|
-| `APPLICATION_NAME` | `server.branding.title` in `server.yml` |
-| `APPLICATION_TAGLINE` | `server.branding.tagline` in `server.yml` |
+| `APPLICATION_NAME` | `branding.title` in `server.yml` |
+| `APPLICATION_TAGLINE` | `branding.tagline` in `server.yml` |
 | `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | `DB_TYPE` selects SQLite or libSQL; `DB_HOST` builds the SQLite file or libSQL URL; `DB_TOKEN` seeds `db.token` in `secrets.yml`. `DATABASE_DRIVER` remains a deprecated alias for `DB_TYPE`. |
 | `DATABASE_URL` | `db.url`; credential-bearing URLs go to `secrets.yml`. Existing `server.database.*` settings migrate to `db.*` with a `.bak` copy; canonical values take precedence. |
 | `CACHE_URL` | `cache.url`; accepts Valkey, Redis, or Unix socket URLs; credential-bearing URLs go to `secrets.yml` |
@@ -825,7 +825,11 @@ The `compliance.*` keys are exactly the switches above. An option of one standar
 |-----|---------|-------------|
 | `healthz.root.enabled` | `false` | Also mount `/healthz` on the same handler as `/server/healthz` |
 
-The reference covers every server configuration key defined by AI.md. Runtime schema validation is still being completed; see the project implementation backlog for remaining validation work.
+The reference covers the server configuration keys defined by `AI.md`. At
+startup and reload, the loader checks known keys against their default types
+and applies key-specific range and value validation; unknown keys are ignored
+with a warning. Invalid values fall through to the next lower configuration
+layer. See `AI.md` PART 5 for the complete merge and validation rules.
 
 When HTTPS is active, the server checks certificates in this order:
 `/etc/letsencrypt/live/domain/`, `/etc/letsencrypt/live/{DOMAIN}/`,
@@ -863,10 +867,10 @@ name and system actor without recording credential values.
 | `limit.auth_failures.window` | integer | `900` | Authentication failure window in seconds (`1`–`86400`). |
 | `limit.auth_failures.prefix_requests` | integer | `20` | Failed comparisons allowed per existing operator-token prefix across all IPs. Valid range: `1`–`1000000`. |
 | `limit.auth_failures.global_requests` | integer | `1000` | Failed MCP authentication attempts allowed server-wide. Valid range: `1`–`1000000`. |
-| `server.i18n.default_language` | string | `en` | Default interface locale. For server CLI output, `--lang` wins; an explicitly configured value then wins over `LC_ALL` and `LANG`. |
-| `server.i18n.available_languages` | list | `en`, `es`, `fr`, `de`, `it`, `ar` | Shipped interface locales. |
-| `server.branding.title` | string | `dict` | Application title. |
-| `server.branding.tagline` | string | `Self-hosted lexical reference` | Application tagline. |
+| `i18n.default_language` | string | `en` | Default interface locale. For server CLI output, `--lang` wins; an explicitly configured value then wins over `LC_ALL` and `LANG`. |
+| `i18n.available_languages` | list | `en`, `es`, `fr`, `de`, `it`, `ar` | Shipped interface locales. |
+| `branding.title` | string | `dict` | Application title. |
+| `branding.tagline` | string | `Self-hosted lexical reference` | Application tagline. |
 | `branding.content.{header,about,privacy,terms,footer}.format` | string | `md` (`html` for header/footer) | Operator content format: Markdown, HTML fragment, or plain text. Header and footer accept HTML only. |
 | `branding.content.{header,about,privacy,terms,footer}.body` | string or language map | empty | Sanitized operator-authored page content. A language map may include a `default` entry; each body is limited to 256 KiB. About and privacy extend built-in content; terms overrides it. |
 
@@ -941,27 +945,27 @@ different terms. Non-empty operator terms replace the built-in sections.
 | `notify.webui.position` | string | `top-right` | Toast corner: `top-right`, `top-left`, `bottom-right`, or `bottom-left`. |
 | `notify.webui.duration` | integer | `3` | Success and info toast display duration in seconds. |
 | `notify.webui.warning_duration` | integer | `5` | Warning toast display duration in seconds. |
-| `server.privacy.data.sold` | boolean | `false` | Whether the instance reports personal-data sales as enabled. |
-| `server.privacy.data.sharing` | list | empty | Configured data-sharing disclosures. |
-| `server.privacy.data.stored_on_server` | boolean | `false` | Whether personal data is stored on the instance. |
-| `server.privacy.retention.period` | string | empty | Operator retention disclosure. |
-| `server.privacy.retention.export_available` | boolean | `false` | Export availability setting. |
-| `server.privacy.retention.deletion_available` | boolean | `false` | Deletion availability setting. |
-| `server.privacy.cookies.preferences_enabled` | boolean | `true` | Offer the optional preference-cookie category. |
-| `server.privacy.cookies.analytics_enabled` | boolean | `true` | Offer the optional analytics-cookie category. |
-| `server.privacy.consent.show_until_acknowledged` | boolean | `true` | Show the consent banner until the visitor makes a choice. |
-| `server.privacy.consent.message` | string | localized fallback | Banner message when data is not sold; at most 2000 characters. |
-| `server.privacy.consent.message_if_sold` | string | localized fallback | Banner message when data is sold; at most 2000 characters. |
-| `server.privacy.consent.policy_url` | string | `/server/privacy` | A local path or HTTPS privacy-policy URL. |
-| `server.privacy.consent.policy_text` | string | localized fallback | Privacy-policy link label; at most 80 characters. |
-| `server.privacy.consent.policy_version` | string | `1` | Policy revision identifier. |
-| `server.privacy.consent.buttons_decline` | string | localized fallback | Decline button label; at most 40 characters. |
-| `server.privacy.consent.buttons_accept` | string | localized fallback | Accept button label; at most 40 characters. |
-| `server.privacy.consent.show_preferences` | boolean | `true` | Show the granular preference link. |
-| `server.privacy.consent.preferences_text` | string | localized fallback | Granular preference link label; at most 40 characters. |
-| `server.privacy.third_party.services` | list | empty | Third-party service disclosures. |
-| `server.contact.general.name` | string | empty | Public operator name. |
-| `server.contact.general.email` | string | empty | Legacy public operator email; `contact.general.email` takes precedence. |
+| `privacy.data.sold` | boolean | `false` | Whether the instance reports personal-data sales as enabled. |
+| `privacy.data.sharing` | list | empty | Configured data-sharing disclosures. |
+| `privacy.data.stored_on_server` | boolean | `false` | Whether personal data is stored on the instance. |
+| `privacy.retention.period` | string | empty | Operator retention disclosure. |
+| `privacy.retention.export_available` | boolean | `false` | Export availability setting. |
+| `privacy.retention.deletion_available` | boolean | `false` | Deletion availability setting. |
+| `privacy.cookies.preferences_enabled` | boolean | `true` | Offer the optional preference-cookie category. |
+| `privacy.cookies.analytics_enabled` | boolean | `true` | Offer the optional analytics-cookie category. |
+| `privacy.consent.show_until_acknowledged` | boolean | `true` | Show the consent banner until the visitor makes a choice. |
+| `privacy.consent.message` | string | localized fallback | Banner message when data is not sold; at most 2000 characters. |
+| `privacy.consent.message_if_sold` | string | localized fallback | Banner message when data is sold; at most 2000 characters. |
+| `privacy.consent.policy_url` | string | `/server/privacy` | A local path or HTTPS privacy-policy URL. |
+| `privacy.consent.policy_text` | string | localized fallback | Privacy-policy link label; at most 80 characters. |
+| `privacy.consent.policy_version` | string | `1` | Policy revision identifier. |
+| `privacy.consent.buttons_decline` | string | localized fallback | Decline button label; at most 40 characters. |
+| `privacy.consent.buttons_accept` | string | localized fallback | Accept button label; at most 40 characters. |
+| `privacy.consent.show_preferences` | boolean | `true` | Show the granular preference link. |
+| `privacy.consent.preferences_text` | string | localized fallback | Granular preference link label; at most 40 characters. |
+| `privacy.third_party.services` | list | empty | Third-party service disclosures. |
+| `contact.general.name` | string | empty | Public operator name. |
+| `contact.general.email` | string | empty | Legacy public operator email; `contact.general.email` takes precedence. |
 | `contact.admin.email` | string | `webmaster@{fqdn}` | Private operator recipient. Never shown to visitors. |
 | `contact.abuse.email` | string | empty | Public abuse contact address; falls back to `contact.general.email` on the report chooser. |
 | `contact.dpo.name` | string | empty | Data protection officer name. |
@@ -1038,8 +1042,11 @@ token operations, with additional strict-route coverage still unfinished.
 Non-report requests rejected by the general limiter receive the canonical JSON
 `429` error, including requests to HTML pages. SQLite uses bounded read and
 write handles and stores application secrets, account and token state,
-security reports, audit state, limiter counters, and server statistics. Remote
-database drivers and complete schema validation remain unfinished; database
+security reports, audit state, limiter counters, and server statistics. SQLite
+is the local default. Remote primary drivers are available for libSQL,
+PostgreSQL, MySQL/MariaDB, and MSSQL, with a local SQLite mirror required for
+remote operation. Driver compatibility checks run separately when their
+corresponding `DICT_TEST_*_URL` environment variables are configured. Database
 and cache health are served from periodic cached probes.
 
 ## Permissions and reload

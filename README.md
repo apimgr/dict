@@ -84,8 +84,10 @@ interface is available at `/server/docs/swagger`, and GraphQL is available at
 `/api/v1/server/graphql` with the `/api/graphql` alias.
 
 MCP Streamable HTTP is available at `/api/v1/server/mcp`, `/api/mcp`, and
-`/mcp`. It requires the server Bearer token and exposes eligible read-only API
-operations through `tools/list` and `tools/call`.
+`/mcp`. It requires a valid REST Bearer token (owner primary, linked, or
+operator) and exposes the eligible API operations through `tools/list` and
+`tools/call`. Use a named linked token for an integration; its scope limits
+the tools available to it.
 `/api/v1/server/help/mcp` documents its connection requirements.
 
 ## Other

@@ -13,10 +13,13 @@ as `Authorization: Bearer <token>`; URLs and query parameters are not accepted
 as credentials. The `/api/v1/server/auth/check` endpoint validates a supplied
 operator or owner credential without returning it or updating its use time.
 
-Owner tokens authorize operations on resources owned by that token. Operator
-routes require the operator token. An owner token does not grant operator
-access. Keep `secrets.yml` and private key files readable only by the service
-account and administrators.
+Owner tokens authorize owner-scoped operations where a project defines them;
+this project has no mutable owner resources. Owners use the primary token to
+manage their linked tokens. Operator routes require the operator token, and
+an owner token does not grant operator access. Protect `secrets.yml` and
+private key files with the platform's private-path permissions: Unix files
+use mode `0600`, and Windows system-mode paths grant access only to the
+service account, SYSTEM, and Administrators.
 
 ## Network exposure
 

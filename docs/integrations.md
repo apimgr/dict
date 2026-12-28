@@ -25,7 +25,10 @@ changing its enabled state requires a restart.
 GraphQL is a query-only endpoint at `/api/v1/server/graphql`, with an
 interactive page at `/server/docs/graphql`. MCP Streamable HTTP is available
 at `/api/v1/server/mcp` and its `/api/mcp` and `/mcp` aliases. MCP requires the
-operator Bearer token and provides eligible read-only API operations.
+same valid Bearer credentials as the REST API: an owner primary or linked
+token, or the operator token. Use a named linked token for a client; its scope
+determines which eligible tools are exposed. A `read` token can invoke only
+read-only tools.
 
 ## Feeds and overlay addresses
 

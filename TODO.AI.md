@@ -751,8 +751,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   reads `output.emoji` and applies the shared `DICT_OUTPUT_EMOJI`/config/TTY/
   `NO_COLOR` policy to TUI result and error markers. Client command, status,
   result, and error output now use semantic palette roles, gated by the shared
-  TTY/NO_COLOR/TERM policy. Server `--status` still needs the same semantic
-  color treatment. The server
+  TTY/NO_COLOR/TERM policy. Server `--status` now uses the same semantic
+  palette with the shared TTY/NO_COLOR/TERM gates. The server
   uses the localized shared banner renderer and width-based layouts, including
   tested narrow-terminal wrapping that preserves long URLs; the CLI emits no
   startup banner, as required. Cross-platform terminal-width tracking now
@@ -1213,7 +1213,7 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 ## 5. Complete the client application
 
-- [ ] Implement the required first-run setup and interactive TUI/GUI behavior,
+- [ ] Implement the required first-run setup and interactive TUI behavior,
   remaining configuration and complete CLI command/flag contract. The client
   now checks candidates through `/api/autodiscover`, falls back through
   configured sources, rejects an explicitly supplied empty `--server` instead
@@ -1277,8 +1277,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   and prevent advancing from an invalid field. CLI color, shell, update-action,
   and interactive-server validation messages now use localized keys in all six
   locales. Server URL validation is localized in discovery and setup paths.
-  Other hardcoded CLI and updater diagnostics, GUI artifact support, and
-  remaining client settings remain unfinished. The CLI does not print a
+  The response cache now covers lookup, autodiscovery, update-discovery, and
+  token-validation GET requests. Pager behavior, quiet/verbose output, stored
+  flag defaults, and client log level/rotation/retention settings are wired
+  through the CLI. Explicit server-candidate and updater failures now use
+  localized message keys. Remaining client work is the other hardcoded
+  CLI/updater diagnostics. The CLI does not print a
   startup banner, as required.
 - [ ] Finish required update and service-management workflows for each
   supported operating system, including the Windows per-user updater and
