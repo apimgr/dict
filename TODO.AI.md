@@ -501,9 +501,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   server now applies GPC/DNT request opt-outs, strips optional cookies and
   tracking, prevents preference imports/API saves from setting optional
   cookies, emits compliance audit events, and shows the received signal on
-  privacy/preferences pages. App wiring for `honor_sec_gpc`/`honor_dnt`,
-  translated notice strings across all locale catalogs, and end-to-end
-  verification remain unfinished, as do per-feature Permissions-Policy
+  privacy/preferences pages. App wiring for `honor_sec_gpc`/`honor_dnt` and
+  translated notice strings across all locale catalogs are now implemented;
+  end-to-end verification remains unfinished, as do per-feature Permissions-Policy
   declarations and payment-page-only framing.
   The `DB_*` and `CACHE_*`
   first-run seed values and credential-only `secrets.yml` filtering are in
