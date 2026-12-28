@@ -335,10 +335,18 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 - [ ] Complete file-backed configuration per `AI.md`: validate every
   spec-defined key and secret key, complete legacy-key migration, finish
-  Windows ACL enforcement, apply symlink rules to every app-owned path, and
-  connect source-aware writes to remaining configuration mutations. The
-  operator guide's complete configuration key reference and runtime source
-  coverage remain unfinished.
+  Windows ACL enforcement, verify private-path enforcement on Windows, apply
+  symlink rules to every app-owned path, and connect
+  source-aware writes to remaining configuration mutations. The operator
+  guide's complete configuration key reference and runtime source coverage
+  remain unfinished. Startup now repairs the config root, `server.yml`,
+  `secrets.yml`, `server.d/`, `yaml.d/`, and regular YAML drop-ins before the
+  first config load; nested drop-in symlinks remain untouched. Dangling
+  symlinked config directories are created at their targets. `Paths.Ensure`
+  recursively repairs `assets/`, `security/`, `tor/`, `ssl/` and `i2p/`,
+  skipping nested symlinks. Windows system-mode private paths now receive
+  protected ACLs for the service account, SYSTEM, and Administrators; live
+  Windows runtime verification remains open.
 - [ ] Complete remaining server flags and workflows: service install/control,
   daemon mode, first-run setup, and maintenance/update
   commands, including the internal updater-only `DICT_UPDATE_ATTEMPT` marker.
@@ -581,8 +589,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   remaining credential migrations, and the SQLite
   mirror's outage journal, replay, conflict handling, and recovery sync remain.
   SQLite URL resolution to a plain path and query rejection are implemented.
-  Full transaction rollback guarantees and
-  root privilege dropping before CLI/maintenance writes are also unimplemented;
+  Full transaction rollback guarantees remain. Root server startup now creates
+  the service account, assigns runtime tree ownership and drops privileges;
+  root privilege dropping before CLI/maintenance writes remains unimplemented.
   only binary replacement during `--update yes` or the install step of
   `--maintenance update` may stay root; all other update and maintenance work
   must drop to the service user. The SQLite store has a transaction write
@@ -695,9 +704,12 @@ and the first test/lint/build gates are not listed as unfinished work.
   context. Regression tests cover size updates, invalid-size retention, nil
   fallback, and print-time refresh. Banner writes and local console log writes
   now share one lock, while remote log delivery runs outside that lock.
-  Remaining terminal work is live overlay addresses;
-  the SMTP banner line now displays only a configured or detected relay that
-  passed its startup handshake.
+  The startup banner now includes Tor and I2P addresses only when each service
+  reports running with a known address. The SMTP banner line displays only a
+  configured or detected relay that passed its startup handshake. It now
+  includes the effective user/group identity and uses one box without inner
+  dividers. The refreshed global-IP listener line remains blocked on global-IP
+  detection and its scheduled refresh handler.
 - [ ] Complete provider CI/test/release workflows after all implementation;
   the current provider workflows cover browser E2E and security scanning, but
   the AI.md-required core compile/test/lint/coverage and release workflows are
@@ -798,9 +810,18 @@ and the first test/lint/build gates are not listed as unfinished work.
   matrix, vendored axe checks, and security mode remain unfinished. MCP tool
   descriptions and configured `page.help.mcp`
   guidance now render as sanitized Markdown on the browser help page, while
-  the MCP API preserves source Markdown. Other configured branding and help
-  content, plus the remaining preference and consent workflows, remain
-  unfinished.
+  the MCP API preserves source Markdown. The shared operator-content model
+  accepts current `branding.content.{header,about,privacy,terms,footer}`
+  format/body keys, applies locale fallback, the 256 KiB body cap, placeholders,
+  HTML sanitization, and heading re-leveling. Header/footer content now renders
+  on shared public and health shells; About, Privacy, and Terms render their
+  configured content and expose the required source or sanitized extension in
+  HTTP and GraphQL page APIs. Markdown sanitization now preserves the documented
+  definition-list and sup/sub elements. Focused server tests cover rendering,
+  fallback, sanitization, and the API fields. Legacy scalar privacy/terms
+  settings remain as plain-text compatibility fallbacks. Other configured
+  branding and help content, plus the remaining preference and consent
+  workflows, remain unfinished.
   Contact
   pages retain `noindex,nofollow` metadata and
   response headers, and shared page and health footers no longer link to the
@@ -1230,7 +1251,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   running release and a matching pending record, starts a 60-second watchdog,
   probes local health after listeners start, and writes an exclusive mode-0600
   `{version}.ready` marker only after the probe passes. Focused tests cover the
-  success and deadline paths. The latest full `make test` passes with 69.1%
+  success and deadline paths. The latest full `make test` passes with 68.2%
   coverage, no vulnerabilities, and Docker HTTP/API/DICT integration checks;
   the focused `go test ./src ./src/svcmgr`, `golangci-lint run`, and Windows
   test-binary cross-compilation also pass. Manual
@@ -1292,11 +1313,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   required build/test and release workflows for Gitea, Forgejo, and Jenkins;
   GitLab also lacks its complete release, image, and artifact workflow set
   required by `AI.md` PART 27.
-- [ ] Complete PART 28 binary validation: add the required operator-token
-  status matrix and full IDEA endpoint/content-negotiation coverage to
-  `tests/docker.sh`; implement the required `tests/incus.sh` systemd/OpenRC
-  lifecycle suite; and run the real-provider checks under the release network
-  requirement. The Docker script currently covers core lexical HTTP/DICT and
-  CLI reads plus Tor and I2P Model A bootstrap.
+- [ ] Complete PART 28 binary validation: expand `tests/docker.sh` to full
+  IDEA endpoint/content-negotiation coverage. Docker, systemd and OpenRC runs
+  passed with `REQUIRE_OVERLAY=1`, including live Tor and I2P providers,
+  operator-token matrices, service lifecycle, and reboot. The Docker script
+  currently covers core lexical HTTP/DICT and CLI reads plus Tor and I2P
+  Model A bootstrap.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant
   provider workflow validation after the remaining implementation is complete.
+  The current full `make test` passed with 68.2% coverage, no vulnerabilities,
+  and Docker HTTP/API/DICT/CLI/Tor/I2P integration; `DOCKER_TIMEOUT=7200
+  DOCKER_CPUS=4 make build` completed for server and CLI across all eight
+  configured OS/architecture pairs.

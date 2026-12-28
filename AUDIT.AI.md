@@ -19,6 +19,10 @@ Started: 2026-12-22
   exhaustive legacy-key migration, source-aware writes for remaining
   mutations, whole-app symlink resolution/repair, Windows protected ACLs, and
   the full operator key reference/source report (TODO.AI.md §3).
+  Startup now enforces config-root, base-file, and regular drop-in modes before
+  loading configuration. `Paths.Ensure` recursively repairs the required Unix
+  private runtime trees and skips nested symlinks; Windows protected ACLs and
+  complete whole-app symlink behavior remain open.
 
 ## Pass 1: Security
 

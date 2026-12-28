@@ -176,6 +176,7 @@ endpoints are:
 | `/debug/vars` | Runtime variables with command-line arguments redacted. |
 | `/debug/memory` | Runtime memory statistics. |
 | `/debug/goroutines` | Goroutine count and stack summary. |
+| `/debug/components` | Authenticated component and UI state catalog. |
 
 Debug mode does not disable authentication or other security checks. The debug
 flag has no `server.yml` setting and must be enabled per run.
@@ -300,12 +301,20 @@ name and system actor without recording credential values.
 | `server.i18n.available_languages` | list | `en`, `es`, `fr`, `de`, `it`, `ar` | Shipped interface locales. |
 | `server.branding.title` | string | `dict` | Application title. |
 | `server.branding.tagline` | string | `Self-hosted lexical reference` | Application tagline. |
-| `server.branding.content.privacy` | string | empty | Additional privacy-page text. |
-| `server.branding.content.terms` | string | empty | Operator terms-page text. |
-| `server.branding.content.footer.format` | string | `html` | Footer body format. `html` is the only supported format. |
-| `server.branding.content.footer.body` | string or language map | empty | Sanitized custom HTML rendered before built-in footer rows. A language map may include a `default` entry. Each body is limited to 256 KiB. |
+| `branding.content.{header,about,privacy,terms,footer}.format` | string | `md` (`html` for header/footer) | Operator content format: Markdown, HTML fragment, or plain text. Header and footer accept HTML only. |
+| `branding.content.{header,about,privacy,terms,footer}.body` | string or language map | empty | Sanitized operator-authored page content. A language map may include a `default` entry; each body is limited to 256 KiB. About and privacy extend built-in content; terms overrides it. |
 
-When `server.branding.content.terms` is empty, the Terms page renders the
+Content maps select the resolved request language, then `default`, then the
+built-in body. The `header` and custom `footer` render on public and health
+pages; About and Privacy content extend their built-in page sections, while
+Terms replaces them. Bodies support the footer placeholders documented in
+`AI.md`; scripts, forms, frames, unsafe links, and unsupported markup are
+removed before rendering. On onion and I2P hosts, external clearnet links are
+rendered as text. The About and Terms API responses carry the configured source
+in one of `markdown`, `html`, or `text`; the Privacy API returns only its
+sanitized `extension` HTML.
+
+When `branding.content.terms.body` is empty, the Terms page renders the
 localized built-in sections for acceptance, acceptable use, liability, changes,
 and governing law. The acceptance text uses the configured application title;
 the built-in governing law is the United States unless the operator supplies
@@ -437,7 +446,7 @@ different terms. Non-empty operator terms replace the built-in sections.
 | `seo.twitter.creator` | string | empty | Sets `twitter:creator` when nonempty. |
 | `seo.title_separator` | string | ` - ` | Separates the localized page title from the application name; values over 8 characters use the built-in separator. |
 | `seo.og_image` | HTTPS URL | embedded app icon | Uses a valid HTTPS image URL for Open Graph, Twitter, and image sitemaps; unsupported source forms fall back to the embedded icon. |
-| `proxy.trusted` | list | empty | Explicit trusted proxy IP addresses or CIDRs. Hostnames are rejected. In the current implementation, no loopback, private, link-local, or listener-subnet range is trusted implicitly; forwarded headers from any peer not listed here are ignored. AI.md also requires implicit trusted ranges, which remain unimplemented. |
+| `proxy.trusted` | list | empty | Additional trusted proxy IP addresses or CIDRs; hostnames are rejected. Loopback, private, link-local, and the configured listener's local subnet are trusted implicitly. Forwarded headers from other peers are ignored. |
 | `proxy.ip_header` | string | `auto` | Client-IP header policy: `auto` tries `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, then `X-Client-IP`; a valid header name pins resolution to only that header. `X-Forwarded-For` and RFC 7239 `Forwarded` chains are walked right to left until the first untrusted hop; other headers provide one address. Invalid auto headers fall through to the next header, while an invalid pinned header falls back to the TCP peer. IPv4-mapped IPv6 addresses are normalized. |
 | `url_detection.learning` | boolean | `true` | Learn forwarded origins only from trusted proxy peers. |
 | `url_detection.min_samples` | integer | `3` | Trusted requests for a host required before the forwarded origin is learned; valid range `1`–`1000`. |
@@ -447,38 +456,34 @@ different terms. Non-empty operator terms replace the built-in sections.
 | `dictd.address` | string | `[::]` | DICT listener address. |
 | `dictd.port` | integer | `2628` | DICT listener port. |
 
-HTTP read, write, health, and global-burst limits are always active for
-requests other than `OPTIONS` and the browser-report endpoints. The limiter
-uses weighted sliding windows and HMAC-derived keys based on the persistent
-SQLite `app_secrets.installation_secret`. Counters restore from SQLite at
-startup and flush every 30 seconds and on shutdown; live enforcement remains
-process-local and counters are not shared between server instances. Entries
-are pruned opportunistically after the general map exceeds 100,000 entries;
-entries older than 48 hours are removed. A valid
-configured operator Bearer credential selects a token-scoped counter; other
-requests use the resolved client IP. Failed MCP authentication is counted per
-client IP and also uses token-prefix and server-wide failure budgets. The
-browser-report endpoints bypass the general limiter and use their separate
-per-IP in-process token bucket, which prunes entries older than one hour only
-when the report map reaches 10,000 entries. Any non-report request rejected by
-the general limiter currently receives the canonical JSON `429` error, even
-when the request targeted an HTML page. `limit.strict.*` is accepted by
-configuration but not enforced because the corresponding owner/token
-operations are not all covered yet. The strict class uses the configured
-shared Redis/Valkey limiter when available and the SQLite-seeded local fallback
-after a cache failure. Startup opens the SQLite store with separate bounded read
-and write handles and creates only `server_state`, `rate_limits`, and
-`app_secrets` idempotently. The installation secret is created once and
-retained in `app_secrets`. Rate-limit counters are persisted in `rate_limits`,
-but shared external-cache enforcement and full strict-operation route coverage
-are not yet implemented. The full AI.md schema, remote database drivers, and cached health
-probes are not implemented.
+HTTP read, write, health, and global-burst limits are active except for
+`OPTIONS` and the browser-report endpoints. The limiter uses weighted sliding
+windows and HMAC-derived keys based on the persistent installation secret.
+Redis and Valkey provide shared enforcement for the general and failed-auth
+budgets when configured; after a backend failure, the server switches to
+SQLite-seeded local counters for the remainder of that process. Counters flush
+every 30 seconds and on shutdown. A valid configured operator Bearer
+credential selects a token-scoped counter; other requests use the resolved
+client IP. Failed MCP authentication also uses token-prefix and server-wide
+budgets. Browser-report endpoints bypass the general limiter and use their
+separate per-IP in-process token bucket. Strict limits cover selected owner and
+token operations, with additional strict-route coverage still unfinished.
+Non-report requests rejected by the general limiter receive the canonical JSON
+`429` error, including requests to HTML pages. SQLite uses bounded read and
+write handles and stores configuration secrets, account and token state,
+security reports, audit state, limiter counters, and server statistics. Remote
+database drivers and complete schema validation remain unfinished; database
+and cache health are served from periodic cached probes.
 
 ## Permissions and reload
 
 The configuration directory, `server.d/`, and private configuration files use
-owner-only permissions. Read-only files and mounts are accepted when they are
-not group- or world-writable; unsafe writable files are rejected. Changes to
+owner-only permissions on Unix. At startup, the server repairs private
+directories to `0700` and private files to `0600` before it reads configuration.
+On Windows system-service startup, private paths under `%ProgramData%` receive
+a protected ACL for `NT SERVICE\dict`, `NT AUTHORITY\SYSTEM`, and
+`BUILTIN\Administrators`; user-mode paths retain their inherited per-user ACL.
+An unfixable private path stops startup with an error naming the path. Changes to
 `server.yml`, drop-ins, `secrets.yml`, and configured assets are detected and
 reloaded without restarting when the affected setting supports reload.
 App-owned paths such as the configuration directory, `server.d/`,
