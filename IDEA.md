@@ -15,7 +15,7 @@ owner_token_cookie_suffix: unmmmcrg
 
 ### Product scope & non-goals
 
-- Replace `dictd` for native clients with an interoperable DICT service conforming to RFC 2229, including its definition, matching, and database discovery features.
+- Replace `dictd` for native clients with an interoperable DICT service conforming to RFC 2229, including its definition, matching, and database discovery features. Its listener is controlled by `dictd.enabled`, `dictd.address`, and `dictd.port`; it is enabled by default as a core interface and can be disabled with a restart.
 - Provide a browser interface for searching, reading, and browsing entries and sources in the bundled reference collection.
 - Let visitors choose a dark, light, or system-matched display theme, saved as a browser preference.
 - Keep previously visited public browser pages available during network loss or brief service interruptions, and show a localized recovery page when no cached copy is available. Private and form-bearing pages are never available offline.

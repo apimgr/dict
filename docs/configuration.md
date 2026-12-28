@@ -1021,6 +1021,7 @@ different terms. Non-empty operator terms replace the built-in sections.
 | `url_detection.live_reload` | boolean | `true` | Apply learned origins to request-time CORS decisions without restart. |
 | `dictd.address` | string | `[::]` | DICT listener address. |
 | `dictd.port` | integer | `2628` | DICT listener port. |
+| `dictd.enabled` | boolean | `true` | Enable the native DICT TCP listener; disabling it requires a restart. |
 
 HTTP read, write, health, and global-burst limits are active except for
 `OPTIONS` and the browser-report endpoints. The limiter uses weighted sliding

@@ -87,6 +87,19 @@ Started: 2026-12-22
   entry for a new identity at capacity. Overlay-looking Host headers no longer
   bypass per-IP limits; the actual overlay providers and trusted runtime
   identities remain unfinished.
+- [ ] PART 16 Security Headers / Permissions-Policy: there was no headless
+  Chromium check for unrecognized Permissions-Policy features. Added an e2e
+  test that asserts the default response header set, exercises child,
+  financial, HIPAA/PCI-DSS and shared-memory profiles in Chromium, and fails
+  on “Unrecognized feature” log entries. Added server-side mapping from a
+  supplied profile to COOP, COEP, CORP and Referrer-Policy, with explicit
+  effective settings taking precedence. IDEA.md currently declares no Header
+  profile. First-run profile application/audit, app wiring for the server's
+  GPC/DNT settings, translated privacy-signal notices across locale catalogs,
+  per-feature Permissions-Policy declarations, and payment-page-only framing
+  remain open. Server-side GPC/DNT opt-out behavior is implemented, including
+  cookie/tracking suppression, preference-import protection, audit events and
+  privacy-page notices. Primary verification is pending.
 - [x] Pass 5: service-worker registration now requires installed-app or
   explicitly required use; ordinary tabs remove the app-scoped registration
   and caches. Update checks run on load, visibility return, reconnect, and

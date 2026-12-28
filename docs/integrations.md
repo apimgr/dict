@@ -16,7 +16,9 @@ The TCP listener implements RFC 2229 for native DICT clients. The `dict` and
 `all` virtual databases are available alongside the bundled physical source
 databases. `SHOW DB`, `SHOW SERVER`, `HELP`, `DEFINE`, and `MATCH` expose the
 supported protocol behavior. Configure the listener address and port with
-`dictd.address` and `dictd.port` or the corresponding server flags.
+`dictd.enabled`, `dictd.address` and `dictd.port` or the corresponding server
+flags. The DICT listener is enabled by default because it is a core interface;
+changing its enabled state requires a restart.
 
 ## GraphQL and MCP
 

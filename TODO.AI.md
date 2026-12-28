@@ -349,7 +349,15 @@ and the first test/lint/build gates are not listed as unfinished work.
   connect source-aware writes to remaining configuration mutations. The
   operator guide's complete configuration key reference and its documented
   runtime defaults are implemented; Windows runtime verification remains
-  open. Startup now repairs the config root, `server.yml`,
+  open. Startup now enforces the private config root before a narrow early
+  peek, handles pending/staged update recovery at step 7b before service-account
+  and path setup, resolves and prepares data/cache/log/backup and `DATABASE_DIR`, applies
+  audit group/file permissions, imports the DNS TSIG file once before system
+  privilege drop, prebinds enabled privileged HTTP(S) and DICT sockets, drops
+  privileges, initializes logging and PID state, and only then performs the
+  complete file-backed config load. Empty-install and previous-release startup
+  order coverage is present. Startup repairs the config root,
+  `server.yml`,
   `secrets.yml`, `server.d/`, `yaml.d/`, and regular YAML drop-ins before the
   first config load; nested drop-in symlinks remain untouched. Dangling
   symlinked config directories are created at their targets. `Paths.Ensure`
@@ -482,8 +490,22 @@ and the first test/lint/build gates are not listed as unfinished work.
   lockout and shared token-prefix/server-wide failure budgets. The
   `Clear-Site-Data` token-revocation and consent-withdrawal switches now follow
   AI.md defaults, and token revocation can opt into `executionContexts`; the
-  complete conditional security-header matrix and browser validation remain
-  unfinished. The `DB_*` and `CACHE_*`
+  server header middleware now maps a supplied profile to COOP, COEP, CORP,
+  and Referrer-Policy for child, financial, HIPAA, PCI-DSS, FERPA, and
+  shared-memory declarations; strictest combined values win and explicit
+  effective settings override the map. The headless-browser test checks the
+  default response headers, those profile combinations, and Chromium's
+  `Permissions-Policy` feature warnings. The current IDEA.md has no Header
+  profile and therefore keeps default values. First-run profile application,
+  its audit event and operator override persistence remain unfinished. The
+  server now applies GPC/DNT request opt-outs, strips optional cookies and
+  tracking, prevents preference imports/API saves from setting optional
+  cookies, emits compliance audit events, and shows the received signal on
+  privacy/preferences pages. App wiring for `honor_sec_gpc`/`honor_dnt`,
+  translated notice strings across all locale catalogs, and end-to-end
+  verification remain unfinished, as do per-feature Permissions-Policy
+  declarations and payment-page-only framing.
+  The `DB_*` and `CACHE_*`
   first-run seed values and credential-only `secrets.yml` filtering are in
   place; Unix-socket `CACHE_HOST` is stored separately from its username,
   password, and database, and ignores `CACHE_PORT`; the DB_HOST/DB_TOKEN
@@ -492,8 +514,20 @@ and the first test/lint/build gates are not listed as unfinished work.
   deadline. The SQLite store now provides bounded read/write handles, WAL,
   transaction retries, idempotent creation of `server_state`, `rate_limits`,
   and `app_secrets`, and persistent `installation_secret` storage. The complete
-  AI.md schema, remote database drivers, schema type mapping, and post-2038
-  timestamp round-trip remain unimplemented. Malformed
+  AI.md schema and post-2038 timestamp round-trip remain unimplemented. A
+  low-level `OpenDatabase` Store
+  now has connector and dialect foundations for SQLite, libSQL/Turso,
+  PostgreSQL, MySQL/MariaDB, and MSSQL, with connection pools, ping and
+  migration deadlines, table-prefix/placeholder rewrites, and remote schema
+  adaptation. This does not provide end-to-end remote operation: app startup
+  still must pass the configured driver/URL/host/port/database/user/password/
+  token/pool values and wrap the remote primary with the required local
+  `cache.db` SQLite mirror. The mirror must keep encrypted `app_secrets`,
+  cache metadata and the write journal locally authoritative during outages,
+  replay acknowledged writes with remote-wins reconciliation, resynchronize
+  after recovery, and integrate startup, shutdown, restore and health alerts.
+  Until that app-owned mirror/replay path is implemented, remote direct Store
+  use is not a supported application mode. Malformed
   `server.token` and unreadable `secrets.yml` now keep startup available and
   fail operator authentication closed; health reports `server_token_invalid`
   and `secrets_unreadable`, including unreadable secrets after reload.
