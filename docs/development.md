@@ -22,6 +22,17 @@ the basic Docker integration suite. `tests/incus.sh` runs the broader
 systemd/OpenRC service suite when Incus is available. `tests/e2e.sh` runs the
 browser checks on demand.
 
+After an intentional API contract change, run `make api-snapshots` to update
+the committed OpenAPI and GraphQL source snapshots. Routine build and test
+targets generate temporary candidates and fail on snapshot drift without
+rewriting the checkout.
+
+`tests/database_compatibility.sh` is a separate manual suite, scheduled at
+least quarterly by supported CI providers and run after database driver,
+schema, or date/time mapping changes. It stays outside `make test` and normal
+push and pull request gates. Configure only disposable local SQL endpoints and
+ephemeral test credentials; never point it at production or managed databases.
+
 Run lint and test commands through the session wrapper when working in this
 repository:
 

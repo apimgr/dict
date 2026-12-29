@@ -28,11 +28,15 @@ filesystem paths or operator credentials.
 | `GET` | `/api/v1/definitions` | Required `term`; optional `database`, `page`, `limit`, `sort`, and `order`. |
 | `GET` | `/api/v1/matches` | Required `term`; optional `database`, `strategy`, `page`, `limit`, and `order`. |
 | `GET` | `/api/v1/entries` | Required `database` and `headword`; optional `page`, `limit`, `sort`, and `order`. |
+| `GET` | `/api/v1/sources` | Required `source` key or DICT database name; returns the selected source's provenance, license, attribution, and archive URL. |
 | `GET` | `/api/v1/sources/{source}/archive` | Source key; returns the original source archive and notices as a binary response. |
 
 List and search responses include pagination metadata. Lexical entries identify
 their source database. Source archive downloads preserve the upstream archive
-and attribution material.
+and attribution material. The browser source page at
+`/dictionaries/{database}/source` uses the source record endpoint and links to
+the archive download. GraphQL exposes the same public record through
+`dictionarySource(source: String!)`.
 
 ## Server content and reports
 

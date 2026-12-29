@@ -78,7 +78,9 @@ the DICT listener with `--dict-address`, `--dict-port`, or `dictd.address` and
 
 `GET /api/v1/homepage` returns the localized homepage data used by `/`. Public
 lookup routes include `/api/v1/dictionaries`, `/api/v1/definitions`,
-`/api/v1/matches`, and `/api/v1/entries`. Server content routes expose the
+`/api/v1/matches`, `/api/v1/entries`, and `/api/v1/sources?source={key}`.
+Source records return provenance and licensing metadata; archives are
+available at `/api/v1/sources/{source}/archive`. Server content routes expose the
 localized About, Help, Privacy, Terms, and contact-form data. The OpenAPI
 interface is available at `/server/docs/swagger`, and GraphQL is available at
 `/api/v1/server/graphql` with the `/api/graphql` alias.

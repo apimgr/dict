@@ -264,8 +264,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   secrets, with canonical values taking precedence. Legacy application secrets
   are imported transactionally into `app_secrets` before source-file removal;
   regular config files are backed up and rewritten, while read-only symlink
-  targets are translated in memory without modification. Configured remote
-  database drivers remain unsupported. Notification defaults now include
+  targets are translated in memory without modification. Remote SQL driver
+  connectors are present; end-to-end behavior and the six-driver compatibility
+  matrix remain under verification. Notification defaults now include
   the AI.md per-event switches, database and disk thresholds/repeat intervals,
   email reply-to, and toast position; the template and delivery behavior is
   still unfinished. Cache entries written without an explicit TTL now expire
