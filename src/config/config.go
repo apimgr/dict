@@ -335,6 +335,7 @@ type Manager struct {
 	defaults             Values
 	initialPort          int
 	initialPortSpec      string
+	shadowedKeys         map[string]struct{}
 	mu                   sync.Mutex
 	lastGood             map[string]Values
 	lastGoodLines        map[string]map[string]int
@@ -388,6 +389,18 @@ func (m *Manager) SetInitialPortSpec(spec string) {
 	m.mu.Unlock()
 }
 
+// SetShadowedKeys excludes file values overridden by valid per-start inputs.
+func (m *Manager) SetShadowedKeys(keys ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.shadowedKeys = make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if validConfigKeyPath(key) {
+			m.shadowedKeys[key] = struct{}{}
+		}
+	}
+}
+
 func (m *Manager) SetSchedulerEnabled(taskID string, enabled bool) error {
 	if !validSchedulerTaskID(taskID) {
 		return errors.New("invalid scheduler task id")
@@ -423,6 +436,9 @@ func (m *Manager) Set(dottedKey string, newValue any) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, overridden := m.shadowedKeys[dottedKey]; overridden {
+		return fmt.Errorf("configuration key %s is overridden by a per-start value", dottedKey)
+	}
 	expected, known := rootDefaultsAt(map[string]any(m.defaults), dottedKey)
 	recordedSpecVersion := dottedKey == "server.spec_version"
 	if !known && !recordedSpecVersion {
@@ -625,7 +641,7 @@ func (m *Manager) Load() (Values, error) {
 	}
 	for _, path := range paths {
 		active[path] = true
-		values, sourceLines, err := loadFileWithLines(path, map[string]any(defaults))
+		values, sourceLines, err := loadFileWithShadowedKeys(path, map[string]any(defaults), m.shadowedKeys)
 		if errors.Is(err, fs.ErrNotExist) {
 			delete(m.lastGood, path)
 			delete(m.lastGoodLines, path)
@@ -2468,6 +2484,10 @@ func loadFile(path string, defaults map[string]any) (Values, error) {
 }
 
 func loadFileWithLines(path string, defaults map[string]any) (Values, map[string]int, error) {
+	return loadFileWithShadowedKeys(path, defaults, nil)
+}
+
+func loadFileWithShadowedKeys(path string, defaults map[string]any, shadowed map[string]struct{}) (Values, map[string]int, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
@@ -2510,7 +2530,7 @@ func loadFileWithLines(path string, defaults map[string]any) (Values, map[string
 	}
 	sourceLines := make(map[string]int)
 	collectConfigNodeLines(root.Content[0], "", sourceLines)
-	value, err := decodeNode(root.Content[0], path, "", defaults, defaults)
+	value, err := decodeNode(root.Content[0], path, "", defaults, defaults, shadowed)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2547,7 +2567,7 @@ func cloneConfigLines(lines map[string]int) map[string]int {
 	return copy
 }
 
-func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults map[string]any) (any, error) {
+func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults map[string]any, shadowed map[string]struct{}) (any, error) {
 	switch node.Kind {
 	case yaml.MappingNode:
 		result := make(map[string]any)
@@ -2564,6 +2584,10 @@ func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults
 				fullKey = prefix + "." + key
 			}
 			if seen[key] {
+				if _, overridden := shadowed[fullKey]; overridden {
+					result[key] = invalidValue{}
+					continue
+				}
 				log.Printf("WARN: %s:%d: duplicate configuration key %s ignored", file, keyNode.Line, fullKey)
 				result[key] = invalidValue{}
 				continue
@@ -2572,11 +2596,15 @@ func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults
 			if !knownConfigPath(fullKey, file, rootDefaults) {
 				continue
 			}
+			if _, overridden := shadowed[fullKey]; overridden {
+				result[key] = invalidValue{}
+				continue
+			}
 			if valueNode.Tag == "!!null" {
 				result[key] = invalidValue{}
 				continue
 			}
-			value, err := decodeNode(valueNode, file, fullKey, expectedMap[key], rootDefaults)
+			value, err := decodeNode(valueNode, file, fullKey, expectedMap[key], rootDefaults, shadowed)
 			if err != nil {
 				return nil, err
 			}
@@ -2603,7 +2631,7 @@ func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults
 	case yaml.SequenceNode:
 		result := make([]any, 0, len(node.Content))
 		for _, child := range node.Content {
-			value, err := decodeNode(child, file, prefix, nil, rootDefaults)
+			value, err := decodeNode(child, file, prefix, nil, rootDefaults, shadowed)
 			if err != nil {
 				return nil, err
 			}

@@ -727,6 +727,57 @@ func TestOutputLanguagePrecedenceHonorsExplicitConfiguration(t *testing.T) {
 	}
 }
 
+func TestConfigShadowedKeysTrackOnlyValidEffectiveOverrides(t *testing.T) {
+	for _, name := range []string{"CACHE_DIR", "LOG_DIR", "BACKUP_DIR"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("PORT", "8081,8444")
+	t.Setenv("LISTEN", "127.0.0.1")
+	t.Setenv("MODE", "development")
+	t.Setenv("DICT_OUTPUT_COLOR", "off")
+	t.Setenv("DICT_OUTPUT_EMOJI", "yes")
+	t.Setenv("DATA_DIR", filepath.Join(t.TempDir(), "data"))
+	cfg := config.ServerConfig{Visited: map[string]bool{}}
+	got := configShadowedKeys(cfg)
+	want := []string{"data.dir", "server.address", "server.mode", "server.port", "terminal.color", "terminal.emoji"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("environment-shadowed keys = %#v, want %#v", got, want)
+	}
+
+	t.Setenv("PORT", "invalid")
+	t.Setenv("LISTEN", "not-an-address")
+	t.Setenv("MODE", "invalid")
+	t.Setenv("DICT_OUTPUT_COLOR", "invalid")
+	t.Setenv("DICT_OUTPUT_EMOJI", "invalid")
+	t.Setenv("DATA_DIR", "")
+	cfg.PathOptions = config.PathOptions{}
+	if got := configShadowedKeys(cfg); len(got) != 0 {
+		t.Fatalf("invalid environment overrides shadowed config keys: %#v", got)
+	}
+}
+
+func TestConfigShadowedKeysIncludeValidCommandLineOverrides(t *testing.T) {
+	for _, name := range []string{"PORT", "LISTEN", "MODE", "DICT_OUTPUT_COLOR", "DICT_OUTPUT_EMOJI", "DATA_DIR", "CACHE_DIR", "LOG_DIR", "BACKUP_DIR"} {
+		t.Setenv(name, "")
+	}
+	cfg := config.ServerConfig{
+		BaseURL: "/dict", Color: "on", DICTAddress: "127.0.0.1", DICTPort: 2528,
+		HTTPAddress: "[::1]", HTTPPort: "8081,8444", Language: "fr", Mode: "debug",
+		Visited: map[string]bool{
+			"address": true, "baseurl": true, "color": true, "daemon": true,
+			"dict-address": true, "dict-port": true, "lang": true,
+			"mode": true, "port": true,
+		},
+	}
+	want := []string{
+		"dictd.address", "dictd.port", "i18n.default_language", "server.address",
+		"server.base_path", "server.daemonize", "server.mode", "server.port", "terminal.color",
+	}
+	if got := configShadowedKeys(cfg); !reflect.DeepEqual(got, want) {
+		t.Fatalf("flag-shadowed keys = %#v, want %#v", got, want)
+	}
+}
+
 func TestConfigShowReportsDictListenerFlagSources(t *testing.T) {
 	dir := t.TempDir()
 	manager, err := config.NewManager(dir, config.Defaults())

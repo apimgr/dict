@@ -738,6 +738,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 	if err != nil {
 		return err
 	}
+	configManager.SetShadowedKeys(configShadowedKeys(cfg)...)
 	configManager.SetInitialPortSpec(initialPort)
 	if err := startupOrderGuard.advance("full-config"); err != nil {
 		return err
@@ -6127,6 +6128,86 @@ func listenAddressFromEnvironment(fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func configShadowedKeys(cfg config.ServerConfig) []string {
+	shadowed := make(map[string]struct{})
+	add := func(key string) { shadowed[key] = struct{}{} }
+	validAddress := func(value string) bool {
+		value = strings.TrimSpace(value)
+		if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+			value = strings.TrimSuffix(strings.TrimPrefix(value, "["), "]")
+		}
+		return net.ParseIP(value) != nil
+	}
+	if cfg.Visited["port"] {
+		if _, _, err := config.ListenerPorts(cfg.HTTPPort); err == nil {
+			add("server.port")
+		}
+	} else if value := os.Getenv("PORT"); value != "" {
+		if _, _, err := config.ListenerPorts(value); err == nil {
+			add("server.port")
+		}
+	}
+	if cfg.Visited["address"] {
+		if validAddress(cfg.HTTPAddress) {
+			add("server.address")
+		}
+	} else if validAddress(os.Getenv("LISTEN")) {
+		add("server.address")
+	}
+	if cfg.Visited["dict-address"] && validAddress(cfg.DICTAddress) {
+		add("dictd.address")
+	}
+	if cfg.Visited["dict-port"] && validPort(cfg.DICTPort) {
+		add("dictd.port")
+	}
+	if cfg.Visited["mode"] {
+		if _, err := mode.Parse(cfg.Mode); err == nil {
+			add("server.mode")
+		}
+	} else if value := strings.TrimSpace(os.Getenv("MODE")); value != "" {
+		if _, err := mode.Parse(value); err == nil {
+			add("server.mode")
+		}
+	}
+	if cfg.Visited["daemon"] {
+		add("server.daemonize")
+	}
+	if cfg.Visited["baseurl"] && config.ValidBaseURL(cfg.BaseURL) {
+		add("server.base_path")
+	}
+	if cfg.Visited["color"] && terminal.ValidateColorMode(cfg.Color) {
+		add("terminal.color")
+	} else if value := strings.TrimSpace(os.Getenv("DICT_OUTPUT_COLOR")); value != "" && terminal.ValidateColorMode(value) {
+		add("terminal.color")
+	}
+	if cfg.Visited["lang"] && supportedLanguage(cfg.Language) {
+		add("i18n.default_language")
+	}
+	if value := strings.TrimSpace(os.Getenv("DICT_OUTPUT_EMOJI")); value != "" {
+		if _, err := config.ParseBool(value, false); err == nil {
+			add("terminal.emoji")
+		}
+	}
+	if cfg.PathOptions.Data != "" || os.Getenv("DATA_DIR") != "" {
+		add("data.dir")
+	}
+	if cfg.PathOptions.Cache != "" || os.Getenv("CACHE_DIR") != "" {
+		add("cache.dir")
+	}
+	if cfg.PathOptions.Log != "" || os.Getenv("LOG_DIR") != "" {
+		add("logging.dir")
+	}
+	if cfg.PathOptions.Backup != "" || os.Getenv("BACKUP_DIR") != "" {
+		add("backup.dir")
+	}
+	keys := make([]string, 0, len(shadowed))
+	for key := range shadowed {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func httpPortFromEnvironment(fallback int) int {

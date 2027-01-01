@@ -102,7 +102,7 @@ func readOnlyConfigFile(path string, defaults map[string]any) (Values, error) {
 	if len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
 		return nil, errors.New("configuration root must be a YAML mapping")
 	}
-	value, err := decodeNode(root.Content[0], path, "", defaults, defaults)
+	value, err := decodeNode(root.Content[0], path, "", defaults, defaults, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -388,7 +388,9 @@ and the first test/lint/build gates are not listed as unfinished work.
 - [ ] Complete file-backed configuration per `AI.md`: validate every
   spec-defined key and secret key, verify Windows ACL and private-path
   enforcement at runtime, apply symlink rules to every app-owned path, and
-  connect source-aware writes to remaining configuration mutations. The
+  connect source-aware writes to remaining configuration mutations. Valid
+  command-line and environment overrides now suppress file-value validation
+  and prevent writes to the shadowed key. The
   Unknown and former key paths are removed from writable files with an exact
   `.bak` copy; operators reconfigure under current keys. File-backed validation,
   source-aware writes, and Windows runtime verification remain open. The

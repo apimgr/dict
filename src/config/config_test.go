@@ -453,6 +453,33 @@ func TestLoadIgnoresUnknownConfigurationKeys(t *testing.T) {
 	}
 }
 
+func TestLoadSkipsValidationForShadowedFileValues(t *testing.T) {
+	directory := t.TempDir()
+	writeConfig(t, filepath.Join(directory, "server.yml"), "server:\n  port: 0\n  port: 1\n")
+	manager, err := NewManager(directory, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetShadowedKeys("server.port")
+	previousOutput := log.Writer()
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	defer log.SetOutput(previousOutput)
+	settings, err := manager.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := settings.String("server.port", ""), Defaults().String("server.port", ""); got != want {
+		t.Fatalf("shadowed server.port = %q, want lower-layer default %q", got, want)
+	}
+	if strings.Contains(output.String(), "invalid configuration value server.port") {
+		t.Fatalf("shadowed server.port emitted a validation warning: %s", output.String())
+	}
+	if err := manager.Set("server.port", "8081"); err == nil || !strings.Contains(err.Error(), "overridden by a per-start value") {
+		t.Fatalf("setting shadowed server.port returned %v", err)
+	}
+}
+
 func TestConfigurationKeyReferenceMatchesDefaultsAndOperatorGuide(t *testing.T) {
 	ai, err := os.ReadFile(filepath.Join("..", "..", "AI.md"))
 	if err != nil {
@@ -1261,7 +1288,7 @@ func TestSecretWritersRefuseReadOnlyFiles(t *testing.T) {
 		t.Skip("Windows read-only behavior is enforced by the file ACL")
 	}
 	for _, test := range []struct {
-		name string
+		name  string
 		write func(string) error
 	}{
 		{

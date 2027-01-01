@@ -83,7 +83,10 @@ sharing or third-party lists mean no configured entries. An empty database or
 cache URL is treated as missing. An invalid value is ignored with a warning
 naming its file and key, and the next lower layer supplies the value. A
 malformed file is skipped at startup; on reload its last good copy remains
-active.
+active. A valid every-start environment variable or command-line flag shadows
+its matching file setting completely: an invalid, duplicated, or missing file
+value for that key is not validated and produces no warning. Removing the
+override makes the file value subject to normal validation again.
 
 ## Where changes are saved
 
@@ -95,6 +98,9 @@ values and comments, and fail when the supplying file is read-only instead of
 moving the setting to another file. Settings in a drop-in symlink can be read
 but cannot be written back through that drop-in. The server has no settings
 API; operators edit the files or use the documented CLI maintenance commands.
+When an every-start environment variable or command-line flag supplies a
+setting, server-side writes to that shadowed key are refused instead of
+changing a lower-priority file value.
 
 The client setup wizard saves `server.url` and an explicitly saved
 `auth.token` to the selected `cli.yml`. With `--config`, “Set as default
