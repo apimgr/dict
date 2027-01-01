@@ -23,22 +23,22 @@ jobs:
           fetch-depth: 0
       - name: Select scan range
         id: scope
+        env:
+          CONTEXT_EVENT_NAME: ${{ github.event_name }}
+          CONTEXT_EVENT_BEFORE: ${{ github.event.before }}
+          CONTEXT_EVENT_AFTER: ${{ github.event.after }}
+          CONTEXT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CONTEXT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
-          if [[ "${{ gitea.event_name }}" == pull_request ]]; then
-            echo "base=${{ gitea.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
-            echo "head=${{ gitea.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
-            echo "results=verified,unknown" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ gitea.event_name }}" == push && "${{ gitea.event.before }}" != 0000000000000000000000000000000000000000 ]]; then
-            echo "base=${{ gitea.event.before }}" >> "$GITHUB_OUTPUT"
-            echo "head=${{ gitea.event.after }}" >> "$GITHUB_OUTPUT"
-            echo "results=verified,unknown" >> "$GITHUB_OUTPUT"
+          if [[ "$CONTEXT_EVENT_NAME" == pull_request ]]; then
+            printf 'base=%s\nhead=%s\nresults=verified,unknown\n' "$CONTEXT_PR_BASE_SHA" "$CONTEXT_PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$CONTEXT_EVENT_NAME" == push && "$CONTEXT_EVENT_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            printf 'base=%s\nhead=%s\nresults=verified,unknown\n' "$CONTEXT_EVENT_BEFORE" "$CONTEXT_EVENT_AFTER" >> "$GITHUB_OUTPUT"
           else
-            echo "base=" >> "$GITHUB_OUTPUT"
-            echo "head=" >> "$GITHUB_OUTPUT"
-            echo "results=verified" >> "$GITHUB_OUTPUT"
+            printf 'base=\nhead=\nresults=verified\n' >> "$GITHUB_OUTPUT"
           fi
-      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+      - uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341 # v3.99.0
         with:
           base: ${{ steps.scope.outputs.base }}
           head: ${{ steps.scope.outputs.head }}
@@ -48,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: casjaysdev/go:latest
+      options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check workflow action pins and triggers
@@ -71,6 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: casjaysdev/go:latest
+      options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Scan Go dependencies

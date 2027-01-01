@@ -2,22 +2,31 @@
 package config
 
 import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"math/big"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
+	"github.com/apimgr/dict/src/common/i18n"
 	"github.com/apimgr/dict/src/pid"
 	"gopkg.in/yaml.v3"
 )
@@ -25,51 +34,209 @@ import (
 // Values is a recursively merged configuration map.
 type Values map[string]any
 
+// SecurityIPEntry is a normalized config-only allowlist or permanent block.
+type SecurityIPEntry struct {
+	Prefix      netip.Prefix
+	Description string
+}
+
+// BlocklistSource is an operator configured remote security list.
+type BlocklistSource struct {
+	ID      string
+	Type    string
+	URL     string
+	Format  string
+	Enabled bool
+}
+
+// BlocklistSources reads configured extra security list sources.
+func (v Values) BlocklistSources() []BlocklistSource {
+	value, ok := v.value("security.blocklists.sources")
+	if !ok {
+		return nil
+	}
+	items, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	sources := make([]BlocklistSource, 0, len(items))
+	for _, item := range items {
+		fields, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		text := func(key string) string { value, _ := fields[key].(string); return value }
+		enabled, exists := fields["enabled"].(bool)
+		if !exists {
+			enabled = true
+		}
+		sources = append(sources, BlocklistSource{ID: text("id"), Type: text("type"), URL: text("url"), Format: text("format"), Enabled: enabled})
+	}
+	return sources
+}
+
+// SecurityIPEntries reads security.allowlist or security.blocked_ips, skipping
+// invalid entries and overly broad allowlist ranges with one warning each.
+func (v Values) SecurityIPEntries(path string) []SecurityIPEntry {
+	value, ok := v.value(path)
+	if !ok {
+		return nil
+	}
+	items, ok := value.([]any)
+	if !ok {
+		log.Printf("WARN: invalid %s entry 0 field entries ignored", path)
+		return nil
+	}
+	entries := make([]SecurityIPEntry, 0, len(items))
+	for index, item := range items {
+		fields, ok := item.(map[string]any)
+		if !ok {
+			log.Printf("WARN: invalid %s entry %d field cidr ignored", path, index)
+			continue
+		}
+		value, ok := fields["cidr"].(string)
+		if !ok || strings.TrimSpace(value) == "" {
+			log.Printf("WARN: invalid %s entry %d field cidr ignored", path, index)
+			continue
+		}
+		prefix, err := parseSecurityPrefix(value)
+		if err != nil {
+			log.Printf("WARN: invalid %s entry %d field cidr ignored", path, index)
+			continue
+		}
+		if path == "security.allowlist" && ((prefix.Addr().Is4() && prefix.Bits() < 8) || (prefix.Addr().Is6() && prefix.Bits() < 16)) {
+			log.Printf("WARN: invalid %s entry %d field cidr ignored", path, index)
+			continue
+		}
+		description, ok := fields["description"].(string)
+		if _, exists := fields["description"]; exists && (!ok || strings.ContainsAny(description, "\x00\r\n")) {
+			log.Printf("WARN: invalid %s entry %d field description ignored", path, index)
+			continue
+		}
+		entries = append(entries, SecurityIPEntry{Prefix: prefix, Description: strings.TrimSpace(description)})
+	}
+	return entries
+}
+
+func parseSecurityPrefix(value string) (netip.Prefix, error) {
+	value = strings.TrimSpace(value)
+	if prefix, err := netip.ParsePrefix(value); err == nil && prefix.Addr().Zone() == "" {
+		return prefix.Masked(), nil
+	}
+	address, err := netip.ParseAddr(value)
+	if err != nil || address.Zone() != "" {
+		return netip.Prefix{}, errors.New("invalid IP address or CIDR")
+	}
+	address = address.Unmap()
+	return netip.PrefixFrom(address, address.BitLen()), nil
+}
+
+// ListenerPorts parses the configured single or dual web listener port value.
+func ListenerPorts(value any) (int, int, error) {
+	text := strings.TrimSpace(fmt.Sprint(value))
+	parts := strings.Split(text, ",")
+	if len(parts) < 1 || len(parts) > 2 {
+		return 0, 0, errors.New("server.port must be one port or an HTTP,HTTPS pair")
+	}
+	ports := make([]int, len(parts))
+	for index, part := range parts {
+		port, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil || port < 1 || port > 65535 {
+			return 0, 0, errors.New("server.port contains an invalid listener port")
+		}
+		ports[index] = port
+	}
+	if len(ports) == 2 && ports[0] == ports[1] {
+		return 0, 0, errors.New("HTTP and HTTPS listener ports must differ")
+	}
+	if len(ports) == 1 {
+		return ports[0], 0, nil
+	}
+	return ports[0], ports[1], nil
+}
+
+// Sanitized returns a detached copy with secret and webhook values replaced by xxxxx.
+func (v Values) Sanitized() map[string]any {
+	return sanitizeConfigMap(map[string]any(v), "")
+}
+
+func sanitizeConfigMap(values map[string]any, prefix string) map[string]any {
+	result := make(map[string]any, len(values))
+	for key, value := range values {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+		if isSensitiveConfigValue(path, value) {
+			result[key] = "xxxxx"
+			continue
+		}
+		switch nested := value.(type) {
+		case map[string]any:
+			result[key] = sanitizeConfigMap(nested, path)
+		case []any:
+			items := make([]any, len(nested))
+			for index, item := range nested {
+				if object, ok := item.(map[string]any); ok {
+					items[index] = sanitizeConfigMap(object, path)
+				} else {
+					items[index] = item
+				}
+			}
+			result[key] = items
+		case []string:
+			result[key] = append([]string(nil), nested...)
+		default:
+			result[key] = value
+		}
+	}
+	return result
+}
+
 type invalidValue struct{}
 
 var errUnsafeConfigPermissions = errors.New("unsafe configuration file permissions")
 
 var warnedConfigurationPaths sync.Map
 
+// configurationReferenceDefaults mirrors the canonical Part 5 key defaults.
+const configurationReferenceDefaults = "\"server\":\n  \"address\": \"[::]\"\n  \"mode\": \"production\"\n  \"api_version\": \"v1\"\n  \"base_path\": \"/\"\n  \"operator_token\": \"(generated)\"\n  \"pid_file\": true\n  \"daemonize\": false\n\"data\":\n  \"dir\": \"{data_dir}\"\n  \"nvd\":\n    \"url\": \"https://nvd.nist.gov/feeds/json/cve/2.0\"\n  \"trivy\":\n    \"enabled\": false\n    \"url\": \"ghcr.io/aquasecurity/trivy-db:2\"\n\"cache\":\n  \"dir\": \"{cache_dir}\"\n\"db\":\n  \"driver\": \"sqlite\"\n  \"url\": \"\"\n  \"host\": \"localhost\"\n  \"port\": \"\"\n  \"name\": \"{project_name}\"\n  \"user\": \"{project_name}\"\n  \"password\": \"\"\n  \"token\": \"\"\n  \"tls\":\n    \"mode\": \"\"\n    \"ca\": \"\"\n    \"cert\": \"\"\n    \"key\": \"\"\n  \"pool\":\n    \"max_open\": 25\n    \"max_idle\": 5\n    \"max_lifetime\": \"5m\"\n    \"max_idle_time\": \"1m\"\n  \"cache\":\n    \"type\": \"memory\"\n    \"url\": \"\"\n    \"host\": \"localhost\"\n    \"port\": 6379\n    \"user\": \"\"\n    \"password\": \"\"\n    \"db\": 0\n    \"tls\":\n      \"mode\": \"\"\n      \"ca\": \"\"\n      \"cert\": \"\"\n      \"key\": \"\"\n    \"pool_size\": 10\n    \"timeout\": \"5s\"\n    \"key_prefix\": \"{project_name}:\"\n\"logging\":\n  \"dir\": \"{log_dir}\"\n  \"level\": \"\"\n  \"rotate\": \"weekly,50MB\"\n  \"retention\": 0\n  \"compress\": true\n  \"access_log\":\n    \"file\": \"access.log\"\n    \"format\": \"apache\"\n    \"pattern\": \"\"\n    \"rotate\": \"monthly\"\n  \"server_log\":\n    \"file\": \"server.log\"\n  \"error_log\":\n    \"file\": \"error.log\"\n  \"debug_log\":\n    \"file\": \"debug.log\"\n  \"security_log\":\n    \"file\": \"security.log\"\n    \"format\": \"fail2ban\"\n  \"audit_log\":\n    \"file\": \"audit.log\"\n    \"format\": \"ocsf\"\n    \"rotate\": \"daily\"\n    \"retention\": 0\n    \"group\": \"\"\n    \"include_user_agent\": true\n  \"syslog\":\n    \"address\": \"\"\n    \"transport\": \"udp\"\n    \"facility\": \"user\"\n    \"debug\": false\n    \"tls\":\n      \"verify\": true\n      \"ca\": \"\"\n      \"cert\": \"\"\n      \"key\": \"\"\n\"terminal\":\n  \"color\": \"auto\"\n  \"emoji\": null\n\"metric\":\n  \"enabled\": true\n  \"root_alias\": true\n  \"allow_unauthenticated\": false\n  \"prometheus\":\n    \"token\": \"\"\n  \"grafana\":\n    \"token\": \"\"\n  \"loki\":\n    \"url\": \"\"\n    \"user\": \"\"\n    \"password\": \"\"\n    \"push_token\": \"\"\n    \"status_token\": \"\"\n    \"tenant\": \"\"\n    \"environment\": \"\"\n    \"debug\": false\n\"ssl\":\n  \"enabled\": \"auto\"\n  \"cert\": \"\"\n  \"key\": \"\"\n  \"min_version\": \"TLS1.2\"\n  \"letsencrypt\":\n    \"enabled\": false\n    \"email\": \"\"\n    \"challenge\": \"http-01\"\n    \"domains\": []\n    \"staging\": false\n    \"dns\":\n      \"provider\": \"\"\n      \"credentials\": {}\n\"limit\":\n  \"rate\":\n    \"read\":\n      \"requests\": 120\n    \"write\":\n      \"requests\": 10\n    \"health\":\n      \"requests\": 120\n    \"token_ops\":\n      \"requests\": 10\n    \"auth_failures\":\n      \"per_ip\": 5\n    \"per_client_max\": 240\n  \"max_body_size\": \"10MB\"\n  \"max_active_requests\": null\n  \"timeout\":\n    \"read\": \"30s\"\n    \"write\": \"30s\"\n\"compression\":\n  \"level\": 5\n\"web\":\n  \"cors\": \"*\"\n  \"hsts\":\n    \"max_age\": \"2y\"\n    \"include_subdomains\": true\n    \"preload\": true\n  \"csp\":\n    \"mode\": \"enforce\"\n  \"headers\":\n    \"honor_gpc\": true\n    \"honor_dnt\": false\n  \"robots\":\n    \"allow\": [\"/\", \"/api\"]\n    \"deny\": []\n  \"security_txt\":\n    \"report_url\": \"https://github.com/{project_org}/{project_name}/security/advisories/new\"\n    \"policy\": \"\"\n    \"keyservers\": [\"keys.openpgp.org\"]\n\"branding\":\n  \"title\": \"{app_name}\"\n  \"tagline\": \"\"\n  \"description\": \"\"\n  \"favicon\": \"\"\n  \"logo\": \"\"\n  \"theme\": \"dark\"\n  \"accent\": \"\"\n  \"content\":\n    \"{name}\":\n      \"format\": \"md\"\n      \"body\": \"(empty)\"\n\"announcements\":\n  \"messages\": []\n\"security\":\n  \"blocklists\":\n    \"enabled\": true\n    \"sources\": []\n    \"message\": \"\"\n  \"ip_block\":\n    \"addresses\": []\n  \"allowlist\": []\n  \"encryption_key\": \"\"\n  \"reports\":\n    \"retention\": \"365d\"\n\"restore\":\n  \"max_archive_size\": \"20GB\"\n  \"max_expanded_size\": \"50GB\"\n\"proxy\":\n  \"trusted\": []\n  \"ip_header\": \"auto\"\n\"token\":\n  \"cookie_expiry\": \"1y\"\n  \"idle_retention\": 0\n  \"max_linked\": 25\n\"notify\":\n  \"email\":\n    \"smtp\":\n      \"host\": \"\"\n      \"port\": 587\n      \"user\": \"\"\n      \"password\": \"\"\n      \"tls\":\n        \"mode\": \"auto\"\n    \"from\":\n      \"name\": \"\"\n      \"address\": \"\"\n    \"reply_to\": \"\"\n    \"events\": [\"backup_failed\", \"ssl_expiring\", \"ssl_renewal_failed\", \"security_alert\", \"scheduler_error\", \"update_installed\", \"update_failed\", \"update_staged\", \"maintenance_entered\", \"maintenance_recovered\"]\n  \"disk_low\":\n    \"threshold\": 85\n\"contact\":\n  \"admin\":\n    \"email\": \"webmaster@{fqdn}\"\n  \"security\":\n    \"email\": \"security@{fqdn}\"\n  \"abuse\":\n    \"email\": \"abuse@{fqdn}\"\n  \"general\":\n    \"email\": \"\"\n  \"postmaster\":\n    \"email\": \"postmaster@{fqdn}\"\n  \"dpo\":\n    \"name\": \"\"\n    \"email\": \"\"\n  \"{role}\":\n    \"webhooks\":\n      \"{transport}\": \"\"\n\"scheduler\":\n  \"timezone\": \"America/New_York\"\n  \"geoip_update\":\n    \"enabled\": true\n    \"schedule\": \"random minute on Sunday from 03:00 to 05:59\"\n  \"blocklist_update\":\n    \"enabled\": true\n    \"schedule\": \"random minute from 03:00 to 05:59\"\n  \"cve_update\":\n    \"enabled\": true\n    \"schedule\": \"random minute from 03:00 to 05:59\"\n  \"update_check\":\n    \"enabled\": true\n    \"schedule\": \"random minute from 03:00 to 05:59\"\n  \"public_ip_refresh\":\n    \"enabled\": true\n  \"backup_daily\":\n    \"enabled\": true\n    \"schedule\": \"0 2 * * *\"\n  \"backup_hourly\":\n    \"enabled\": false\n    \"schedule\": \"@hourly\"\n\"backup\":\n  \"dir\": \"{backup_dir}\"\n  \"retention\":\n    \"daily\": 1\n    \"weekly\": 0\n    \"monthly\": 0\n    \"yearly\": 0\n    \"max_size\": \"10%\"\n  \"encryption\":\n    \"password\": \"\"\n\"update\":\n  \"branch\": \"stable\"\n  \"auto_install\": false\n  \"defer\": 0\n  \"min_version\":\n    \"cli\": \"\"\n\"cli\":\n  \"binary_download\":\n    \"require_auth\": false\n\"tor\":\n  \"enabled\": true\n  \"binary\": \"\"\n  \"contact_email\": \"\"\n  \"publish_address\": false\n  \"outbound\": false\n\"i2p\":\n  \"enabled\": false\n  \"binary\": \"\"\n  \"sam_address\": \"\"\n  \"publish_address\": false\n\"geoip\":\n  \"deny_countries\": []\n  \"allow_countries\": []\n  \"unknown\": \"allow\"\n  \"tor\": \"allow\"\n  \"content_restrictions\": {}\n  \"presets\": {}\n\"privacy\":\n  \"data\":\n    \"sold\": false\n    \"stored_on_server\": true\n    \"sharing\": \"the three conditions of \\\"Privacy & Consent\\\"\"\n  \"retention\":\n    \"period\": \"the retention text of \\\"Privacy & Consent\\\"\"\n  \"consent\":\n    \"message\": \"the banner text of \\\"Privacy & Consent\\\"\"\n    \"message_sold\": \"the sale banner text of \\\"Privacy & Consent\\\"\"\n    \"policy_url\": \"/server/privacy\"\n    \"policy_version\": \"1\"\n  \"cookies\":\n    \"preferences_enabled\": true\n    \"analytics_enabled\": true\n  \"third_party\":\n    \"services\": []\n\"compliance\":\n  \"standards\": []\n\"analytics\":\n  \"provider\": \"\"\n  \"id\": \"\"\n  \"url\": \"\"\n\"maps\":\n  \"provider\": \"openstreetmap\"\n  \"tile_url\": \"https://tile.openstreetmap.org/{z}/{x}/{y}.png\"\n  \"attribution\": \"\u00a9 OpenStreetMap contributors\"\n  \"proxy\": false\n  \"geocoder_url\": \"https://nominatim.openstreetmap.org\"\n\"seo\":\n  \"keywords\": []\n  \"author\": \"\"\n  \"title_separator\": \" - \"\n  \"meta_tags\": {}\n  \"canonical_url\": \"\"\n  \"noindex\": false\n  \"opengraph\":\n    \"enabled\": true\n    \"image\": \"\"\n    \"site_name\": \"\"\n  \"twitter\":\n    \"enabled\": true\n    \"card\": \"summary_large_image\"\n    \"site\": \"\"\n    \"creator\": \"\"\n  \"verification\":\n    \"google\": \"\"\n    \"bing\": \"\"\n    \"yandex\": \"\"\n    \"baidu\": \"\"\n    \"pinterest\": \"\"\n    \"facebook\": \"\"\n    \"custom\": []\n  \"feed\":\n    \"title\": \"\"\n\"page\":\n  \"contact\":\n    \"enabled\": true\n    \"captcha\":\n      \"provider\": \"simple\"\n      \"site_key\": \"\"\n      \"secret_key\": \"\"\n    \"success_message\": \"Thank you for your message. We'll respond soon.\"\n  \"help\":\n    \"content\": \"\"\n\"i18n\":\n  \"default_language\": \"en\"\n  \"available_languages\": [\"en\", \"es\", \"fr\", \"de\", \"it\", \"ar\"]\n\"domains\":\n  \"enabled\": true\n  \"max\": 50\n\"healthz\":\n  \"root_alias\": false"
+
 // Defaults returns the built-in listener and interface defaults.
 func Defaults() Values {
-	i2pEnabled := pid.IsApplicationContainer()
-	return Values{
-		"server": map[string]any{
-			"address": "[::]", "port": defaultHTTPPort(), "pidfile": true, "mode": "production",
-			"i2p":      map[string]any{"enabled": i2pEnabled},
-			"i18n":     map[string]any{"default_language": "en", "available_languages": []any{"en", "es", "fr", "de", "it", "ar"}},
-			"branding": map[string]any{"title": "dict", "tagline": "Self-hosted lexical reference", "content": map[string]any{"privacy": "", "terms": ""}},
-			"database": map[string]any{
-				"driver": "sqlite", "url": "", "token": "",
-			},
-			"cache": map[string]any{
-				"url": "", "type": "memory", "host": "", "port": 6379,
-				"db": 0, "username": "", "password": "", "tls": false,
-			},
-			"notifications": map[string]any{"email": map[string]any{
-				"webui": map[string]any{"duration": 3, "warning_duration": 5},
-				"smtp":  map[string]any{"host": "", "port": 587, "username": "", "password": "", "tls": "auto"},
-				"from":  map[string]any{"name": "dict", "email": ""},
-			}},
-			"privacy": map[string]any{
-				"data":        map[string]any{"sold": false, "sharing": []any{}, "stored_on_server": false},
-				"retention":   map[string]any{"period": "", "export_available": false, "deletion_available": false},
-				"cookies":     map[string]any{"essential": "language preference", "preferences": "none", "analytics": "none"},
-				"third_party": map[string]any{"services": []any{}},
-				"consent":     map[string]any{"enabled": false},
-			},
-			"contact": map[string]any{"general": map[string]any{"name": "", "email": ""}},
-			"pages":   map[string]any{"contact": map[string]any{"enabled": true, "captcha": false, "success_message": "Your message has been sent."}},
-			"forms":   map[string]any{"submit_cache_limit": 10000},
-		},
-		"web":    map[string]any{"ui": map[string]any{"theme": "dark", "accent": ""}},
-		"dictd":  map[string]any{"address": "[::]", "port": 2628},
-		"data":   map[string]any{"dir": ""},
-		"cache":  map[string]any{"dir": ""},
-		"log":    map[string]any{"dir": ""},
-		"backup": map[string]any{"dir": ""},
+	var referenceDefaults map[string]any
+	if err := yaml.Unmarshal([]byte(configurationReferenceDefaults), &referenceDefaults); err != nil {
+		panic(fmt.Sprintf("invalid embedded configuration reference defaults: %v", err))
 	}
+	setNested(referenceDefaults, "server.port", defaultHTTPPort())
+	setNested(referenceDefaults, "i2p.enabled", pid.IsApplicationContainer())
+	setNested(referenceDefaults, "server.operator_token", "")
+	setNested(referenceDefaults, "builds.egress_proxy", "")
+	setNested(referenceDefaults, "builds.egress_proxy_token", "")
+	setNested(referenceDefaults, "branding.title", "dict")
+	setNested(referenceDefaults, "web.security_txt.report_url", "https://github.com/apimgr/dict/security/advisories/new")
+	setNested(referenceDefaults, "branding.tagline", "Self-hosted lexical reference")
+	setNested(referenceDefaults, "data.dir", "")
+	setNested(referenceDefaults, "cache.dir", "")
+	setNested(referenceDefaults, "logging.dir", "")
+	setNested(referenceDefaults, "backup.dir", "")
+	setNested(referenceDefaults, "db.name", "dict")
+	setNested(referenceDefaults, "db.user", "dict")
+	setNested(referenceDefaults, "db.cache.key_prefix", "dict:")
+	setNested(referenceDefaults, "logging.protocol.dict.access.file", "dict-access.log")
+	setNested(referenceDefaults, "logging.protocol.dict.access.format", "json")
+	setNested(referenceDefaults, "logging.protocol.dict.error.file", "dict-error.log")
+	setNested(referenceDefaults, "logging.protocol.dict.error.format", "json")
+	setNested(referenceDefaults, "dictd.enabled", true)
+	setNested(referenceDefaults, "dictd.address", "[::]")
+	setNested(referenceDefaults, "dictd.port", 2628)
+	setNested(referenceDefaults, "security.encryption_key_version", 1)
+	content := referenceDefaults["branding"].(map[string]any)["content"].(map[string]any)
+	delete(content, "{name}")
+	for name, format := range map[string]string{"header": "html", "about": "md", "privacy": "md", "terms": "md", "footer": "html"} {
+		content[name] = map[string]any{"format": format, "body": ""}
+	}
+	return Values(referenceDefaults)
 }
 
 func defaultHTTPPort() int {
@@ -104,8 +271,8 @@ func Directory() (string, error) {
 	return paths.Config, err
 }
 
-// Load reads server.yml, byte-sorted server.d drop-ins, and secrets.yml in precedence order.
-func Load(directory string, defaults Values) (Values, error) {
+// LoadFiles reads server.yml, byte-sorted server.d drop-ins, and secrets.yml in precedence order.
+func LoadFiles(directory string, defaults Values) (Values, error) {
 	manager, err := NewManager(directory, defaults)
 	if err != nil {
 		return nil, err
@@ -113,15 +280,68 @@ func Load(directory string, defaults Values) (Values, error) {
 	return manager.Load()
 }
 
+// SeedInitialValues applies init-only environment values without writing files.
+func SeedInitialValues(defaults Values) Values {
+	serverValues := make(map[string]any)
+	secretValues := make(map[string]any)
+	seedInitOnlyValues(serverValues, secretValues)
+	result := cloneMap(map[string]any(defaults))
+	merge(result, serverValues, map[string]any(defaults))
+	merge(result, secretValues, map[string]any(defaults))
+	return Values(result)
+}
+
+// ExpandReferences replaces supported environment references in all string values.
+func ExpandReferences(values Values) Values {
+	return Values(expandEnvironmentReferences(map[string]any(values)).(map[string]any))
+}
+
+var environmentReferencePattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}`)
+
+func expandEnvironmentReferences(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		result := make(map[string]any, len(typed))
+		for key, child := range typed {
+			result[key] = expandEnvironmentReferences(child)
+		}
+		return result
+	case []any:
+		result := make([]any, len(typed))
+		for index, child := range typed {
+			result[index] = expandEnvironmentReferences(child)
+		}
+		return result
+	case string:
+		return environmentReferencePattern.ReplaceAllStringFunc(typed, func(reference string) string {
+			parts := environmentReferencePattern.FindStringSubmatch(reference)
+			value, set := os.LookupEnv(parts[1])
+			if (!set || value == "") && strings.Contains(reference, ":-") {
+				return parts[2]
+			}
+			if !set {
+				return ""
+			}
+			return value
+		})
+	default:
+		return value
+	}
+}
+
 // Manager keeps the last successfully parsed copy of each configuration file.
 type Manager struct {
 	directory            string
 	defaults             Values
 	initialPort          int
+	initialPortSpec      string
 	mu                   sync.Mutex
 	lastGood             map[string]Values
+	lastGoodLines        map[string]map[string]int
+	sources              map[string]string
 	loadedOnce           bool
 	serverTokenGenerated bool
+	generatedSecretKeys  []string
 	serverTokenValid     bool
 	secretsUnavailable   bool
 	secretsUnreadable    bool
@@ -137,7 +357,12 @@ func NewManager(directory string, defaults Values) (*Manager, error) {
 	if initialPort < 1 || initialPort > 65535 {
 		initialPort = defaultHTTPPort()
 	}
-	return &Manager{directory: dir, defaults: Values(cloneMap(map[string]any(defaults))), initialPort: initialPort, lastGood: make(map[string]Values)}, nil
+	return &Manager{directory: dir, defaults: Values(cloneMap(map[string]any(defaults))), initialPort: initialPort, initialPortSpec: strconv.Itoa(initialPort), lastGood: make(map[string]Values), lastGoodLines: make(map[string]map[string]int), sources: make(map[string]string)}, nil
+}
+
+// Directory returns this manager's resolved configuration directory.
+func (m *Manager) Directory() string {
+	return m.directory
 }
 
 // SetInitialPort chooses the port written when this manager creates server.yml.
@@ -147,7 +372,189 @@ func (m *Manager) SetInitialPort(port int) {
 	}
 	m.mu.Lock()
 	m.initialPort = port
+	m.initialPortSpec = strconv.Itoa(port)
 	m.mu.Unlock()
+}
+
+// SetInitialPortSpec chooses the listener value written when server.yml is created.
+func (m *Manager) SetInitialPortSpec(spec string) {
+	httpPort, _, err := ListenerPorts(spec)
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	m.initialPort = httpPort
+	m.initialPortSpec = strings.TrimSpace(spec)
+	m.mu.Unlock()
+}
+
+func (m *Manager) SetSchedulerEnabled(taskID string, enabled bool) error {
+	if !validSchedulerTaskID(taskID) {
+		return errors.New("invalid scheduler task id")
+	}
+	return m.Set("scheduler."+taskID+".enabled", enabled)
+}
+
+// SetDNSCredentialValues persists imported DNS credentials without moving the key file path.
+func (m *Manager) SetDNSCredentialValues(values map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for name, value := range values {
+		if name == "DNSUPDATE_TSIG_FILE" || !validConfigEnvironmentName(name) {
+			return errors.New("invalid DNS credential name")
+		}
+		if strings.ContainsRune(value, '\x00') {
+			return errors.New("invalid DNS credential value")
+		}
+	}
+	path := filepath.Join(m.directory, "secrets.yml")
+	for name, value := range values {
+		if err := writeSecretConfigValue(path, "ssl.letsencrypt.dns.credentials."+name, value); err != nil {
+			return fmt.Errorf("write DNS credential %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// Set updates one key in the file supplying its effective value.
+func (m *Manager) Set(dottedKey string, newValue any) error {
+	if !validConfigKeyPath(dottedKey) {
+		return errors.New("invalid configuration key")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	expected, known := rootDefaultsAt(map[string]any(m.defaults), dottedKey)
+	recordedSpecVersion := dottedKey == "server.spec_version"
+	if !known && !recordedSpecVersion {
+		return fmt.Errorf("unknown configuration key %s", dottedKey)
+	}
+	validValue := compatibleConfigValue(dottedKey, newValue, expected) && validConfigValue(dottedKey, newValue, map[string]any(m.defaults))
+	if recordedSpecVersion {
+		version, ok := newValue.(string)
+		validValue = ok && regexp.MustCompile(`^[0-9]{12}$`).MatchString(version)
+	}
+	if !validValue || (isEmptyValue(newValue) && !emptyValueIsMeaningful(dottedKey) && !recordedSpecVersion) {
+		return fmt.Errorf("invalid configuration value for %s", dottedKey)
+	}
+	target := m.sources[dottedKey]
+	if isSecretConfigKey(dottedKey, newValue) {
+		target = filepath.Join(m.directory, "secrets.yml")
+	} else if target == "" || target == "default" {
+		target = filepath.Join(m.directory, "server.yml")
+	}
+	if !filepath.IsAbs(target) {
+		return fmt.Errorf("configuration source for %s is invalid", dottedKey)
+	}
+	info, err := os.Lstat(target)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if filepath.Base(filepath.Dir(target)) == "server.d" {
+			return fmt.Errorf("configuration source %s is read-only through a symlink", target)
+		}
+		resolved, resolveErr := filepath.EvalSymlinks(target)
+		if resolveErr != nil {
+			return fmt.Errorf("resolve configuration source %s: %w", target, resolveErr)
+		}
+		target = resolved
+		info, err = os.Stat(target)
+		if err != nil {
+			return fmt.Errorf("inspect configuration source %s: %w", target, err)
+		}
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err == nil && info.Mode().Perm()&0222 == 0 {
+		return fmt.Errorf("configuration source %s is read-only", target)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read configuration %s: %w", target, err)
+	}
+	var document yaml.Node
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return fmt.Errorf("parse configuration %s: %w", target, err)
+		}
+	}
+	if len(document.Content) == 0 {
+		document.Kind = yaml.DocumentNode
+		document.Content = []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}
+	}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return fmt.Errorf("configuration source %s must contain a YAML mapping", target)
+	}
+	parts := strings.Split(dottedKey, ".")
+	parent := root
+	for _, part := range parts[:len(parts)-1] {
+		parent, err = ensureYAMLMapping(parent, part)
+		if err != nil {
+			return fmt.Errorf("update %s in %s: %w", dottedKey, target, err)
+		}
+	}
+	existing, err := mappingValue(parent, parts[len(parts)-1])
+	if err != nil {
+		return err
+	}
+	serialized, err := yaml.Marshal(newValue)
+	if err != nil {
+		return fmt.Errorf("encode configuration value for %s: %w", dottedKey, err)
+	}
+	var replacement yaml.Node
+	if err := yaml.Unmarshal(serialized, &replacement); err != nil || len(replacement.Content) == 0 {
+		return fmt.Errorf("encode configuration value for %s", dottedKey)
+	}
+	if existing == nil {
+		parent.Content = append(parent.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: parts[len(parts)-1]},
+			replacement.Content[0],
+		)
+	} else {
+		replacementNode := replacement.Content[0]
+		replacementNode.HeadComment = existing.HeadComment
+		replacementNode.LineComment = existing.LineComment
+		replacementNode.FootComment = existing.FootComment
+		*existing = *replacementNode
+	}
+	var output bytes.Buffer
+	encoder := yaml.NewEncoder(&output)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(&document); err != nil {
+		return err
+	}
+	if err := encoder.Close(); err != nil {
+		return err
+	}
+	if err := writeConfigAtomic(target, output.Bytes()); err != nil {
+		return fmt.Errorf("write configuration %s: %w", target, err)
+	}
+	m.sources[dottedKey] = target
+	return nil
+}
+
+func validConfigKeyPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	for _, part := range strings.Split(path, ".") {
+		if part == "" {
+			return false
+		}
+		for _, character := range part {
+			if !isASCIIAlphaNumeric(character) && character != '_' && character != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validSchedulerTaskID(taskID string) bool {
+	return regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`).MatchString(taskID)
+}
+
+func isASCIIAlphaNumeric(character rune) bool {
+	return character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9'
 }
 
 // Load merges the current files using the required precedence order.
@@ -155,6 +562,7 @@ func (m *Manager) Load() (Values, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.serverTokenGenerated = false
+	m.generatedSecretKeys = nil
 	m.serverTokenValid = false
 	m.secretsUnavailable = false
 	m.secretsUnreadable = false
@@ -172,11 +580,13 @@ func (m *Manager) Load() (Values, error) {
 			return nil, err
 		}
 	}
-	if err := writeInitialConfigFiles(dir, m.initialPort); err != nil {
+	if err := writeInitialConfigFiles(dir, m.initialPortSpec); err != nil {
 		return nil, fmt.Errorf("initialize server configuration: %w", err)
 	}
 
 	result := cloneMap(defaults)
+	sources := make(map[string]string)
+	collectConfigSources(map[string]any(defaults), "", "default", sources)
 	paths := []string{filepath.Join(dir, "server.yml")}
 	entries, err := os.ReadDir(dropDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -202,14 +612,23 @@ func (m *Manager) Load() (Values, error) {
 	}
 	secretsPath := filepath.Join(dir, "secrets.yml")
 	paths = append(paths, secretsPath)
+	for _, path := range paths {
+		if path != secretsPath {
+			_ = removeUnknownConfigKeys(path, map[string]any(defaults))
+		}
+	}
 	active := make(map[string]bool, len(paths))
-	var legacyTokenSources []string
-	secretTokenFound := false
+	secretValues, secretLoadErr := loadFile(secretsPath, map[string]any(defaults))
+	secretCredentialPaths := make(map[string]bool)
+	if secretLoadErr == nil {
+		collectCredentialPaths(map[string]any(secretValues), "", secretCredentialPaths)
+	}
 	for _, path := range paths {
 		active[path] = true
-		values, err := loadFile(path, map[string]any(defaults))
+		values, sourceLines, err := loadFileWithLines(path, map[string]any(defaults))
 		if errors.Is(err, fs.ErrNotExist) {
 			delete(m.lastGood, path)
+			delete(m.lastGoodLines, path)
 			continue
 		}
 		if err != nil {
@@ -222,6 +641,7 @@ func (m *Manager) Load() (Values, error) {
 			}
 			if previous, exists := m.lastGood[path]; exists {
 				values = cloneMap(map[string]any(previous))
+				sourceLines = cloneConfigLines(m.lastGoodLines[path])
 			} else {
 				if path == secretsPath {
 					m.secretsUnavailable = true
@@ -230,106 +650,424 @@ func (m *Manager) Load() (Values, error) {
 			}
 		} else {
 			m.lastGood[path] = cloneMap(map[string]any(values))
+			m.lastGoodLines[path] = cloneConfigLines(sourceLines)
 		}
-		if path == filepath.Join(dir, "secrets.yml") {
+		if path == secretsPath {
 			values = filterSecretValues(values, "")
-			secretTokenFound = Values(values).String("server.token", "") != ""
-		} else if Values(values).String("server.token", "") != "" {
-			legacyTokenSources = append(legacyTokenSources, path)
 		}
+		if path != secretsPath && secretLoadErr == nil {
+			if moveErr := m.moveCredentialValuesToSecrets(path, secretsPath, values, secretCredentialPaths); moveErr != nil {
+				log.Printf("WARN: cannot move credentials from %s to secrets.yml: %v", path, moveErr)
+			}
+		}
+		if _, ok := values["analytics"].(map[string]any); ok {
+			candidate := cloneMap(result)
+			merge(candidate, values, map[string]any(defaults))
+			if !validAnalyticsValues(candidate) {
+				key := invalidAnalyticsLayerKey(values, candidate)
+				logInvalidLayerValue(path, sourceLines, key)
+				delete(values, "analytics")
+			}
+		}
+		if _, ok := values["web"].(map[string]any); ok {
+			candidate := cloneMap(result)
+			merge(candidate, values, map[string]any(defaults))
+			if !validHSTSValues(candidate) {
+				key := invalidHSTSLayerKey(values)
+				logInvalidLayerValue(path, sourceLines, key)
+				if web, ok := values["web"].(map[string]any); ok {
+					delete(web, "hsts")
+					if len(web) == 0 {
+						delete(values, "web")
+					}
+				}
+			}
+		}
+		collectConfigSources(map[string]any(values), "", path, sources)
 		merge(result, values, map[string]any(defaults))
 	}
+	m.rejectLibSQLURLQuery(result)
 	for path := range m.lastGood {
 		if !active[path] {
 			delete(m.lastGood, path)
+			delete(m.lastGoodLines, path)
 		}
 	}
 	if m.secretsUnavailable {
-		deleteNested(result, "server.token")
-	} else {
-		token := Values(result).String("server.token", "")
-		if token != "" && len(legacyTokenSources) > 0 {
-			previousSecrets, readErr := os.ReadFile(secretsPath)
-			secretsExisted := readErr == nil
-			if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-				return nil, fmt.Errorf("read secrets file for token migration: %w", readErr)
+		deleteNested(result, "server.operator_token")
+	}
+	token := Values(result).String("server.operator_token", "")
+	if token == "" && !m.loadedOnce && !m.secretsUnavailable {
+		generated, generateErr := generateServerToken()
+		if generateErr != nil {
+			log.Printf("ERROR: cannot generate server.operator_token")
+		} else if writeErr := writeSecretToken(secretsPath, generated); writeErr != nil {
+			log.Printf("ERROR: cannot persist generated server.operator_token: %v", writeErr)
+		} else {
+			setNested(result, "server.operator_token", generated)
+			if previous, exists := m.lastGood[secretsPath]; exists {
+				setNested(map[string]any(previous), "server.operator_token", generated)
 			}
-			if !secretTokenFound {
-				if writeErr := writeSecretToken(secretsPath, token); writeErr != nil {
-					log.Printf("ERROR: cannot migrate server.token to secrets.yml: %v", writeErr)
-					legacyTokenSources = nil
+			m.serverTokenGenerated = true
+			m.serverTokenValid = true
+			m.generatedSecretKeys = append(m.generatedSecretKeys, "server.operator_token")
+			token = generated
+		}
+	} else if validServerToken(token) {
+		m.serverTokenValid = true
+	} else if token != "" {
+		warnConfigurationPath("invalid-server-token:"+dir, "ERROR: invalid server.operator_token; operator authentication is unavailable")
+	}
+	if !m.secretsUnavailable {
+		if !m.loadedOnce {
+			for _, key := range []string{"metric.prometheus.token", "metric.grafana.token", "metric.loki.status_token"} {
+				if Values(result).String(key, "") != "" {
+					continue
 				}
+				generated, generateErr := generatePrefixedToken("mtr_")
+				if generateErr != nil {
+					return nil, fmt.Errorf("cannot generate %s", key)
+				}
+				if writeErr := writeSecretConfigValue(secretsPath, key, generated); writeErr != nil {
+					return nil, fmt.Errorf("cannot persist %s in secrets.yml", key)
+				}
+				setNested(result, key, generated)
+				if previous, exists := m.lastGood[secretsPath]; exists {
+					setNested(map[string]any(previous), key, generated)
+				}
+				m.generatedSecretKeys = append(m.generatedSecretKeys, key)
 			}
-			if len(legacyTokenSources) > 0 {
-				originalSources := make(map[string][]byte, len(legacyTokenSources))
-				var migrationErr error
-				for _, source := range legacyTokenSources {
-					original, sourceErr := os.ReadFile(source)
-					if sourceErr != nil {
-						migrationErr = sourceErr
-						break
+		}
+		if key := Values(result).String("security.encryption_key", ""); key == "" && !m.loadedOnce {
+			secret := make([]byte, 32)
+			if _, generateErr := rand.Read(secret); generateErr != nil {
+				log.Printf("ERROR: cannot generate security.encryption_key")
+			} else {
+				encoded := base64.StdEncoding.EncodeToString(secret)
+				if writeErr := writeSecretEncryptionKey(secretsPath, encoded); writeErr != nil {
+					log.Printf("ERROR: cannot persist security.encryption_key")
+				} else {
+					setNested(result, "security.encryption_key", encoded)
+					setNested(result, "security.encryption_key_version", 1)
+					m.generatedSecretKeys = append(m.generatedSecretKeys, "security.encryption_key")
+					if previous, exists := m.lastGood[secretsPath]; exists {
+						setNested(map[string]any(previous), "security.encryption_key", encoded)
+						setNested(map[string]any(previous), "security.encryption_key_version", 1)
 					}
-					originalSources[source] = original
-					if sourceErr = removeYAMLKey(source, "server.token"); sourceErr != nil {
-						migrationErr = sourceErr
-						break
-					}
-				}
-				if migrationErr != nil {
-					var rollbackErr error
-					for source, original := range originalSources {
-						if restoreErr := writeConfigAtomic(source, original); restoreErr != nil {
-							rollbackErr = errors.Join(rollbackErr, fmt.Errorf("restore %s: %w", source, restoreErr))
-						}
-					}
-					if !secretTokenFound {
-						if secretsExisted {
-							if restoreErr := writeConfigAtomic(secretsPath, previousSecrets); restoreErr != nil {
-								rollbackErr = errors.Join(rollbackErr, fmt.Errorf("restore %s: %w", secretsPath, restoreErr))
-							}
-						} else {
-							if removeErr := os.Remove(secretsPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-								rollbackErr = errors.Join(rollbackErr, fmt.Errorf("remove new %s: %w", secretsPath, removeErr))
-							}
-						}
-					}
-					if rollbackErr != nil {
-						return nil, fmt.Errorf("token migration failed and rollback was incomplete: %w", rollbackErr)
-					}
-					log.Printf("ERROR: cannot migrate legacy server.token: %v", migrationErr)
-				} else if previous, exists := m.lastGood[secretsPath]; exists {
-					setNested(map[string]any(previous), "server.token", token)
 				}
 			}
 		}
-		if token == "" && !m.loadedOnce {
-			generated, generateErr := generateServerToken()
-			if generateErr != nil {
-				log.Printf("ERROR: cannot generate server.token")
-			} else if writeErr := writeSecretToken(secretsPath, generated); writeErr != nil {
-				log.Printf("ERROR: cannot persist generated server.token: %v", writeErr)
-			} else {
-				setNested(result, "server.token", generated)
-				if previous, exists := m.lastGood[secretsPath]; exists {
-					setNested(map[string]any(previous), "server.token", generated)
-				}
-				m.serverTokenGenerated = true
-				m.serverTokenValid = true
+		if !m.loadedOnce {
+			if err := m.generateContactWebhookSecrets(result, secretsPath); err != nil {
+				return nil, err
 			}
-		} else if validServerToken(token) {
-			m.serverTokenValid = true
-		} else if token != "" {
-			warnConfigurationPath("invalid-server-token:"+dir, "ERROR: invalid server.token; operator authentication is unavailable")
 		}
 	}
+	if err := m.protectDNSCredentials(result, secretsPath); err != nil {
+		return nil, fmt.Errorf("protect Let's Encrypt DNS credentials: %w", err)
+	}
+	if err := m.protectBackupPassword(result, secretsPath); err != nil {
+		return nil, fmt.Errorf("protect backup encryption password: %w", err)
+	}
+	if Values(result).String("backup.encryption.password", "") != "" {
+		sources["backup.encryption.password"] = "secrets.yml"
+	}
 	m.loadedOnce = true
+	if _, exists := sources["security.encryption_key"]; !exists && Values(result).String("security.encryption_key", "") != "" {
+		sources["security.encryption_key"] = "secrets.yml"
+		sources["security.encryption_key_version"] = "secrets.yml"
+	}
+	for _, key := range m.generatedSecretKeys {
+		sources[key] = "secrets.yml"
+	}
+	result = expandEnvironmentReferences(result).(map[string]any)
+	m.sources = sources
 	return result, nil
+}
+
+func (m *Manager) rejectLibSQLURLQuery(values map[string]any) {
+	urlValue := Values(values).String("db.url", "")
+	if urlValue == "" {
+		return
+	}
+	parsed, err := url.Parse(urlValue)
+	if err != nil {
+		return
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "libsql", "https", "http":
+	default:
+		return
+	}
+	if parsed.RawQuery == "" && !parsed.ForceQuery {
+		return
+	}
+	warnConfigurationPath("libsql-url-query:"+m.directory,
+		"ERROR: db.url contains a libSQL query; reconfigure db.url without a query and set db.token in secrets.yml")
+	setNested(values, "db.driver", "unsupported")
+}
+
+func (m *Manager) protectBackupPassword(values map[string]any, secretsPath string) error {
+	password := Values(values).String("backup.encryption.password", "")
+	if password == "" {
+		return nil
+	}
+	key, err := base64.StdEncoding.DecodeString(Values(values).String("security.encryption_key", ""))
+	if err != nil || len(key) != 32 {
+		return errors.New("security.encryption_key must decode to 32 bytes")
+	}
+	plaintext := password
+	var ciphertext string
+	if strings.HasPrefix(password, "enc:v1:") {
+		plaintext, err = decryptConfigCredential(key, password)
+		if err != nil {
+			return errors.New("backup encryption password cannot be decrypted")
+		}
+	} else {
+		ciphertext, err = encryptConfigCredential(key, password)
+		if err != nil {
+			return errors.New("backup encryption password cannot be encrypted")
+		}
+		if err := writeSecretConfigValue(secretsPath, "backup.encryption.password", ciphertext); err != nil {
+			return err
+		}
+		if previous, exists := m.lastGood[secretsPath]; exists {
+			setNested(map[string]any(previous), "backup.encryption.password", ciphertext)
+		}
+	}
+	setNested(values, "backup.encryption.password", plaintext)
+	return nil
+}
+
+// Sources returns the layer that supplied each effective configuration key.
+func (m *Manager) Sources() map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	result := make(map[string]string, len(m.sources))
+	for key, source := range m.sources {
+		result[key] = source
+	}
+	return result
+}
+
+// ReportEntry describes one merged configuration value without revealing credentials.
+type ReportEntry struct {
+	Key    string
+	Value  string
+	Source string
+}
+
+// Report returns flattened effective settings with their source layer.
+func (m *Manager) Report(values Values) []ReportEntry {
+	sources := m.Sources()
+	entries := make([]ReportEntry, 0)
+	var visit func(map[string]any, string)
+	visit = func(current map[string]any, prefix string) {
+		keys := make([]string, 0, len(current))
+		for key := range current {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			path := key
+			if prefix != "" {
+				path = prefix + "." + key
+			}
+			value := current[key]
+			if nested, ok := value.(map[string]any); ok && len(nested) > 0 {
+				visit(nested, path)
+				continue
+			}
+			formatted := fmt.Sprint(value)
+			if isSensitiveConfigValue(path, value) {
+				formatted = "********"
+			} else if text, ok := value.(string); ok {
+				formatted = strconv.Quote(text)
+			}
+			source := sources[path]
+			if source == "" {
+				source = "default"
+			} else if source != "default" {
+				source = filepath.Base(source)
+			}
+			entries = append(entries, ReportEntry{Key: path, Value: formatted, Source: source})
+		}
+	}
+	visit(map[string]any(values), "")
+	return entries
+}
+
+func collectConfigSources(values map[string]any, prefix, source string, sources map[string]string) {
+	for key, value := range values {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+		if nested, ok := value.(map[string]any); ok && len(nested) > 0 {
+			collectConfigSources(nested, path, source, sources)
+			continue
+		}
+		if _, invalid := value.(invalidValue); invalid {
+			continue
+		}
+		sources[path] = source
+	}
+}
+
+func validAnalyticsValues(values map[string]any) bool {
+	analytics, ok := values["analytics"].(map[string]any)
+	if !ok {
+		return true
+	}
+	kind, _ := analytics["provider"].(string)
+	id, _ := analytics["id"].(string)
+	trackerURL, _ := analytics["url"].(string)
+	if kind == "" || kind == "none" {
+		return true
+	}
+	if trackerURL != "" {
+		parsed, err := url.Parse(trackerURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return false
+		}
+	}
+	switch kind {
+	case "google":
+		return regexp.MustCompile(`^(UA-[0-9]+-[0-9]+|G-[A-Z0-9]+)$`).MatchString(id)
+	case "matomo", "piwik":
+		value, err := strconv.Atoi(id)
+		return err == nil && value > 0 && trackerURL != ""
+	case "owa":
+		return id != "" && trackerURL != ""
+	case "fathom", "cloudflare":
+		return id != ""
+	case "plausible":
+		return regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`).MatchString(id)
+	case "umami":
+		return regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`).MatchString(id) && trackerURL != ""
+	case "simple":
+		return true
+	default:
+		return false
+	}
+}
+
+func invalidAnalyticsLayerKey(layer, candidate map[string]any) string {
+	path := invalidAnalyticsValueKey(candidate)
+	if path != "" && hasNestedConfigPath(layer, path) {
+		return path
+	}
+	for _, key := range []string{"analytics.provider", "analytics.id", "analytics.url"} {
+		if hasNestedConfigPath(layer, key) {
+			return key
+		}
+	}
+	return "analytics.provider"
+}
+
+func invalidAnalyticsValueKey(values map[string]any) string {
+	analytics, ok := values["analytics"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	kind, _ := analytics["provider"].(string)
+	id, _ := analytics["id"].(string)
+	trackerURL, _ := analytics["url"].(string)
+	if kind == "" || kind == "none" {
+		return ""
+	}
+	if trackerURL != "" {
+		parsed, err := url.Parse(trackerURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return "analytics.url"
+		}
+	}
+	switch kind {
+	case "google":
+		if !regexp.MustCompile(`^(UA-[0-9]+-[0-9]+|G-[A-Z0-9]+)$`).MatchString(id) {
+			return "analytics.id"
+		}
+	case "matomo", "piwik":
+		value, err := strconv.Atoi(id)
+		if err != nil || value <= 0 {
+			return "analytics.id"
+		}
+		if trackerURL == "" {
+			return "analytics.url"
+		}
+	case "owa":
+		if id == "" {
+			return "analytics.id"
+		}
+		if trackerURL == "" {
+			return "analytics.url"
+		}
+	case "fathom", "cloudflare":
+		if id == "" {
+			return "analytics.id"
+		}
+	case "plausible":
+		if !regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$`).MatchString(id) {
+			return "analytics.id"
+		}
+	case "umami":
+		if !regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`).MatchString(id) {
+			return "analytics.id"
+		}
+		if trackerURL == "" {
+			return "analytics.url"
+		}
+	case "simple":
+		return ""
+	default:
+		return "analytics.provider"
+	}
+	return ""
+}
+
+func invalidHSTSLayerKey(layer map[string]any) string {
+	for _, key := range []string{"web.hsts.preload", "web.hsts.max_age", "web.hsts.include_subdomains"} {
+		if hasNestedConfigPath(layer, key) {
+			return key
+		}
+	}
+	return "web.hsts.preload"
+}
+
+func hasNestedConfigPath(values map[string]any, path string) bool {
+	var current any = values
+	for _, part := range strings.Split(path, ".") {
+		mapping, ok := current.(map[string]any)
+		if !ok {
+			return false
+		}
+		current, ok = mapping[part]
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func logInvalidLayerValue(file string, sourceLines map[string]int, key string) {
+	line := sourceLines[key]
+	if line <= 0 {
+		log.Printf("ERROR: cannot report invalid configuration value %s from %s because its source line was not preserved", key, file)
+		return
+	}
+	log.Printf("WARN: %s:%d: invalid configuration value %s; falling through to the next lower layer", file, line, key)
 }
 
 func (m *Manager) ServerTokenGenerated() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.serverTokenGenerated
+}
+
+func (m *Manager) GeneratedSecretKeys() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.generatedSecretKeys...)
 }
 
 func (m *Manager) ServerTokenValid() bool {
@@ -352,10 +1090,14 @@ func (m *Manager) HealthDegradedReasons() []string {
 }
 
 func generateServerToken() (string, error) {
+	return generatePrefixedToken("adm_")
+}
+
+func generatePrefixedToken(prefix string) (string, error) {
 	const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 	token := strings.Builder{}
-	token.Grow(36)
-	token.WriteString("adm_")
+	token.Grow(len(prefix) + 32)
+	token.WriteString(prefix)
 	for range 32 {
 		index, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
 		if err != nil {
@@ -378,9 +1120,84 @@ func validServerToken(token string) bool {
 	return true
 }
 
+func writeSecretEncryptionKey(path, key string) error {
+	resolved, err := resolvePathForCreate(path)
+	if err != nil {
+		return err
+	}
+	if err := ensureConfigFileWritable(resolved); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	document := yaml.Node{Kind: yaml.DocumentNode}
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return err
+		}
+	}
+	if len(document.Content) == 0 {
+		document.Content = append(document.Content, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
+	}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return errors.New("secrets configuration root must be a YAML mapping")
+	}
+	security, err := ensureYAMLMapping(root, "security")
+	if err != nil {
+		return err
+	}
+	for _, item := range []struct{ name, value, tag string }{
+		{name: "encryption_key", value: key, tag: "!!str"},
+		{name: "encryption_key_version", value: "1", tag: "!!int"},
+	} {
+		node, err := mappingValue(security, item.name)
+		if err != nil {
+			return err
+		}
+		if node == nil {
+			security.Content = append(security.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: item.name},
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: item.tag, Value: item.value},
+			)
+		} else {
+			node.Kind = yaml.ScalarNode
+			node.Tag = item.tag
+			node.Value = item.value
+			node.Content = nil
+		}
+	}
+	serialized, err := yaml.Marshal(&document)
+	if err != nil {
+		return err
+	}
+	return writeConfigAtomic(resolved, serialized)
+}
+
+func ensureYAMLMapping(parent *yaml.Node, key string) (*yaml.Node, error) {
+	node, err := mappingValue(parent, key)
+	if err != nil {
+		return nil, err
+	}
+	if node == nil {
+		node = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		parent.Content = append(parent.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, node,
+		)
+	} else if node.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("secrets %s setting must be a YAML mapping", key)
+	}
+	return node, nil
+}
+
 func writeSecretToken(path, token string) error {
 	resolved, err := resolvePathForCreate(path)
 	if err != nil {
+		return err
+	}
+	if err := ensureConfigFileWritable(resolved); err != nil {
 		return err
 	}
 	data, err := os.ReadFile(resolved)
@@ -408,7 +1225,7 @@ func writeSecretToken(path, token string) error {
 	}
 	var tokenNode *yaml.Node
 	if serverMap != nil {
-		tokenNode, err = mappingValue(serverMap, "token")
+		tokenNode, err = mappingValue(serverMap, "operator_token")
 		if err != nil {
 			return err
 		}
@@ -417,7 +1234,7 @@ func writeSecretToken(path, token string) error {
 	if tokenNode != nil {
 		lineIndex := tokenNode.Line - 1
 		if lineIndex < 0 || lineIndex >= len(lines) {
-			return errors.New("server.token has invalid YAML location")
+			return errors.New("server.operator_token has invalid YAML location")
 		}
 		line := strings.TrimSuffix(lines[lineIndex], "\n")
 		if serverMap != nil && serverMap.Style&yaml.FlowStyle != 0 {
@@ -433,7 +1250,7 @@ func writeSecretToken(path, token string) error {
 		if commentIndex := strings.Index(line, " #"); commentIndex >= 0 {
 			comment = line[commentIndex:]
 		}
-		lines[lineIndex] = indent + "token: " + strconv.Quote(token) + comment + "\n"
+		lines[lineIndex] = indent + "operator_token: " + strconv.Quote(token) + comment + "\n"
 	} else if serverMap != nil && serverMap.Style&yaml.FlowStyle != 0 {
 		lineIndex := serverMap.Line - 1
 		if lineIndex < 0 || lineIndex >= len(lines) {
@@ -444,7 +1261,7 @@ func writeSecretToken(path, token string) error {
 		if closing < 0 {
 			return errors.New("server flow mapping has no closing brace")
 		}
-		insertion := "token: " + strconv.Quote(token)
+		insertion := "operator_token: " + strconv.Quote(token)
 		if len(serverMap.Content) > 0 {
 			insertion = ", " + insertion
 		}
@@ -454,12 +1271,20 @@ func writeSecretToken(path, token string) error {
 		for lineIndex < len(lines) && strings.HasPrefix(lines[lineIndex], "  ") {
 			lineIndex++
 		}
-		lines = append(lines[:lineIndex], append([]string{"  token: " + strconv.Quote(token) + "\n"}, lines[lineIndex:]...)...)
+		lines = append(lines[:lineIndex], append([]string{"  operator_token: " + strconv.Quote(token) + "\n"}, lines[lineIndex:]...)...)
 	} else {
-		if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
-			lines[len(lines)-1] += "\n"
+		if len(root.Content) == 0 {
+			root.Content = []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}
 		}
-		lines = append(lines, "server:\n", "  token: "+strconv.Quote(token)+"\n")
+		tokenValue := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: token}
+		if err := setYAMLPath(root.Content[0], []string{"server", "operator_token"}, tokenValue); err != nil {
+			return err
+		}
+		serialized, err := yaml.Marshal(&root)
+		if err != nil {
+			return err
+		}
+		return writeConfigAtomic(resolved, serialized)
 	}
 	return writeConfigAtomic(resolved, []byte(strings.Join(lines, "")))
 }
@@ -609,9 +1434,11 @@ func writeConfigAtomic(path string, data []byte) error {
 	}
 	tempPath := file.Name()
 	defer func() { _ = os.Remove(tempPath) }()
-	if err := file.Chmod(0600); err != nil {
-		_ = file.Close()
-		return err
+	if runtime.GOOS != "windows" {
+		if err := file.Chmod(0600); err != nil {
+			_ = file.Close()
+			return err
+		}
 	}
 	if _, err := file.Write(data); err != nil {
 		_ = file.Close()
@@ -659,6 +1486,18 @@ func filterSecretValues(values map[string]any, prefix string) map[string]any {
 			path = prefix + "." + key
 		}
 		if nested, ok := value.(map[string]any); ok {
+			if path == "ssl.letsencrypt.dns.credentials" {
+				credentials := make(map[string]any)
+				for name, credential := range nested {
+					if name != "DNSUPDATE_TSIG_FILE" {
+						credentials[name] = credential
+					}
+				}
+				if len(credentials) > 0 {
+					filtered[key] = credentials
+				}
+				continue
+			}
 			child := filterSecretValues(nested, path)
 			if len(child) > 0 {
 				filtered[key] = child
@@ -674,18 +1513,371 @@ func filterSecretValues(values map[string]any, prefix string) map[string]any {
 	return filtered
 }
 
+func collectCredentialPaths(values map[string]any, prefix string, paths map[string]bool) {
+	for key, value := range values {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+		if nested, ok := value.(map[string]any); ok {
+			if path == "ssl.letsencrypt.dns.credentials" {
+				for name := range nested {
+					if name != "DNSUPDATE_TSIG_FILE" {
+						paths[path+"."+name] = true
+					}
+				}
+				continue
+			}
+			collectCredentialPaths(nested, path, paths)
+			continue
+		}
+		if path != "server.operator_token" && isSecretConfigKey(path, value) {
+			paths[path] = true
+		}
+	}
+}
+
+func (m *Manager) moveCredentialValuesToSecrets(sourcePath, secretsPath string, values map[string]any, knownSecrets map[string]bool) error {
+	credentials := make(map[string]any)
+	collectCredentialValues(values, "", credentials)
+	if len(credentials) == 0 {
+		return nil
+	}
+	info, err := os.Lstat(sourcePath)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		if filepath.Base(filepath.Dir(sourcePath)) == "server.d" {
+			warnUnwritableCredentialSource(sourcePath, credentials, "source is a symlink")
+			return nil
+		}
+		sourcePath, err = filepath.EvalSymlinks(sourcePath)
+		if err != nil {
+			return err
+		}
+		info, err = os.Stat(sourcePath)
+		if err != nil {
+			return err
+		}
+	}
+	if !info.Mode().IsRegular() {
+		warnUnwritableCredentialSource(sourcePath, credentials, "source is not a regular file")
+		return nil
+	}
+	if info.Mode().Perm()&0200 == 0 {
+		warnUnwritableCredentialSource(sourcePath, credentials, "source is read-only")
+		return nil
+	}
+	probe, err := os.CreateTemp(filepath.Dir(sourcePath), ".config-write-check-*")
+	if err != nil {
+		warnUnwritableCredentialSource(sourcePath, credentials, "source directory cannot be rewritten")
+		return nil
+	}
+	probePath := probe.Name()
+	closeErr := probe.Close()
+	removeErr := os.Remove(probePath)
+	if closeErr != nil || removeErr != nil {
+		return errors.Join(closeErr, removeErr)
+	}
+	var movedPaths []string
+	for path, value := range credentials {
+		if !knownSecrets[path] {
+			if err := writeSecretConfigValue(secretsPath, path, value); err != nil {
+				return err
+			}
+		}
+		movedPaths = append(movedPaths, path)
+	}
+	original, err := os.ReadFile(sourcePath)
+	if err != nil {
+		return err
+	}
+	if err := writeConfigAtomic(sourcePath+".bak", original); err != nil {
+		return fmt.Errorf("backup configuration file: %w", err)
+	}
+	for _, path := range movedPaths {
+		if err := removeYAMLKey(sourcePath, path); err != nil {
+			_ = writeConfigAtomic(sourcePath, original)
+			_ = writeConfigAtomic(sourcePath+".bak", original)
+			return err
+		}
+	}
+	return writeConfigAtomic(sourcePath+".bak", original)
+}
+
+func warnUnwritableCredentialSource(sourcePath string, credentials map[string]any, reason string) {
+	for path := range credentials {
+		warnConfigurationPath("credential-source:"+sourcePath+":"+path,
+			"WARN: keeping credential %s in %s because the source cannot be rewritten (%s)", path, sourcePath, reason)
+	}
+}
+
+func (m *Manager) protectDNSCredentials(values map[string]any, secretsPath string) error {
+	rawCredentials, exists := Values(values).value("ssl.letsencrypt.dns.credentials")
+	credentials, ok := rawCredentials.(map[string]any)
+	if !exists || !ok || len(credentials) == 0 {
+		return nil
+	}
+	keyText := Values(values).String("security.encryption_key", "")
+	key, err := base64.StdEncoding.DecodeString(keyText)
+	if err != nil || len(key) != 32 {
+		return errors.New("security.encryption_key must decode to 32 bytes")
+	}
+	plaintext := make(map[string]any, len(credentials))
+	encrypted := make(map[string]any, len(credentials))
+	for name, raw := range credentials {
+		text, valid := raw.(string)
+		if !valid {
+			return fmt.Errorf("credential %s must be a string", name)
+		}
+		if name == "DNSUPDATE_TSIG_FILE" {
+			plaintext[name] = text
+			continue
+		}
+		ciphertext := text
+		if strings.HasPrefix(text, "enc:v1:") {
+			text, err = decryptConfigCredential(key, text)
+			if err != nil {
+				return fmt.Errorf("credential %s cannot be decrypted", name)
+			}
+		} else {
+			ciphertext, err = encryptConfigCredential(key, text)
+			if err != nil {
+				return fmt.Errorf("credential %s cannot be encrypted", name)
+			}
+		}
+		plaintext[name] = text
+		encrypted[name] = ciphertext
+	}
+	if len(encrypted) > 0 {
+		if err := writeSecretConfigValue(secretsPath, "ssl.letsencrypt.dns.credentials", encrypted); err != nil {
+			return err
+		}
+		if previous, exists := m.lastGood[secretsPath]; exists {
+			setNested(map[string]any(previous), "ssl.letsencrypt.dns.credentials", encrypted)
+		}
+	}
+	setNested(values, "ssl.letsencrypt.dns.credentials", plaintext)
+	return nil
+}
+
+func encryptConfigCredential(key []byte, value string) (string, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	sealed := aead.Seal(nonce, nonce, []byte(value), nil)
+	return "enc:v1:" + base64.StdEncoding.EncodeToString(sealed), nil
+}
+
+func decryptConfigCredential(key []byte, value string) (string, error) {
+	if !strings.HasPrefix(value, "enc:v1:") {
+		return "", errors.New("unsupported credential encoding")
+	}
+	sealed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(value, "enc:v1:"))
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil || len(sealed) < aead.NonceSize()+aead.Overhead() {
+		return "", errors.New("invalid credential ciphertext")
+	}
+	valueBytes, err := aead.Open(nil, sealed[:aead.NonceSize()], sealed[aead.NonceSize():], nil)
+	if err != nil {
+		return "", err
+	}
+	return string(valueBytes), nil
+}
+
+func collectCredentialValues(values map[string]any, prefix string, credentials map[string]any) {
+	for key, value := range values {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+		if nested, ok := value.(map[string]any); ok {
+			if path == "ssl.letsencrypt.dns.credentials" {
+				for name, credential := range nested {
+					if name != "DNSUPDATE_TSIG_FILE" {
+						credentials[path+"."+name] = credential
+					}
+				}
+				continue
+			}
+			collectCredentialValues(nested, path, credentials)
+			continue
+		}
+		if path != "server.operator_token" && isSecretConfigKey(path, value) {
+			credentials[path] = value
+		}
+	}
+}
+
+func ensureYAMLMappingAt(root *yaml.Node, path []string) (*yaml.Node, error) {
+	current := root
+	for _, part := range path {
+		if current.Kind != yaml.MappingNode {
+			return nil, errors.New("configuration path contains a non-mapping value")
+		}
+		child, err := mappingValue(current, part)
+		if err != nil {
+			return nil, err
+		}
+		if child == nil {
+			child = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			current.Content = append(current.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: part}, child,
+			)
+		} else if child.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("configuration path %s is not a mapping", part)
+		}
+		current = child
+	}
+	return current, nil
+}
+
+func setYAMLPath(root *yaml.Node, path []string, value *yaml.Node) error {
+	if len(path) == 0 {
+		return errors.New("configuration path is empty")
+	}
+	parent, err := ensureYAMLMappingAt(root, path[:len(path)-1])
+	if err != nil {
+		return err
+	}
+	child, err := mappingValue(parent, path[len(path)-1])
+	if err != nil {
+		return err
+	}
+	if child == nil {
+		parent.Content = append(parent.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path[len(path)-1]}, value,
+		)
+		return nil
+	}
+	*child = *value
+	return nil
+}
+
+func writeSecretConfigValue(path, dottedKey string, value any) error {
+	resolved, err := resolvePathForCreate(path)
+	if err != nil {
+		return err
+	}
+	if err := ensureConfigFileWritable(resolved); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var document yaml.Node
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return err
+		}
+	}
+	if len(document.Content) == 0 {
+		document = yaml.Node{
+			Kind:    yaml.DocumentNode,
+			Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}},
+		}
+	}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return errors.New("secrets configuration root must be a YAML mapping")
+	}
+	parts := strings.Split(dottedKey, ".")
+	parent, err := ensureYAMLMappingAt(root, parts[:len(parts)-1])
+	if err != nil {
+		return err
+	}
+	serialized, err := yaml.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var replacement yaml.Node
+	if err := yaml.Unmarshal(serialized, &replacement); err != nil || len(replacement.Content) == 0 {
+		return errors.New("cannot encode credential configuration value")
+	}
+	node, err := mappingValue(parent, parts[len(parts)-1])
+	if err != nil {
+		return err
+	}
+	if node == nil {
+		parent.Content = append(parent.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: parts[len(parts)-1]}, replacement.Content[0],
+		)
+	} else {
+		*node = *replacement.Content[0]
+	}
+	var output bytes.Buffer
+	encoder := yaml.NewEncoder(&output)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(&document); err != nil {
+		return err
+	}
+	if err := encoder.Close(); err != nil {
+		return err
+	}
+	return writeConfigAtomic(resolved, output.Bytes())
+}
+
+func ensureConfigFileWritable(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return fmt.Errorf("configuration source %s is not a regular file", path)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0222 == 0 {
+		return fmt.Errorf("configuration source %s is read-only", path)
+	}
+	return nil
+}
+
 func isSecretConfigKey(path string, value any) bool {
+	if strings.HasPrefix(path, "ssl.letsencrypt.dns.credentials.") {
+		return strings.TrimPrefix(path, "ssl.letsencrypt.dns.credentials.") != "DNSUPDATE_TSIG_FILE"
+	}
 	switch path {
-	case "server.token", "server.security.encryption_key", "server.security.encryption_key_version",
-		"server.notifications.email.smtp.password", "server.cache.password", "server.database.token",
-		"server.pages.contact.captcha_secret_key", "server.ssl.letsencrypt.dns_credentials",
-		"data.cve.api_key", "server.backup.encryption_password",
-		"server.metrics.auth.tokens.prometheus", "server.metrics.auth.tokens.grafana", "server.metrics.auth.tokens.loki",
-		"server.logs.remote.loki.auth.bearer_token", "server.logs.remote.loki.auth.username", "server.logs.remote.loki.auth.password":
+	case "server.operator_token", "security.encryption_key", "db.password", "db.token",
+		"db.cache.password", "notify.email.smtp.password", "page.contact.captcha.secret_key",
+		"ssl.letsencrypt.dns.credentials", "backup.encryption.password",
+		"metric.prometheus.token", "metric.grafana.token", "metric.loki.password",
+		"metric.loki.push_token", "metric.loki.status_token", "builds.egress_proxy_token":
 		return true
-	case "server.database.url", "server.cache.url":
+	case "db.url", "db.cache.url":
 		text, ok := value.(string)
 		return ok && connectionHasCredential(text)
+	}
+	_, _, secret, webhookField := contactWebhookField(path)
+	if webhookField && secret {
+		return true
+	}
+	if webhookField {
+		text, ok := value.(string)
+		if !ok {
+			return false
+		}
+		parsed, err := url.ParseRequestURI(text)
+		return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 	}
 	parts := strings.Split(path, ".")
 	if len(parts) != 5 || parts[0] != "server" || parts[1] != "contact" || parts[3] != "webhooks" {
@@ -702,30 +1894,85 @@ func isSecretConfigKey(path string, value any) bool {
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 }
 
+func contactWebhookField(path string) (string, string, bool, bool) {
+	parts := strings.Split(path, ".")
+	if len(parts) != 3 || parts[0] != "contact" {
+		return "", "", false, false
+	}
+	role := parts[1]
+	switch role {
+	case "admin", "security", "abuse", "general":
+	default:
+		return "", "", false, false
+	}
+	field := parts[2]
+	secret := strings.HasSuffix(field, "_secret")
+	if secret {
+		field = strings.TrimSuffix(field, "_secret")
+	}
+	transport := strings.TrimPrefix(field, "webhooks_")
+	if transport == field {
+		return "", "", false, false
+	}
+	switch transport {
+	case "telegram", "discord", "slack", "generic":
+		return role, transport, secret, true
+	default:
+		return "", "", false, false
+	}
+}
+
+func (m *Manager) generateContactWebhookSecrets(values map[string]any, secretsPath string) error {
+	for _, role := range []string{"admin", "security", "abuse", "general"} {
+		for _, transport := range []string{"telegram", "discord", "slack", "generic"} {
+			urlKey := "contact." + role + ".webhooks_" + transport
+			if !isSecretConfigKey(urlKey, Values(values).String(urlKey, "")) {
+				continue
+			}
+			secretKey := urlKey + "_secret"
+			if Values(values).String(secretKey, "") != "" {
+				continue
+			}
+			secret := make([]byte, 32)
+			if _, err := rand.Read(secret); err != nil {
+				return fmt.Errorf("cannot generate %s", secretKey)
+			}
+			generated := base64.RawURLEncoding.EncodeToString(secret)
+			if err := writeSecretConfigValue(secretsPath, secretKey, generated); err != nil {
+				return fmt.Errorf("cannot persist %s in secrets.yml", secretKey)
+			}
+			setNested(values, secretKey, generated)
+			if previous, exists := m.lastGood[secretsPath]; exists {
+				setNested(map[string]any(previous), secretKey, generated)
+			}
+			m.generatedSecretKeys = append(m.generatedSecretKeys, secretKey)
+		}
+	}
+	return nil
+}
+
+func isSensitiveConfigValue(path string, value any) bool {
+	if isSecretConfigKey(path, value) {
+		return true
+	}
+	parts := strings.Split(path, ".")
+	if len(parts) != 3 || parts[0] != "contact" {
+		return false
+	}
+	switch parts[1] {
+	case "admin", "security", "abuse", "general":
+	default:
+		return false
+	}
+	return strings.HasPrefix(parts[2], "webhooks_")
+}
+
 func resolveDropinDirectory(configDirectory string) (string, error) {
-	current := filepath.Join(configDirectory, "server.d")
-	legacy := filepath.Join(configDirectory, "yaml.d")
-	currentExists, currentErr := isConfigDirectory(current)
-	legacyExists, legacyErr := isConfigDirectory(legacy)
-	if currentErr != nil {
-		return "", currentErr
+	dropins := filepath.Join(configDirectory, "server.d")
+	if _, err := isConfigDirectory(dropins); err != nil {
+		return "", err
 	}
-	if legacyErr != nil {
-		return "", legacyErr
-	}
-	if currentExists && legacyExists {
-		warnConfigurationPath("both:"+legacy, "WARN: ignoring legacy configuration directory %s because %s exists", legacy, current)
-		return current, nil
-	}
-	if currentExists || !legacyExists {
-		return current, nil
-	}
-	if err := os.Rename(legacy, current); err == nil {
-		return current, nil
-	} else {
-		warnConfigurationPath("migration:"+legacy, "WARN: cannot migrate legacy configuration directory %s; reading it as %s: %v", legacy, current, err)
-		return legacy, nil
-	}
+	return dropins, nil
 }
 
 func warnConfigurationPath(key, message string, arguments ...any) {
@@ -806,7 +2053,7 @@ func logConfigurationSymlink(path, resolved string) {
 	warnConfigurationPath("symlink:"+path, "INFO: resolved app path %s -> %s", path, resolved)
 }
 
-func writeInitialConfigFiles(directory string, initialPort int) error {
+func writeInitialConfigFiles(directory string, initialPort string) error {
 	serverPath := filepath.Join(directory, "server.yml")
 	serverExists, err := initialFileExists(serverPath)
 	if err != nil {
@@ -820,10 +2067,15 @@ func writeInitialConfigFiles(directory string, initialPort int) error {
 	if serverExists && secretsExist {
 		return nil
 	}
-	if initialPort < 1 || initialPort > 65535 {
-		initialPort = defaultHTTPPort()
+	if _, _, err := ListenerPorts(initialPort); err != nil {
+		initialPort = strconv.Itoa(defaultHTTPPort())
 	}
-	serverValues := map[string]any{"server": map[string]any{"address": "[::]", "port": initialPort}}
+	httpPort, httpsPort, _ := ListenerPorts(initialPort)
+	var portValue any = httpPort
+	if httpsPort > 0 {
+		portValue = initialPort
+	}
+	serverValues := map[string]any{"server": map[string]any{"address": "[::]", "port": portValue}}
 	secretValues := make(map[string]any)
 	if !serverExists {
 		seedInitOnlyValues(serverValues, secretValues)
@@ -873,77 +2125,66 @@ func initialFileExists(path string) (bool, error) {
 }
 
 func seedInitOnlyValues(serverValues, secretValues map[string]any) {
-	setIfNonempty(serverValues, "server.branding.title", os.Getenv("APPLICATION_NAME"))
-	setIfNonempty(serverValues, "server.branding.tagline", os.Getenv("APPLICATION_TAGLINE"))
+	setIfNonempty(serverValues, "branding.title", os.Getenv("APPLICATION_NAME"))
+	setIfNonempty(serverValues, "branding.tagline", os.Getenv("APPLICATION_TAGLINE"))
 	seedDatabaseEnvironment(serverValues, secretValues)
 	seedCacheEnvironment(serverValues, secretValues)
 	if value := os.Getenv("I2P_ENABLED"); value != "" {
 		defaultValue := pid.IsApplicationContainer()
 		if enabled, err := ParseBool(value, defaultValue); err == nil {
-			setNested(serverValues, "server.i2p.enabled", enabled)
+			setNested(serverValues, "i2p.enabled", enabled)
 		} else {
 			ParseBoolOrDefault("I2P_ENABLED", value, defaultValue)
 		}
 	}
 	for _, variable := range []struct{ env, path string }{
-		{"SMTP_HOST", "server.notifications.email.smtp.host"},
-		{"SMTP_USERNAME", "server.notifications.email.smtp.username"},
-		{"SMTP_TLS", "server.notifications.email.smtp.tls"},
-		{"SMTP_FROM_NAME", "server.notifications.email.from.name"},
-		{"SMTP_FROM_EMAIL", "server.notifications.email.from.email"},
+		{"SMTP_HOST", "notify.email.smtp.host"},
+		{"SMTP_USERNAME", "notify.email.smtp.user"},
+		{"SMTP_TLS", "notify.email.smtp.tls.mode"},
+		{"SMTP_FROM_NAME", "notify.email.from.name"},
+		{"SMTP_FROM_EMAIL", "notify.email.from.address"},
 	} {
 		setIfNonempty(serverValues, variable.path, os.Getenv(variable.env))
 	}
 	if value := os.Getenv("SMTP_PORT"); value != "" {
 		if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {
-			setNested(serverValues, "server.notifications.email.smtp.port", port)
+			setNested(serverValues, "notify.email.smtp.port", port)
 		} else {
 			log.Printf("WARN: invalid init-only environment value SMTP_PORT ignored")
 		}
 	}
 	if password := os.Getenv("SMTP_PASSWORD"); password != "" {
-		setNested(secretValues, "server.notifications.email.smtp.password", password)
+		setNested(secretValues, "notify.email.smtp.password", password)
 	}
 }
 
 func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 	databaseURL := os.Getenv("DATABASE_URL")
-	databaseVariables := []string{"DB_TYPE", "DB_HOST", "DB_TOKEN", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_DRIVER"}
+	databaseVariables := []string{"DB_TYPE", "DB_HOST", "DB_TOKEN", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"}
 	setVariables := nonemptyEnvironmentVariables(databaseVariables...)
 	if databaseURL != "" {
 		if len(setVariables) > 0 {
 			warnInitVariables("DATABASE_URL overrides database variables", setVariables)
 		}
-		seedURL(serverValues, secretValues, "server.database.url", databaseURL)
+		seedURL(serverValues, secretValues, "db.url", databaseURL)
 		if parsed, err := url.Parse(databaseURL); err == nil {
 			switch strings.ToLower(parsed.Scheme) {
 			case "libsql", "https", "http":
-				setNested(serverValues, "server.database.driver", "libsql")
+				setNested(serverValues, "db.driver", "libsql")
 			case "", "file":
-				setNested(serverValues, "server.database.driver", "sqlite")
+				setNested(serverValues, "db.driver", "sqlite")
 			default:
 				log.Printf("ERROR: unsupported DATABASE_URL scheme; retaining rejected database configuration")
-				setNested(serverValues, "server.database.driver", "unsupported")
+				setNested(serverValues, "db.driver", "unsupported")
 			}
 		} else {
 			log.Printf("ERROR: invalid DATABASE_URL; retaining rejected database configuration")
-			setNested(serverValues, "server.database.driver", "unsupported")
+			setNested(serverValues, "db.driver", "unsupported")
 		}
 		return
 	}
 
 	driver := strings.ToLower(strings.TrimSpace(os.Getenv("DB_TYPE")))
-	legacyDriver := strings.ToLower(strings.TrimSpace(os.Getenv("DATABASE_DRIVER")))
-	if legacyDriver != "" {
-		if driver != "" && normalizeDatabaseDriver(driver) != normalizeDatabaseDriver(legacyDriver) {
-			warnInitVariables("DB_TYPE overrides DATABASE_DRIVER", []string{"DB_TYPE", "DATABASE_DRIVER"})
-		} else {
-			warnInitVariables("DATABASE_DRIVER is deprecated; use DB_TYPE", []string{"DATABASE_DRIVER"})
-		}
-	}
-	if driver == "" {
-		driver = legacyDriver
-	}
 	driver = normalizeDatabaseDriver(driver)
 	host := strings.TrimSpace(os.Getenv("DB_HOST"))
 	if driver == "" && host != "" {
@@ -951,7 +2192,7 @@ func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 			driver = "sqlite"
 		} else {
 			log.Printf("ERROR: DB_TYPE is required for DB_HOST; use a supported database type")
-			setNested(serverValues, "server.database.driver", "unsupported")
+			setNested(serverValues, "db.driver", "unsupported")
 			return
 		}
 	}
@@ -960,11 +2201,11 @@ func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 	}
 	if driver != "" && driver != "sqlite" && driver != "libsql" {
 		log.Printf("ERROR: unsupported DB_TYPE; use sqlite or libsql")
-		setNested(serverValues, "server.database.driver", "unsupported")
+		setNested(serverValues, "db.driver", "unsupported")
 		return
 	}
 	if driver != "" {
-		setNested(serverValues, "server.database.driver", driver)
+		setNested(serverValues, "db.driver", driver)
 	}
 	if host != "" {
 		switch driver {
@@ -972,10 +2213,10 @@ func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 			if !isSQLiteHost(host) {
 				log.Printf("WARN: DB_HOST must be a file URL or absolute path for sqlite")
 			} else {
-				setNested(serverValues, "server.database.url", sqliteURL(host))
+				setNested(serverValues, "db.url", sqliteURL(host))
 			}
 		case "libsql":
-			setNested(serverValues, "server.database.url", libSQLURL(host))
+			setNested(serverValues, "db.url", libSQLURL(host))
 		}
 	}
 	ignored := nonemptyEnvironmentVariables("DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
@@ -984,7 +2225,7 @@ func seedDatabaseEnvironment(serverValues, secretValues map[string]any) {
 	}
 	if token := os.Getenv("DB_TOKEN"); token != "" {
 		if driver == "libsql" {
-			setNested(secretValues, "server.database.token", token)
+			setNested(secretValues, "db.token", token)
 		} else {
 			warnInitVariables("DB_TOKEN is unused by the selected type", []string{"DB_TOKEN"})
 		}
@@ -1005,16 +2246,16 @@ func seedCacheEnvironment(serverValues, secretValues map[string]any) {
 		if len(setVariables) > 0 {
 			warnInitVariables("CACHE_URL overrides cache variables", setVariables)
 		}
-		seedURL(serverValues, secretValues, "server.cache.url", cacheURL)
+		seedURL(serverValues, secretValues, "db.cache.url", cacheURL)
 		if parsed, err := url.Parse(cacheURL); err == nil {
 			scheme := strings.ToLower(parsed.Scheme)
 			switch scheme {
 			case "redis", "rediss":
-				setNested(serverValues, "server.cache.type", "redis")
+				setNested(serverValues, "db.cache.type", "redis")
 			case "valkey", "valkeys":
-				setNested(serverValues, "server.cache.type", "valkey")
+				setNested(serverValues, "db.cache.type", "valkey")
 			case "unix":
-				setNested(serverValues, "server.cache.type", "valkey")
+				setNested(serverValues, "db.cache.type", "valkey")
 			}
 		}
 		return
@@ -1030,30 +2271,30 @@ func seedCacheEnvironment(serverValues, secretValues map[string]any) {
 	}
 	switch typ {
 	case "valkey", "redis", "memory", "none":
-		setNested(serverValues, "server.cache.type", typ)
+		setNested(serverValues, "db.cache.type", typ)
 	default:
 		log.Printf("WARN: invalid CACHE_TYPE ignored")
 		return
 	}
-	setIfNonempty(serverValues, "server.cache.host", host)
+	setIfNonempty(serverValues, "db.cache.host", host)
 	socketHost := strings.HasPrefix(host, "unix://")
 	if value := os.Getenv("CACHE_PORT"); value != "" && !socketHost {
 		if port, err := strconv.Atoi(value); err == nil && port > 0 && port <= 65535 {
-			setNested(serverValues, "server.cache.port", port)
+			setNested(serverValues, "db.cache.port", port)
 		} else {
 			log.Printf("WARN: invalid CACHE_PORT ignored")
 		}
 	}
 	if value := os.Getenv("CACHE_DB"); value != "" {
 		if database, err := strconv.Atoi(value); err == nil && database >= 0 {
-			setNested(serverValues, "server.cache.db", database)
+			setNested(serverValues, "db.cache.db", database)
 		} else {
 			log.Printf("WARN: invalid CACHE_DB ignored")
 		}
 	}
-	setIfNonempty(serverValues, "server.cache.username", os.Getenv("CACHE_USER"))
+	setIfNonempty(serverValues, "db.cache.user", os.Getenv("CACHE_USER"))
 	if password := os.Getenv("CACHE_PASSWORD"); password != "" {
-		setNested(secretValues, "server.cache.password", password)
+		setNested(secretValues, "db.cache.password", password)
 	}
 }
 
@@ -1171,9 +2412,11 @@ func writeInitialFile(path, content string) error {
 	}
 	tempPath := file.Name()
 	defer func() { _ = os.Remove(tempPath) }()
-	if err := file.Chmod(0600); err != nil {
-		_ = file.Close()
-		return err
+	if runtime.GOOS != "windows" {
+		if err := file.Chmod(0600); err != nil {
+			_ = file.Close()
+			return err
+		}
 	}
 	if _, err := file.WriteString(content); err != nil {
 		_ = file.Close()
@@ -1220,55 +2463,88 @@ func safeDirectory(value string) (string, error) {
 }
 
 func loadFile(path string, defaults map[string]any) (Values, error) {
+	values, _, err := loadFileWithLines(path, defaults)
+	return values, err
+}
+
+func loadFileWithLines(path string, defaults map[string]any) (Values, map[string]int, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	readPath := path
-	readOnlySymlink := info.Mode()&os.ModeSymlink != 0 && (filepath.Base(filepath.Dir(path)) == "server.d" || filepath.Base(filepath.Dir(path)) == "yaml.d")
+	readOnlySymlink := info.Mode()&os.ModeSymlink != 0 && (filepath.Base(filepath.Dir(path)) == "server.d")
 	if info.Mode()&os.ModeSymlink != 0 {
 		resolved, resolveErr := filepath.EvalSymlinks(path)
 		if resolveErr != nil {
-			return nil, resolveErr
+			return nil, nil, resolveErr
 		}
 		logConfigurationSymlink(path, resolved)
 		readPath = resolved
 		info, err = os.Stat(resolved)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("not a regular file")
+		return nil, nil, fmt.Errorf("not a regular file")
 	}
-	if !readOnlySymlink {
+	if runtime.GOOS != "windows" && !readOnlySymlink {
 		if err := os.Chmod(path, 0600); err != nil {
-			if info.Mode().Perm()&0022 != 0 {
-				return nil, fmt.Errorf("%w %04o and cannot fix: %v", errUnsafeConfigPermissions, info.Mode().Perm(), err)
+			if info.Mode().Perm() != 0600 {
+				return nil, nil, fmt.Errorf("%w %04o and cannot fix: %v", errUnsafeConfigPermissions, info.Mode().Perm(), err)
 			}
 			log.Printf("WARN: cannot set private configuration file mode on %s: %v", path, err)
 		}
 	}
 	data, err := os.ReadFile(readPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
-		return nil, errors.New("configuration root must be a YAML mapping")
+		return nil, nil, errors.New("configuration root must be a YAML mapping")
 	}
+	sourceLines := make(map[string]int)
+	collectConfigNodeLines(root.Content[0], "", sourceLines)
 	value, err := decodeNode(root.Content[0], path, "", defaults, defaults)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	values, ok := value.(map[string]any)
 	if !ok {
-		return nil, errors.New("configuration root must be a YAML mapping")
+		return nil, nil, errors.New("configuration root must be a YAML mapping")
 	}
-	return values, nil
+	return values, sourceLines, nil
+}
+
+func collectConfigNodeLines(node *yaml.Node, prefix string, lines map[string]int) {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return
+	}
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		key, value := node.Content[index], node.Content[index+1]
+		if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {
+			continue
+		}
+		path := key.Value
+		if prefix != "" {
+			path = prefix + "." + path
+		}
+		lines[path] = key.Line
+		collectConfigNodeLines(value, path, lines)
+	}
+}
+
+func cloneConfigLines(lines map[string]int) map[string]int {
+	copy := make(map[string]int, len(lines))
+	for key, line := range lines {
+		copy[key] = line
+	}
+	return copy
 }
 
 func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults map[string]any) (any, error) {
@@ -1293,6 +2569,9 @@ func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults
 				continue
 			}
 			seen[key] = true
+			if !knownConfigPath(fullKey, file, rootDefaults) {
+				continue
+			}
 			if valueNode.Tag == "!!null" {
 				result[key] = invalidValue{}
 				continue
@@ -1301,12 +2580,20 @@ func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults
 			if err != nil {
 				return nil, err
 			}
+			if fullKey == "server.spec_version" && valueNode.Kind == yaml.ScalarNode && valueNode.Tag == "!!int" {
+				value = valueNode.Value
+			}
 			defaultValue, known := rootDefaultsAt(rootDefaults, fullKey)
 			if isEmptyValue(value) && !emptyValueIsMeaningful(fullKey) {
 				result[key] = invalidValue{}
 				continue
 			}
-			if known && (!compatibleValue(value, defaultValue) || !validConfigValue(fullKey, value, rootDefaults)) {
+			compatible := compatibleConfigValue(fullKey, value, defaultValue)
+			if fullKey == "server.port" {
+				_, _, portErr := ListenerPorts(value)
+				compatible = portErr == nil
+			}
+			if known && (!compatible || !validConfigValue(fullKey, value, rootDefaults)) {
 				log.Printf("WARN: %s:%d: invalid configuration value %s; falling through to the next lower layer", file, valueNode.Line, fullKey)
 				value = invalidValue{}
 			}
@@ -1328,18 +2615,114 @@ func decodeNode(node *yaml.Node, file, prefix string, expected any, rootDefaults
 		if err := node.Decode(&value); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", file, node.Line, err)
 		}
+		if defaultBoolean, ok := expected.(bool); ok {
+			if text, isString := value.(string); isString {
+				if parsed, parseErr := ParseBool(text, defaultBoolean); parseErr == nil {
+					value = parsed
+				}
+			}
+		}
 		return value, nil
 	default:
 		return nil, fmt.Errorf("%s:%d: unsupported YAML node", file, node.Line)
 	}
 }
 
+func removeUnknownConfigKeys(path string, defaults map[string]any) error {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0222 == 0 {
+		return err
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(original, &document); err != nil || len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return err
+	}
+	if !stripUnknownConfigKeys(document.Content[0], "", path, defaults) {
+		return nil
+	}
+	updated, err := yaml.Marshal(&document)
+	if err != nil {
+		return err
+	}
+	if err := writeConfigAtomic(path+".bak", original); err != nil {
+		return err
+	}
+	return writeConfigAtomic(path, updated)
+}
+
+func stripUnknownConfigKeys(node *yaml.Node, prefix, file string, defaults map[string]any) bool {
+	changed := false
+	switch node.Kind {
+	case yaml.MappingNode:
+		for index := 0; index+1 < len(node.Content); {
+			keyNode, valueNode := node.Content[index], node.Content[index+1]
+			key := keyNode.Value
+			fullKey := key
+			if prefix != "" {
+				fullKey = prefix + "." + key
+			}
+			if keyNode.Kind != yaml.ScalarNode || keyNode.Tag != "!!str" || !knownConfigPath(fullKey, file, defaults) {
+				comments := joinYAMLComments(yamlNodeComments(keyNode), yamlNodeComments(valueNode))
+				if comments != "" {
+					if index+2 < len(node.Content) {
+						nextKey := node.Content[index+2]
+						nextKey.HeadComment = joinYAMLComments(comments, nextKey.HeadComment)
+					} else {
+						node.FootComment = joinYAMLComments(comments, node.FootComment)
+					}
+				}
+				node.Content = append(node.Content[:index], node.Content[index+2:]...)
+				changed = true
+				continue
+			}
+			if stripUnknownConfigKeys(valueNode, fullKey, file, defaults) {
+				changed = true
+			}
+			index += 2
+		}
+	case yaml.SequenceNode:
+		for _, child := range node.Content {
+			if stripUnknownConfigKeys(child, prefix, file, defaults) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func yamlNodeComments(node *yaml.Node) string {
+	comments := []string{node.HeadComment, node.LineComment, node.FootComment}
+	for _, child := range node.Content {
+		comments = append(comments, yamlNodeComments(child))
+	}
+	return strings.TrimSpace(strings.Join(comments, "\n"))
+}
+
+func joinYAMLComments(first, second string) string {
+	first = strings.TrimSpace(first)
+	second = strings.TrimSpace(second)
+	if first == "" {
+		return second
+	}
+	if second == "" {
+		return first
+	}
+	return first + "\n" + second
+}
+
 func emptyValueIsMeaningful(path string) bool {
 	switch path {
-	case "server.branding.content.privacy", "server.branding.content.terms",
-		"server.privacy.retention.period", "server.privacy.data.sharing",
-		"server.privacy.third_party.services", "server.contact.general.name",
-		"server.contact.general.email":
+	case "branding.content.privacy.body", "branding.content.terms.body",
+		"privacy.retention.period", "privacy.consent.message",
+		"privacy.consent.message_sold", "privacy.consent.policy_text",
+		"privacy.consent.buttons_decline", "privacy.consent.buttons_accept",
+		"privacy.consent.preferences_text", "privacy.data.sharing",
+		"privacy.third_party.services", "contact.general.name",
+		"contact.general.email", "server.base_path", "web.cors":
 		return true
 	default:
 		return false
@@ -1348,15 +2731,265 @@ func emptyValueIsMeaningful(path string) bool {
 
 func validConfigValue(path string, value any, defaults map[string]any) bool {
 	switch path {
-	case "server.port", "dictd.port", "server.notifications.email.smtp.port", "server.cache.port":
+	case "security.blocklists.enabled":
+		_, ok := value.(bool)
+		return ok
+	case "security.blocklists.sources":
+		return validBlocklistSources(value)
+	case "geoip.allow_countries", "geoip.deny_countries":
+		return validGeoIPCountryCodes(value)
+	case "geoip.unknown", "geoip.tor":
+		text, ok := value.(string)
+		return ok && oneOfFold(text, "allow", "block")
+	case "geoip.presets":
+		return validGeoIPPresets(value)
+	case "geoip.content_restrictions":
+		entries, ok := value.(map[string]any)
+		return ok && len(entries) == 0
+	case "compression.level":
+		level, ok := value.(int)
+		return ok && level >= 0 && level <= 9
+	case "backup.retention.daily":
+		count, ok := value.(int)
+		return ok && count >= 1 && count <= 365
+	case "backup.retention.weekly":
+		count, ok := value.(int)
+		return ok && count >= 0 && count <= 52
+	case "backup.retention.monthly":
+		count, ok := value.(int)
+		return ok && count >= 0 && count <= 12
+	case "backup.retention.yearly":
+		count, ok := value.(int)
+		return ok && count >= 0 && count <= 10
+	case "backup.retention.max_size":
+		text, ok := value.(string)
+		return ok && regexp.MustCompile(`^(0|[0-9]+%|[0-9]+(b|kb|k|mb|m|gb|g|tb|t))$`).MatchString(strings.ToLower(strings.TrimSpace(text)))
+	case "domains.max":
+		maximum, ok := value.(int)
+		return ok && maximum >= 0
+	case "metric.loki.url":
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return ok
+		}
+		parsed, err := url.Parse(text)
+		return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != "" && parsed.Path == "/loki/api/v1/push" && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.User == nil
+	case "ssl.letsencrypt.dns.credentials":
+		credentials, ok := value.(map[string]any)
+		if !ok {
+			return false
+		}
+		for name, raw := range credentials {
+			if !validConfigEnvironmentName(name) {
+				return false
+			}
+			if _, ok := raw.(string); !ok {
+				return false
+			}
+		}
+		return true
+	case "logging.level":
+		level, ok := value.(string)
+		return ok && oneOfFold(level, "", "debug", "info", "warn", "error")
+	case "logging.access_log.format":
+		format, ok := value.(string)
+		return ok && oneOfFold(format, "apache", "apache_common", "nginx", "json", "custom")
+	case "logging.audit_log.format":
+		format, ok := value.(string)
+		return ok && oneOfFold(strings.TrimSpace(format), "ocsf", "cef")
+	case "logging.security_log.format":
+		format, ok := value.(string)
+		return ok && oneOfFold(format, "fail2ban", "syslog", "cef", "json", "text")
+	case "logging.access_log.file", "logging.error_log.file":
+		name, ok := value.(string)
+		return ok && validLogBasename(name)
+	case "logging.rotate", "logging.access_log.rotate", "logging.audit_log.rotate":
+		policy, ok := value.(string)
+		return ok && validLogRotation(policy)
+	case "logging.retention", "logging.audit_log.retention":
+		if retention, ok := value.(string); ok {
+			return validLogRetention(retention)
+		}
+		count, ok := integerConfigValue(value)
+		return ok && count >= 0 && count <= 1_000_000
+	case "logging.audit_log.file":
+		name, ok := value.(string)
+		return ok && validLogBasename(name) && !strings.EqualFold(name, "server.log") && !strings.EqualFold(name, "access.log") && !strings.EqualFold(name, "error.log") && !strings.EqualFold(name, "security.log") && !strings.EqualFold(name, "debug.log")
+	case "logging.syslog.transport":
+		transport, ok := value.(string)
+		return ok && oneOfFold(transport, "udp", "tcp", "tls")
+	case "logging.syslog.facility":
+		facility, ok := value.(string)
+		return ok && oneOfFold(facility, "kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv", "ftp", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7")
+	case "logging.syslog.address":
+		address, ok := value.(string)
+		return ok && validSyslogAddress(address)
+	case "db.cache.tls.mode":
+		mode, ok := value.(string)
+		return ok && oneOfFold(mode, "", "off", "require", "verify-ca", "verify-full")
+	case "web.security_txt.policy":
+		text, ok := value.(string)
+		return ok && len(text) <= 65536
+	case "security.encryption_key":
+		text, ok := value.(string)
+		if !ok {
+			return false
+		}
+		if text == "" {
+			return true
+		}
+		key, err := base64.StdEncoding.DecodeString(text)
+		return err == nil && len(key) == 32
+	case "security.encryption_key_version":
+		version, ok := integerConfigValue(value)
+		return ok && version >= 1
+	case "metric.prometheus.token", "metric.grafana.token", "metric.loki.status_token":
+		text, ok := value.(string)
+		return ok && (text == "" || validPrefixedToken(text, "mtr_"))
+	case "logging.protocol.dict.access.format", "logging.protocol.dict.error.format":
+		kind, ok := value.(string)
+		return ok && strings.EqualFold(strings.TrimSpace(kind), "json")
+	case "logging.protocol.dict.access.file", "logging.protocol.dict.error.file":
+		name, ok := value.(string)
+		return ok && validLogBasename(name)
+	case "server.pid_file":
+		_, ok := value.(bool)
+		return ok
+	case "ssl.enabled":
+		switch enabled := value.(type) {
+		case bool:
+			return true
+		case string:
+			return strings.EqualFold(strings.TrimSpace(enabled), "auto") || strings.EqualFold(strings.TrimSpace(enabled), "true") || strings.EqualFold(strings.TrimSpace(enabled), "false")
+		default:
+			return false
+		}
+	case "ssl.cert", "ssl.key", "ssl.letsencrypt.email", "ssl.letsencrypt.dns.provider":
+		_, ok := value.(string)
+		return ok
+	case "ssl.min_version":
+		version, ok := value.(string)
+		return ok && (strings.EqualFold(strings.TrimSpace(version), "TLS1.2") || strings.EqualFold(strings.TrimSpace(version), "TLS1.3"))
+	case "ssl.letsencrypt.enabled", "ssl.letsencrypt.staging":
+		_, ok := value.(bool)
+		return ok
+	case "ssl.letsencrypt.challenge":
+		challenge, ok := value.(string)
+		return ok && (strings.EqualFold(strings.TrimSpace(challenge), "http-01") || strings.EqualFold(strings.TrimSpace(challenge), "tls-alpn-01") || strings.EqualFold(strings.TrimSpace(challenge), "dns-01"))
+	case "ssl.letsencrypt.domains":
+		items, ok := value.([]any)
+		if !ok {
+			return false
+		}
+		for _, item := range items {
+			if domain, ok := item.(string); !ok || strings.TrimSpace(domain) == "" {
+				return false
+			}
+		}
+		return true
+	case "server.port", "dictd.port", "notify.email.smtp.port", "db.cache.port":
+		if path == "server.port" {
+			_, _, err := ListenerPorts(value)
+			return err == nil
+		}
 		port, ok := value.(int)
 		return ok && port >= 1 && port <= 65535
-	case "server.cache.db":
+	case "web.hsts.max_age":
+		text, ok := value.(string)
+		return ok && validHSTSMaxAge(text)
+	case "web.headers.nel_max_age_seconds":
+		seconds, ok := value.(int)
+		return ok && seconds >= 0 && seconds <= 31536000
+	case "web.reports.rate_limit_per_minute", "web.reports.rate_limit_per_ip_burst":
+		limit, ok := value.(int)
+		return ok && limit >= 1 && limit <= 100000
+	case "security.reports.retention":
+		if days, ok := integerConfigValue(value); ok {
+			return days >= 1 && days <= 2_900_000
+		}
+		text, ok := value.(string)
+		if !ok || !strings.HasSuffix(text, "d") {
+			return false
+		}
+		days, err := strconv.Atoi(strings.TrimSuffix(text, "d"))
+		return err == nil && days >= 1 && days <= 2_900_000
+	case "update.defer":
+		days, ok := value.(int)
+		return ok && days >= 0 && days <= 365
+	case "update.branch":
+		branch, ok := value.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(branch)) {
+		case "stable", "beta", "devel", "daily", "rolling", "dev", "development":
+			return true
+		default:
+			return false
+		}
+	case "update.auto_install":
+		_, ok := value.(bool)
+		return ok
+	case "limit.rate.read.requests", "limit.rate.write.requests", "limit.rate.health.requests", "limit.rate.token_ops.requests", "limit.rate.auth_failures.per_ip", "limit.rate.per_client_max":
+		limit, ok := value.(int)
+		return ok && limit >= 1 && limit <= 1000000
+	case "web.csp.mode":
+		mode, ok := value.(string)
+		return ok && (strings.EqualFold(strings.TrimSpace(mode), "enforce") || strings.EqualFold(strings.TrimSpace(mode), "report-only") || strings.EqualFold(strings.TrimSpace(mode), "off"))
+	case "analytics.provider":
+		kind, ok := value.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(kind)) {
+		case "", "none", "google", "matomo", "piwik", "owa", "fathom", "plausible", "umami", "simple", "cloudflare":
+			return true
+		default:
+			return false
+		}
+	case "analytics.id":
+		text, ok := value.(string)
+		return ok && len(text) <= 256 && !strings.ContainsAny(text, "\r\n\x00")
+	case "analytics.url":
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return ok
+		}
+		parsed, err := url.Parse(text)
+		return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == ""
+	case "privacy.cookies.preferences_enabled", "privacy.cookies.analytics_enabled":
+		_, ok := value.(bool)
+		return ok
+	case "privacy.consent.message", "privacy.consent.message_sold":
+		text, ok := value.(string)
+		return ok && len([]rune(text)) <= 2000
+	case "privacy.consent.policy_version":
+		text, ok := value.(string)
+		if !ok || len(text) < 1 || len(text) > 32 {
+			return false
+		}
+		for _, character := range text {
+			if !isASCIIAlphaNumeric(character) && character != '.' && character != '_' && character != '-' {
+				return false
+			}
+		}
+		return true
+	case "privacy.consent.policy_url":
+		text, ok := value.(string)
+		if !ok {
+			return false
+		}
+		if strings.HasPrefix(text, "/") {
+			return !strings.HasPrefix(text, "//") && !strings.HasPrefix(text, "/\\") && !strings.ContainsAny(text, "\r\n")
+		}
+		parsed, err := url.Parse(text)
+		return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil
+	case "db.cache.pool_size":
+		poolSize, ok := value.(int)
+		return ok && poolSize >= 1 && poolSize <= 10000
+	case "db.cache.db":
 		database, ok := value.(int)
 		return ok && database >= 0
-	case "server.forms.submit_cache_limit":
-		limit, ok := value.(int)
-		return ok && limit >= 0
 	case "server.mode":
 		mode, ok := value.(string)
 		if !ok {
@@ -1368,18 +3001,72 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		default:
 			return false
 		}
-	case "server.database.driver":
+	case "server.address":
+		address, ok := value.(string)
+		if !ok {
+			return false
+		}
+		address = strings.TrimSpace(address)
+		if strings.HasPrefix(address, "[") && strings.HasSuffix(address, "]") {
+			address = strings.TrimSuffix(strings.TrimPrefix(address, "["), "]")
+			if !strings.Contains(address, ":") {
+				return false
+			}
+		} else if strings.HasPrefix(address, "[") || strings.HasSuffix(address, "]") {
+			return false
+		}
+		return net.ParseIP(address) != nil
+	case "server.base_path":
+		text, ok := value.(string)
+		return ok && ValidBaseURL(text)
+	case "db.driver":
 		driver, ok := value.(string)
 		if !ok {
 			return false
 		}
 		switch strings.ToLower(strings.TrimSpace(driver)) {
-		case "sqlite", "sqlite2", "sqlite3", "libsql", "turso", "unsupported":
+		case "sqlite", "sqlite2", "sqlite3", "libsql", "turso", "postgres", "pgsql", "postgresql", "mysql", "mariadb", "mssql", "unsupported":
 			return true
 		default:
 			return false
 		}
-	case "server.cache.type":
+	case "db.host", "db.name", "db.user", "db.password", "db.token", "db.url", "db.tls.ca", "db.tls.cert", "db.tls.key", "db.cache.path":
+		text, ok := value.(string)
+		return ok && len(text) <= 4096 && !strings.ContainsRune(text, '\x00')
+	case "db.port":
+		switch port := value.(type) {
+		case int:
+			return port >= 1 && port <= 65535
+		case string:
+			return strings.TrimSpace(port) == ""
+		default:
+			return false
+		}
+	case "db.tls.mode":
+		mode, ok := value.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(mode)) {
+		case "", "disable", "prefer", "require", "verify-ca", "verify-full":
+			return true
+		default:
+			return false
+		}
+	case "db.pool.max_open":
+		maxOpen, ok := value.(int)
+		return ok && maxOpen >= 1 && maxOpen <= 10000
+	case "db.pool.max_idle":
+		maxIdle, ok := value.(int)
+		return ok && maxIdle >= 0 && maxIdle <= 10000
+	case "db.pool.max_lifetime", "db.pool.max_idle_time", "db.cache.sync_interval", "db.cache.max_age":
+		text, ok := value.(string)
+		if !ok {
+			return false
+		}
+		duration, err := time.ParseDuration(text)
+		return err == nil && duration > 0
+	case "db.cache.type":
 		cacheType, ok := value.(string)
 		if !ok {
 			return false
@@ -1390,7 +3077,7 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		default:
 			return false
 		}
-	case "server.notifications.email.smtp.tls":
+	case "notify.email.smtp.tls.mode":
 		tls, ok := value.(string)
 		if !ok {
 			return false
@@ -1401,12 +3088,81 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		default:
 			return false
 		}
-	case "server.i18n.default_language":
+	case "page.contact.captcha":
+		_, ok := value.(map[string]any)
+		return ok
+	case "page.contact.captcha.provider":
+		provider, ok := value.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(provider)) {
+		case "simple", "recaptcha", "hcaptcha":
+			return true
+		default:
+			return false
+		}
+	case "page.contact.captcha.site_key", "page.contact.captcha.secret_key":
+		text, ok := value.(string)
+		return ok && len(text) <= 1024 && !strings.ContainsAny(text, "\r\n\x00")
+	case "page.contact.success_message":
+		text, ok := value.(string)
+		return ok && len([]rune(text)) <= 2000 && !strings.ContainsAny(text, "\x00")
+	case "branding.theme":
+		text, ok := value.(string)
+		return ok && oneOfFold(text, "dark", "light", "auto")
+	case "branding.accent":
+		text, ok := value.(string)
+		return ok && (text == "" || regexp.MustCompile(`^#[0-9a-fA-F]{6}$`).MatchString(text))
+	case "maps.provider":
+		text, ok := value.(string)
+		return ok && oneOfFold(text, "openstreetmap", "custom", "off")
+	case "scheduler.timezone":
+		text, ok := value.(string)
+		if !ok || text == "Local" {
+			return false
+		}
+		_, err := time.LoadLocation(text)
+		return err == nil
+	case "notify.disk_low.threshold":
+		threshold, ok := integerConfigValue(value)
+		return ok && threshold >= 0 && threshold <= 100
+	case "notify.email.events":
+		return validConfigEnumList(value, "backup_failed", "ssl_expiring", "ssl_renewal_failed", "security_alert", "scheduler_error", "update_installed", "update_failed", "update_staged", "maintenance_entered", "maintenance_recovered", "startup", "shutdown", "backup_complete", "ssl_renewed", "update_available", "ip_blocked")
+	case "compliance.standards":
+		return validConfigEnumList(value, "gdpr", "ccpa", "hipaa", "soc2", "pci_dss", "iso27001", "fedramp", "lgpd", "pipeda", "appi", "pdpa_th", "pdpa_sg")
+	case "seo.title_separator":
+		text, ok := value.(string)
+		return ok && len([]rune(text)) <= 8
+	case "seo.canonical_url":
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return ok
+		}
+		parsed, err := url.Parse(text)
+		return err == nil && strings.EqualFold(parsed.Scheme, "https") && parsed.Hostname() != "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.Opaque == "" && (parsed.Path == "" || parsed.Path == "/")
+	case "seo.twitter.card":
+		text, ok := value.(string)
+		return ok && oneOfFold(text, "summary", "summary_large_image")
+	case "seo.meta_tags":
+		return validSEOMetaTags(value)
+	case "seo.verification.google", "seo.verification.bing", "seo.verification.yandex", "seo.verification.baidu", "seo.verification.pinterest", "seo.verification.facebook":
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return ok
+		}
+		pattern, maximum := seoVerificationPattern(path)
+		return pattern != nil && len(text) <= maximum && pattern.MatchString(text)
+	case "seo.verification.custom":
+		return validSEOVerificationTags(value)
+	case "i18n.available_languages":
+		return validAvailableLanguages(value, defaults)
+	case "i18n.default_language":
 		language, ok := value.(string)
 		if !ok {
 			return false
 		}
-		available, ok := rootDefaultsAt(defaults, "server.i18n.available_languages")
+		available, ok := rootDefaultsAt(defaults, "i18n.available_languages")
 		if !ok {
 			return false
 		}
@@ -1420,9 +3176,490 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 			}
 		}
 		return false
+	case "web.cors":
+		text, ok := value.(string)
+		return ok && validCORSSetting(text)
+	case "proxy.trusted":
+		entries, ok := value.([]any)
+		if !ok {
+			return false
+		}
+		for _, entry := range entries {
+			text, ok := entry.(string)
+			if !ok || !validProxyNetwork(text) {
+				return false
+			}
+		}
+		return true
+	case "proxy.ip_header":
+		header, ok := value.(string)
+		if !ok {
+			return false
+		}
+		return strings.EqualFold(header, "auto") || validHTTPToken(header)
 	default:
+		if strings.HasPrefix(path, "branding.content.") && strings.HasSuffix(path, ".format") {
+			name := strings.TrimSuffix(strings.TrimPrefix(path, "branding.content."), ".format")
+			format, ok := value.(string)
+			if !ok {
+				return false
+			}
+			if name == "header" || name == "footer" {
+				return strings.EqualFold(strings.TrimSpace(format), "html")
+			}
+			return (name == "about" || name == "privacy" || name == "terms") && oneOfFold(format, "md", "html", "txt")
+		}
+		if strings.HasPrefix(path, "ssl.letsencrypt.dns.credentials.") {
+			_, ok := value.(string)
+			return ok
+		}
+		if _, _, secret, webhookField := contactWebhookField(path); webhookField {
+			text, ok := value.(string)
+			if !ok || len(text) > 4096 || strings.ContainsAny(text, "\r\n\x00") {
+				return false
+			}
+			if secret {
+				return true
+			}
+			parsed, err := url.ParseRequestURI(text)
+			return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+		}
+		if strings.HasPrefix(path, "web.csp.directives.") {
+			directive := strings.TrimPrefix(path, "web.csp.directives.")
+			text, ok := value.(string)
+			return ok && validCSPDirective(directive, text)
+		}
 		return true
 	}
+}
+
+func validHSTSValues(values map[string]any) bool {
+	settings := Values(values)
+	if !settings.Bool("web.hsts.preload", false) {
+		return true
+	}
+	if !settings.Bool("web.hsts.include_subdomains", false) {
+		return false
+	}
+	seconds, valid := hstsMaxAgeSeconds(settings.String("web.hsts.max_age", ""))
+	return valid && seconds >= 31536000
+}
+
+func validHSTSMaxAge(value string) bool {
+	_, valid := hstsMaxAgeSeconds(value)
+	return valid
+}
+
+func hstsMaxAgeSeconds(value string) (int64, bool) {
+	if value == "0" {
+		return 0, true
+	}
+	match := regexp.MustCompile(`^([1-9][0-9]*)(s|min|m|h|d|w|mo|month|y)?$`).FindStringSubmatch(strings.ToLower(strings.TrimSpace(value)))
+	if len(match) != 3 {
+		return 0, false
+	}
+	amount, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	secondsPerUnit := map[string]int64{"": 1, "s": 1, "m": 60, "min": 60, "h": 3600, "d": 86400, "w": 604800, "mo": 2592000, "month": 2592000, "y": 31536000}[match[2]]
+	if amount > int64(^uint64(0)>>1)/secondsPerUnit {
+		return 0, false
+	}
+	return amount * secondsPerUnit, true
+}
+
+func validGeoIPCountryCodes(value any) bool {
+	var values []any
+	switch typed := value.(type) {
+	case []any:
+		values = typed
+	case []string:
+		values = make([]any, len(typed))
+		for index := range typed {
+			values[index] = typed[index]
+		}
+	default:
+		return false
+	}
+	seen := make(map[string]bool, len(values))
+	for _, raw := range values {
+		code, ok := raw.(string)
+		if !ok || !validISOCountryCode(code) || seen[code] {
+			return false
+		}
+		seen[code] = true
+	}
+	return true
+}
+
+var (
+	seoMetaNamePattern         = regexp.MustCompile(`^[a-z0-9:_.-]+$`)
+	seoVerificationNamePattern = regexp.MustCompile(`^[A-Za-z0-9_:-]+$`)
+	seoGoogleVerification      = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	seoBingVerification        = regexp.MustCompile(`^[A-F0-9]+$`)
+	seoLowerHexVerification    = regexp.MustCompile(`^[a-f0-9]+$`)
+	seoBaiduVerification       = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
+	seoFacebookVerification    = regexp.MustCompile(`^[a-z0-9]+$`)
+)
+
+func validSEOMetaTags(value any) bool {
+	entries, ok := value.(map[string]any)
+	if !ok || len(entries) > 20 {
+		return false
+	}
+	for name, raw := range entries {
+		if !seoMetaNamePattern.MatchString(name) {
+			return false
+		}
+		if _, ok := raw.(string); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func validConfigEnumList(value any, allowed ...string) bool {
+	items, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	accepted := make(map[string]bool, len(allowed))
+	for _, item := range allowed {
+		accepted[item] = true
+	}
+	for _, item := range items {
+		text, ok := item.(string)
+		if !ok || !accepted[text] {
+			return false
+		}
+	}
+	return true
+}
+
+func seoVerificationPattern(path string) (*regexp.Regexp, int) {
+	switch path {
+	case "seo.verification.google":
+		return seoGoogleVerification, 43
+	case "seo.verification.bing":
+		return seoBingVerification, 32
+	case "seo.verification.yandex", "seo.verification.pinterest":
+		return seoLowerHexVerification, 32
+	case "seo.verification.baidu":
+		return seoBaiduVerification, 32
+	case "seo.verification.facebook":
+		return seoFacebookVerification, 64
+	default:
+		return nil, 0
+	}
+}
+
+func validSEOVerificationTags(value any) bool {
+	items, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range items {
+		fields, ok := item.(map[string]any)
+		if !ok || len(fields) != 2 {
+			return false
+		}
+		name, hasName := fields["name"].(string)
+		property, hasProperty := fields["property"].(string)
+		content, hasContent := fields["content"].(string)
+		if hasName == hasProperty || !hasContent || content == "" || len(content) > 256 {
+			return false
+		}
+		attribute := name
+		if hasProperty {
+			attribute = property
+		}
+		if !seoVerificationNamePattern.MatchString(attribute) {
+			return false
+		}
+	}
+	return true
+}
+
+func validAvailableLanguages(value any, defaults map[string]any) bool {
+	languages, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	seen := make(map[string]bool, len(languages))
+	for _, raw := range languages {
+		language, ok := raw.(string)
+		if !ok || !validConfigLanguageTag(language) {
+			return false
+		}
+		if _, supported := i18n.File(language); !supported {
+			return false
+		}
+		base := strings.ToLower(strings.SplitN(strings.TrimSpace(language), "-", 2)[0])
+		if seen[base] {
+			return false
+		}
+		seen[base] = true
+	}
+	for _, required := range []string{"en", "es", "fr", "de", "it", "ar"} {
+		if !seen[required] {
+			return false
+		}
+	}
+	defaultValue, exists := rootDefaultsAt(defaults, "i18n.available_languages")
+	if !exists {
+		return false
+	}
+	defaultLanguages, ok := defaultValue.([]any)
+	if !ok {
+		return false
+	}
+	for _, raw := range defaultLanguages {
+		language, ok := raw.(string)
+		if !ok {
+			return false
+		}
+		base := strings.ToLower(strings.SplitN(strings.TrimSpace(language), "-", 2)[0])
+		if !seen[base] {
+			return false
+		}
+	}
+	return true
+}
+
+func validISOCountryCode(code string) bool {
+	if len(code) != 2 || code != strings.ToUpper(code) {
+		return false
+	}
+	const codes = " AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
+	return strings.Contains(" "+codes+" ", " "+code+" ")
+}
+
+func validGeoIPPresets(value any) bool {
+	presets, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	for name, codes := range presets {
+		if !geoIPPresetName.MatchString(name) || !validGeoIPCountryCodes(codes) {
+			return false
+		}
+	}
+	return true
+}
+
+var geoIPPresetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+func validBlocklistSources(value any) bool {
+	items, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	seen := map[string]bool{"firehol_level1": true}
+	idPattern := regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	for _, item := range items {
+		fields, ok := item.(map[string]any)
+		if !ok || len(fields) != 5 {
+			return false
+		}
+		for key := range fields {
+			if key != "id" && key != "type" && key != "url" && key != "format" && key != "enabled" {
+				return false
+			}
+		}
+		id, idOK := fields["id"].(string)
+		kind, typeOK := fields["type"].(string)
+		address, urlOK := fields["url"].(string)
+		format, formatOK := fields["format"].(string)
+		enabled, enabledOK := fields["enabled"].(bool)
+		if !idOK || !idPattern.MatchString(id) || seen[id] || !typeOK || (kind != "ip" && kind != "domain") || !urlOK || !formatOK || !enabledOK {
+			return false
+		}
+		if format == "" {
+			format = "auto"
+		}
+		if format != "auto" && format != "plain" && format != "cidr" && format != "hosts" {
+			return false
+		}
+		if (format == "cidr" || format == "hosts") && kind != "ip" {
+			return false
+		}
+		parsed, err := url.Parse(address)
+		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+			return false
+		}
+		seen[id] = true
+		_ = enabled
+	}
+	return true
+}
+
+func validPrefixedToken(token, prefix string) bool {
+	if len(token) != len(prefix)+32 || !strings.HasPrefix(token, prefix) {
+		return false
+	}
+	for _, character := range token[len(prefix):] {
+		if !strings.ContainsRune("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", character) {
+			return false
+		}
+	}
+	return true
+}
+
+func oneOfFold(value string, allowed ...string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, candidate := range allowed {
+		if value == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+func validLogRotation(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, interval := range []string{"never", "daily", "weekly", "monthly", "yearly"} {
+		if value == interval {
+			return true
+		}
+	}
+	validSize := func(size string) bool {
+		return regexp.MustCompile(`^[1-9][0-9]*(mb|gb)$`).MatchString(size)
+	}
+	if validSize(value) {
+		return true
+	}
+	parts := strings.Split(value, ",")
+	if len(parts) != 2 {
+		return false
+	}
+	firstIsInterval := oneOfFold(parts[0], "daily", "weekly", "monthly", "yearly")
+	secondIsInterval := oneOfFold(parts[1], "daily", "weekly", "monthly", "yearly")
+	return firstIsInterval && validSize(strings.TrimSpace(parts[1])) || validSize(strings.TrimSpace(parts[0])) && secondIsInterval
+}
+
+func validLogRetention(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "none" || value == "forever" {
+		return true
+	}
+	return regexp.MustCompile(`^[1-9][0-9]*(d|w|m)?$`).MatchString(value)
+}
+
+func validSyslogAddress(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return true
+	}
+	if strings.HasPrefix(value, "/") {
+		return !strings.ContainsAny(value, "\x00\r\n")
+	}
+	host := value
+	if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+		host = strings.TrimSuffix(strings.TrimPrefix(value, "["), "]")
+		return net.ParseIP(host) != nil
+	}
+	if strings.Contains(value, ":") {
+		var portText string
+		host, portText, _ = net.SplitHostPort(value)
+		port, err := strconv.Atoi(portText)
+		if err != nil || port < 1 || port > 65535 {
+			return false
+		}
+	}
+	if host == "" || strings.ContainsAny(host, " /\\@\x00\r\n") {
+		return false
+	}
+	return true
+}
+
+func validLogBasename(name string) bool {
+	if name == "" || name == "." || name == ".." || len(name) > 64 || filepath.Base(name) != name || strings.HasSuffix(name, ".anchor") {
+		return false
+	}
+	for _, character := range name {
+		if !isASCIIAlphaNumeric(character) && character != '.' && character != '_' && character != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func validCSPDirective(name, value string) bool {
+	switch name {
+	case "default-src", "script-src", "style-src", "img-src", "font-src", "connect-src", "media-src", "worker-src", "manifest-src", "frame-src", "frame-ancestors", "base-uri", "form-action", "object-src":
+	default:
+		return false
+	}
+	return !strings.ContainsAny(value, ";\r\n\x00") && strings.TrimSpace(value) == value
+}
+
+func ValidBaseURL(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "/" {
+		return true
+	}
+	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.ContainsAny(value, "\\?#\r\n") {
+		return false
+	}
+	for _, segment := range strings.Split(value, "/") {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil || decoded == "." || decoded == ".." || strings.ContainsAny(decoded, "/\\?#\r\n") {
+			return false
+		}
+	}
+	return true
+}
+
+func validCORSSetting(value string) bool {
+	if value == "" {
+		return true
+	}
+	entries := strings.Split(value, ",")
+	for _, entry := range entries {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			return false
+		}
+		if entry == "*" {
+			return len(entries) == 1
+		}
+		if strings.EqualFold(entry, "fqdn") || strings.EqualFold(entry, "remote") {
+			continue
+		}
+		origin, err := url.Parse(entry)
+		if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") || origin.Host == "" || strings.Contains(origin.Host, "*") || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func validProxyNetwork(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	if strings.Contains(value, "/") {
+		_, _, err := net.ParseCIDR(value)
+		return err == nil
+	}
+	return net.ParseIP(value) != nil
+}
+
+func validHTTPToken(value string) bool {
+	if len(value) == 0 || len(value) > 64 {
+		return false
+	}
+	for _, character := range value {
+		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' {
+			continue
+		}
+		if !strings.ContainsRune("!#$%&'*+-.^_`|~", character) {
+			return false
+		}
+	}
+	return true
 }
 
 func isEmptyValue(value any) bool {
@@ -1438,7 +3675,35 @@ func isEmptyValue(value any) bool {
 	}
 }
 
+func integerConfigValue(value any) (int, bool) {
+	switch number := value.(type) {
+	case int:
+		return number, true
+	case int64:
+		return int(number), int64(int(number)) == number
+	case uint64:
+		return int(number), uint64(int(number)) == number
+	default:
+		return 0, false
+	}
+}
+
 func rootDefaultsAt(defaults map[string]any, path string) (any, bool) {
+	const dnsCredentialsPrefix = "ssl.letsencrypt.dns.credentials."
+	if strings.HasPrefix(path, dnsCredentialsPrefix) {
+		name := strings.TrimPrefix(path, dnsCredentialsPrefix)
+		if validConfigEnvironmentName(name) {
+			return "", true
+		}
+		return nil, false
+	}
+	const contentPrefix = "branding.content."
+	if strings.HasPrefix(path, contentPrefix) {
+		parts := strings.Split(strings.TrimPrefix(path, contentPrefix), ".")
+		if len(parts) == 3 && parts[1] == "body" && validConfigLanguageTag(parts[2]) && (parts[0] == "header" || parts[0] == "about" || parts[0] == "privacy" || parts[0] == "terms" || parts[0] == "footer") {
+			return "", true
+		}
+	}
 	var current any = defaults
 	for _, part := range strings.Split(path, ".") {
 		mapping, ok := current.(map[string]any)
@@ -1451,6 +3716,58 @@ func rootDefaultsAt(defaults map[string]any, path string) (any, bool) {
 		}
 	}
 	return current, true
+}
+
+func knownConfigPath(path, file string, defaults map[string]any) bool {
+	if path == "ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE" || path == "server.spec_version" || path == "security.encryption_key_version" {
+		return true
+	}
+	if strings.HasPrefix(path, "seo.meta_tags.") {
+		return seoMetaNamePattern.MatchString(strings.TrimPrefix(path, "seo.meta_tags."))
+	}
+	if path == "seo.verification.custom.name" || path == "seo.verification.custom.property" || path == "seo.verification.custom.content" {
+		return true
+	}
+	if _, known := rootDefaultsAt(defaults, path); known || isSecretConfigKey(path, "") {
+		return true
+	}
+	if _, _, _, webhookField := contactWebhookField(path); webhookField {
+		return true
+	}
+	return false
+}
+
+func validConfigLanguageTag(value string) bool {
+	if value == "default" {
+		return true
+	}
+	if value == "" {
+		return false
+	}
+	for _, part := range strings.Split(value, "-") {
+		if len(part) == 0 || len(part) > 8 {
+			return false
+		}
+		for _, character := range part {
+			if !isASCIIAlphaNumeric(character) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validConfigEnvironmentName(name string) bool {
+	if name == "" || strings.Contains(name, ".") {
+		return false
+	}
+	for index, character := range name {
+		if character == '_' || isASCIIAlphaNumeric(character) && (index > 0 || character >= 'A' && character <= 'Z' || character >= 'a' && character <= 'z') {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func compatibleValue(value, expected any) bool {
@@ -1477,6 +3794,39 @@ func compatibleValue(value, expected any) bool {
 	default:
 		return true
 	}
+}
+
+func compatibleConfigValue(path string, value, expected any) bool {
+	if path == "ssl.enabled" {
+		switch value.(type) {
+		case bool, string:
+			return true
+		default:
+			return false
+		}
+	}
+	if path == "security.encryption_key_version" {
+		_, valueOK := integerConfigValue(value)
+		_, expectedOK := integerConfigValue(expected)
+		return valueOK && expectedOK
+	}
+	if path != "branding.content.footer.body" {
+		return compatibleValue(value, expected)
+	}
+	if _, ok := value.(string); ok {
+		return true
+	}
+	values, ok := value.(map[string]any)
+	if ok {
+		for _, item := range values {
+			if _, valid := item.(string); !valid {
+				return false
+			}
+		}
+		return true
+	}
+	stringValues, ok := value.(map[string]string)
+	return ok && stringValues != nil
 }
 
 func merge(dst, src, defaults map[string]any) {
@@ -1523,6 +3873,52 @@ func (v Values) String(path, fallback string) string {
 	return text
 }
 
+// StringMap returns a detached map containing only string values at a dotted path.
+func (v Values) StringMap(path string) map[string]string {
+	value, ok := v.value(path)
+	if !ok {
+		return nil
+	}
+	result := make(map[string]string)
+	switch items := value.(type) {
+	case map[string]string:
+		for key, item := range items {
+			result[key] = item
+		}
+	case map[string]any:
+		for key, item := range items {
+			if text, ok := item.(string); ok {
+				result[key] = text
+			}
+		}
+	default:
+		return nil
+	}
+	return result
+}
+
+// Strings returns a detached string slice at a dotted path or the fallback.
+func (v Values) Strings(path string, fallback []string) []string {
+	value, ok := v.value(path)
+	if !ok {
+		return append([]string(nil), fallback...)
+	}
+	result := make([]string, 0)
+	switch items := value.(type) {
+	case []string:
+		result = append(result, items...)
+	case []any:
+		for _, item := range items {
+			if text, ok := item.(string); ok {
+				result = append(result, text)
+			}
+		}
+	default:
+		return append([]string(nil), fallback...)
+	}
+	return result
+}
+
 // Int returns an integer value at a dotted path or the fallback.
 func (v Values) Int(path string, fallback int) int {
 	value, ok := v.value(path)
@@ -1536,9 +3932,17 @@ func (v Values) Int(path string, fallback int) int {
 		return int(n)
 	case uint64:
 		return int(n)
+	case string:
+		if path == "server.port" {
+			port, _, err := ListenerPorts(n)
+			if err == nil {
+				return port
+			}
+		}
 	default:
 		return fallback
 	}
+	return fallback
 }
 
 // Bool returns a boolean value at a dotted path or the fallback.
@@ -1565,7 +3969,11 @@ func (v Values) OptionalBool(path string) (bool, bool) {
 }
 
 func (v Values) value(path string) (any, bool) {
-	var current any = map[string]any(v)
+	return valueAtPath(map[string]any(v), path)
+}
+
+func valueAtPath(values map[string]any, path string) (any, bool) {
+	var current any = values
 	for _, part := range strings.Split(path, ".") {
 		values, ok := current.(map[string]any)
 		if !ok {

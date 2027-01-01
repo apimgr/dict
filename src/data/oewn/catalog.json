@@ -1,0 +1,25 @@
+[
+  {
+    "key": "oewn-en-2026-31eff7383c1e4e23e795047ee6ffa5299cc21155",
+    "name": "open-en-wordnet-2026",
+    "description": "Open English WordNet definitions, synonyms, and examples",
+    "languages": ["en"],
+    "content_types": ["dictionary", "wordnet", "synonym_network"],
+    "publisher": "Open English WordNet community",
+    "attribution": "Open English WordNet contributors and Princeton WordNet contributors; see LICENSE.md and WNDB_License.txt in the preserved source archive.",
+    "version": "2026-edition (31eff7383c1e4e23e795047ee6ffa5299cc21155)",
+    "license": "CC-BY-4.0; Princeton WordNet 3.1 notice",
+    "license_url": "https://github.com/globalwordnet/english-wordnet/blob/31eff7383c1e4e23e795047ee6ffa5299cc21155/LICENSE.md",
+    "origin": "https://github.com/globalwordnet/english-wordnet/tree/31eff7383c1e4e23e795047ee6ffa5299cc21155",
+    "retrieved": "2026-12-28",
+    "modifications": "none",
+    "format": "oewn-yaml",
+    "archive_media_type": "application/gzip",
+    "data": "oewn/source/english-wordnet-31eff7383c1e4e23e795047ee6ffa5299cc21155.tar.gz",
+    "source_archive": "oewn/source/english-wordnet-31eff7383c1e4e23e795047ee6ffa5299cc21155.tar.gz",
+    "checksums": {
+      "data_sha512": "c409e4ede9b3d6eb72195d0bfe9c207eba0962c9a048090c9aa465ac7f5c62185bd0a50b249ce9a7240f406ce59ea5848b5ce7e940ae6466530c04dfef13c9c1",
+      "source_archive_sha512": "c409e4ede9b3d6eb72195d0bfe9c207eba0962c9a048090c9aa465ac7f5c62185bd0a50b249ce9a7240f406ce59ea5848b5ce7e940ae6466530c04dfef13c9c1"
+    }
+  }
+]

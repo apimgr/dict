@@ -3,6 +3,12 @@
 This file defines only project-specific contracts that `AI.md` does not
 define. It does not waive or weaken any `AI.md` requirement.
 
+## App reset
+
+app_reset: true
+reset_cutoff: 202701010828
+set_by: specification
+
 ## RFC 2229 DICT service
 
 The DICT listener implements RFC 2229 as published at

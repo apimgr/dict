@@ -22,10 +22,28 @@ the basic Docker integration suite. `tests/incus.sh` runs the broader
 systemd/OpenRC service suite when Incus is available. `tests/e2e.sh` runs the
 browser checks on demand.
 
-After an intentional API contract change, run `make api-snapshots` to update
-the committed OpenAPI and GraphQL source snapshots. Routine build and test
-targets generate temporary candidates and fail on snapshot drift without
-rewriting the checkout.
+`make test` checks the OpenAPI and GraphQL snapshots against the registered
+routes and schema; it fails on drift and does not rewrite the checkout. After
+an intentional API contract change, generate review candidates in the
+project-scoped temporary directory:
+
+```sh
+project_tmp="${TMPDIR:-$HOME/.local/tmp}/apimgr/dict"
+mkdir -p "$project_tmp/runs"
+candidate_dir="$(mktemp -d "$project_tmp/runs/api-snapshot-XXXXXX")"
+docker run --rm --name "dict-api-snapshot-$(date +%s)" \
+  -v "$PWD:/app:ro" -v "$project_tmp:$project_tmp" -w /app \
+  -e PROJECT_TMP_DIR="$project_tmp" \
+  -e DICT_API_SNAPSHOT_DIR="$candidate_dir" \
+  casjaysdev/go:latest go test ./src/server \
+  -run '^TestWriteAPISnapshotCandidates$' -count=1
+diff -u src/swagger/openapi.json "$candidate_dir/openapi.json"
+diff -u src/graphql/schema.graphql "$candidate_dir/schema.graphql"
+```
+
+After reviewing a candidate, explicitly copy it to its declared snapshot path
+and rerun `make test`. Remove the exact candidate directory when the review is
+complete.
 
 `tests/database_compatibility.sh` is a separate manual suite, scheduled at
 least quarterly by supported CI providers and run after database driver,

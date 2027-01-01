@@ -32,11 +32,26 @@ read-only tools.
 
 ## Feeds and overlay addresses
 
-The public Atom and RSS feeds are `/feed.xml` and `/rss.xml`. When enabled and
-healthy, the server can expose an app-managed Tor onion service or I2P
-eepsite. Their addresses are included in public discovery only when the
-corresponding `tor.expose` or `i2p.expose` setting is enabled. Tor and I2P
-status and configuration are described in the [configuration guide](configuration.md).
+`/robots.txt` publishes the configured crawl allow and deny rules and an
+absolute `Sitemap:` URL resolved for each request. `/sitemap.xml` is always
+available and lists public HTML pages that those same rules allow; it omits
+API, private, contact, feed, and file routes. If the page count exceeds the
+configured limit, it serves an index that links to `/sitemap-{n}.xml` child
+files. Sitemap URLs use the accepted request host and scheme.
+
+The public Atom and RSS feeds are `/feed.xml` and `/rss.xml`. This corpus has
+no public per-entry permalink and creation timestamp, so both feeds are valid
+but empty; the service does not invent entry history. The configured feed
+title and item limit are described in the [configuration guide](configuration.md).
+Both feeds support `GET`, `HEAD`, ETags, `Last-Modified`, and conditional
+`304 Not Modified` responses. Their absolute self URLs are resolved per
+request.
+
+When enabled and healthy, the server can expose an app-managed Tor onion
+service or I2P eepsite. Their addresses are included in public discovery only
+when the corresponding `tor.publish_address` or `i2p.publish_address` setting is enabled. Tor
+and I2P status and configuration are described in the
+[configuration guide](configuration.md).
 
 ## Other integrations
 

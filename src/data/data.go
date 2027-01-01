@@ -1,9 +1,9 @@
-// Package data embeds the reviewed, unchanged FreeDict distribution files.
+// Package data embeds the reviewed, unchanged lexical source files.
 package data
 
 import "embed"
 
-// Files contains the original dictionary payloads and source archives.
+// Files contains original dictionary payloads, catalogs, and source archives.
 //
-//go:embed freedict/**
+//go:embed freedict/** apertium/** oewn/**
 var Files embed.FS

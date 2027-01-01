@@ -1,9 +1,134 @@
 stages:
+  - lint
   - security
+  - build
+  - test
+  - package
+  - release
+  - docker
 
 variables:
+  PROJECT_NAME: "dict"
+  INTERNAL_NAME: "dict"
+  INTERNAL_ORG: "apimgr"
+  PROJECT_ORG: "apimgr"
   CGO_ENABLED: "0"
   GIT_DEPTH: "0"
+  GOMODCACHE: /usr/local/share/go/pkg/mod
+  GOCACHE: /usr/local/share/go/cache
+  GOOS: linux
+  GOARCH: amd64
+  BUILD_IMAGE: "casjaysdev/go:latest"
+
+lint:
+  stage: lint
+  image: casjaysdev/go:latest
+  script:
+    - go vet ./...
+    - staticcheck ./...
+    - if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
+    - actionlint -color=false -ignore 'label "(ubuntu-latest|docker)" is unknown' .github/workflows/*.yml .gitea/workflows/*.yml .forgejo/workflows/*.yml
+  rules:
+    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+
+build:check:
+  stage: build
+  image: casjaysdev/go:latest
+  script:
+    - go build -buildvcs=false -trimpath -o /dev/null ./src
+    - go build -buildvcs=false -trimpath -o /dev/null ./src/client
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+test:
+  stage: test
+  image: casjaysdev/go:latest
+  script:
+    - |
+      run_root="${TMPDIR:-$HOME/.local/tmp}/apimgr/dict/runs"
+      mkdir -p "$run_root"
+      coverage_dir="$(mktemp -d "$run_root/dict-XXXXXX")"
+      trap 'rm -r -- "$coverage_dir"' EXIT
+      mkdir -p "$coverage_dir/data"
+      TMPDIR="$coverage_dir" go test -v -coverpkg=./... -cover ./... -args -test.gocoverdir="$coverage_dir/data"
+      go tool covdata textfmt -i="$coverage_dir/data" -o="$coverage_dir/coverage.out"
+      coverage="$(go tool cover -func="$coverage_dir/coverage.out" | awk '/^total:/ {gsub("%", "", $3); print int($3)}')"
+      if [ "$coverage" -lt 60 ]; then
+        printf 'coverage %s%% is below the required 60%% threshold\n' "$coverage" >&2
+        exit 1
+      fi
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+
+e2e:
+  stage: test
+  image: casjaysdev/go:latest
+  services:
+    - name: chromedp/headless-shell:stable@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0
+      alias: chrome
+  variables:
+    DICT_E2E_EXECUTION_MODE: direct
+    CHROME_REMOTE_DEBUGGING_ADDRESS: ws://chrome:9222
+    DICT_E2E_ARTIFACT_DIR: binaries/e2e-failures
+  script:
+    - ./tests/e2e.sh
+  artifacts:
+    when: on_failure
+    paths:
+      - binaries/e2e-failures/
+    expire_in: 1 week
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+      allow_failure: true
+
+database-compatibility:
+  stage: test
+  image: casjaysdev/go:latest
+  variables:
+    DICT_TEST_REQUIRED_DRIVERS: sqlite,libsql,postgres,mysql,mariadb,mssql
+    DICT_TEST_SQLITE_URL: ":memory:"
+    DICT_TEST_LIBSQL_URL: http://libsql:8080
+    DICT_TEST_LIBSQL_TOKEN: local-$CI_JOB_ID
+    DICT_TEST_POSTGRES_URL: postgres://postgres@postgres:5432/postgres?sslmode=disable
+    DICT_TEST_MYSQL_URL: mysql://root@mysql:3306/mysql
+    DICT_TEST_MARIADB_URL: mysql://root@mariadb:3306/mysql
+    DICT_TEST_MSSQL_URL: sqlserver://sa:DictCompatA-$CI_JOB_ID-b@mssql:1433?database=master&encrypt=disable
+    SQLD_NODE: primary
+    POSTGRES_HOST_AUTH_METHOD: trust
+    MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+    ACCEPT_EULA: Y
+    MSSQL_PID: Developer
+    MSSQL_SA_PASSWORD: DictCompatA-$CI_JOB_ID-b
+  services:
+    - name: ghcr.io/tursodatabase/libsql-server:latest@sha256:df2fc3d8753aa096b0df0d1f2a16d6009442992f62b2bc6292d96b8a3f5f6de9
+      alias: libsql
+    - name: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+      alias: postgres
+    - name: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+      alias: mysql
+    - name: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+      alias: mariadb
+    - name: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+      alias: mssql
+  script:
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "schedule" ]; then
+        case "$(date -u +'%m-%d')" in
+          01-01|04-01|07-01|10-01) ;;
+          *) printf 'Skipped quarterly database compatibility run today.\n'; exit 0 ;;
+        esac
+      fi
+      ./tests/database_compatibility.sh
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
 
 secret-scan:
   stage: security
@@ -42,6 +167,25 @@ workflow-policy:
           failed=1
         fi
       done
+      files=$(ls .gitlab-ci.yml .gitlab/*.yml 2>/dev/null || true)
+      image_failures=$(awk '
+        function indent(line) { match(line, /^ */); return RLENGTH }
+        function check(reference) {
+          gsub("[^-A-Za-z0-9._/:@$]", "", reference)
+          if (reference != "" && reference != "$BUILD_IMAGE" && reference != "casjaysdev/go:latest" && reference !~ /@sha256:[0-9a-f]+$/) print FILENAME ":" FNR ": " reference
+        }
+        { sub(/[[:space:]]+#.*$/, "") }
+        /^[[:space:]]*$/ { next }
+        block && (indent($0) < block_indent || (indent($0) == block_indent && $0 !~ /^[[:space:]]*- /)) { block = 0 }
+        /^[[:space:]]*(image|services):[[:space:]]*$/ { block = 1; block_indent = indent($0); next }
+        /^[[:space:]]*image:[[:space:]]*[^[:space:]]/ { reference = $0; sub(/^[[:space:]]*image:[[:space:]]*/, "", reference); check(reference); next }
+        block && /^[[:space:]]*(- )?(name|image):[[:space:]]*[^[:space:]]/ { reference = $0; sub(/^[[:space:]]*(- )?(name|image):[[:space:]]*/, "", reference); check(reference); next }
+        block && /^[[:space:]]*- [^[:space:]]+[[:space:]]*$/ { reference = $0; sub(/^[[:space:]]*- /, "", reference); check(reference) }
+      ' $files)
+      if [ -n "$image_failures" ]; then
+        printf 'unpinned GitLab images found:\n%s\n' "$image_failures" >&2
+        failed=1
+      fi
       exit "$failed"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
@@ -67,3 +211,767 @@ vuln-scan:
     - if: '$CI_PIPELINE_SOURCE == "web"'
       exists:
         - go.sum
+
+image-build:
+  stage: security
+  image: docker:28.5.1-cli@sha256:9190b0613792e658a7783cf14b2d5ace5941bb68ede7276922ea36ee457d76ad
+  services:
+    - name: docker:28.5.1-dind@sha256:ea9d20492ca1caaaba78e68453433895d256173c79281756e88b745647fcbcfd
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    DOCKER_BUILDKIT: "1"
+  script:
+    - docker build -t local/scan-target:ci -f docker/Dockerfile .
+    - mkdir -p binaries
+    - docker save local/scan-target:ci -o binaries/image.tar
+  artifacts:
+    paths:
+      - binaries/image.tar
+    expire_in: 1 hour
+  rules:
+    - exists:
+        - docker/Dockerfile
+
+image-scan:
+  stage: security
+  image:
+    name: aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
+    entrypoint: [""]
+  needs: [image-build]
+  script:
+    - trivy image --exit-code 1 --severity CRITICAL,HIGH --input binaries/image.tar
+  rules:
+    - exists:
+        - docker/Dockerfile
+
+release:metadata:
+  stage: build
+  image: casjaysdev/go:latest
+  script:
+    - |
+      set -eu
+      if ! [[ "$CI_COMMIT_TAG" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        printf 'stable release requires a MAJOR.MINOR.PATCH tag with an optional v or V prefix\n' >&2
+        exit 1
+      fi
+      printf 'RELEASE_VERSION=%s\n' "${CI_COMMIT_TAG#[vV]}" > release.env
+  artifacts:
+    reports:
+      dotenv: release.env
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+
+release:build:
+  stage: build
+  image: casjaysdev/go:latest
+  parallel:
+    matrix:
+      - GOOS: linux
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: linux
+        GOARCH: arm64
+        BINARY_EXT: ''
+      - GOOS: darwin
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: darwin
+        GOARCH: arm64
+        BINARY_EXT: ''
+      - GOOS: windows
+        GOARCH: amd64
+        BINARY_EXT: .exe
+      - GOOS: windows
+        GOARCH: arm64
+        BINARY_EXT: .exe
+      - GOOS: freebsd
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: freebsd
+        GOARCH: arm64
+        BINARY_EXT: ''
+  needs:
+    - job: release:metadata
+      artifacts: true
+  script:
+    - |
+      set -eu
+      mkdir -p binaries
+      COMMIT_ID="${CI_COMMIT_SHA:0:7}"
+      BUILD_EPOCH="$(date -u +%s)"
+      if [ -f site.txt ]; then
+        SITE="$(head -n 1 site.txt)"
+      else
+        SITE="${OFFICIAL_SITE:-}"
+      fi
+      case "$SITE" in
+        ''|http://*|https://*) ;;
+        *) printf 'OFFICIAL_SITE must be an http(s) URL\n' >&2; exit 1 ;;
+      esac
+      if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then
+        printf 'OFFICIAL_SITE has characters outside a URL\n' >&2
+        exit 1
+      fi
+      VERSION="$RELEASE_VERSION"
+      LDFLAGS="-s -w -X 'main.Version=${RELEASE_VERSION}' -X 'main.CommitID=${COMMIT_ID}' -X 'main.BuildEpoch=${BUILD_EPOCH}' -X 'main.OfficialSite=${SITE}'"
+      SERVER_LDFLAGS="$LDFLAGS -X 'main.InternalName=${INTERNAL_NAME}' -X 'main.InternalOrg=${INTERNAL_ORG}'"
+      go build -buildvcs=false -trimpath -ldflags "$SERVER_LDFLAGS" -o "binaries/${PROJECT_NAME}-${GOOS}-${GOARCH}${BINARY_EXT}" ./src
+      go build -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "binaries/${PROJECT_NAME}-cli-${GOOS}-${GOARCH}${BINARY_EXT}" ./src/client
+  artifacts:
+    paths:
+      - binaries/${PROJECT_NAME}-${GOOS}-${GOARCH}${BINARY_EXT}
+      - binaries/${PROJECT_NAME}-cli-${GOOS}-${GOARCH}${BINARY_EXT}
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+
+sbom:release:
+  stage: package
+  image: casjaysdev/go:latest
+  needs:
+    - job: release:metadata
+      artifacts: true
+  script:
+    - mkdir -p binaries
+    - cyclonedx-gomod mod -json -output "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+  artifacts:
+    paths:
+      - binaries/${PROJECT_NAME}-*-sbom.cdx.json
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+
+release:assets:
+  stage: package
+  image: casjaysdev/go:latest
+  needs:
+    - job: release:metadata
+      artifacts: true
+    - job: release:build
+      artifacts: true
+    - job: sbom:release
+      artifacts: true
+    - job: test
+      artifacts: false
+  script:
+    - |
+      set -eu
+      printf '%s\n' "$RELEASE_VERSION" > binaries/version.txt
+      tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
+        --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' \
+        --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' \
+        --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' \
+        --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' --exclude='release.env' \
+        -czf "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz" .
+      cd binaries
+      FILES="version.txt ${PROJECT_NAME}-*"
+      sha256sum $FILES > sha256.txt
+      sha512sum $FILES > sha512.txt
+  artifacts:
+    paths:
+      - binaries/
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+
+release:notes:
+  stage: package
+  image: casjaysdev/go:latest
+  script:
+    - |
+      set -eu
+      previous_tag="$(git describe --tags --abbrev=0 "${CI_COMMIT_SHA}^" 2>/dev/null || true)"
+      if [ -n "$previous_tag" ]; then
+        commit_range="${previous_tag}..${CI_COMMIT_SHA}"
+        changes="$(git log --format='%s' "$commit_range" | sed 's/[|]/\\|/g' | paste -sd ';' -)"
+        breaking="$(git log --format='%s%n%b' "$commit_range" | awk 'BEGIN { RS="" } /BREAKING CHANGE:|BREAKING-CHANGE:|^[[:alnum:]_-]+(\\([^)]*\\))?!:/ { gsub(/[|]/, "\\\\|"); gsub(/[[:space:]]+/, " "); printf "%s%s", separator, $0; separator="; " }')"
+        change_label="Changes since ${previous_tag}"
+      else
+        changes="$(git log -1 --format='%s' "$CI_COMMIT_SHA" | sed 's/[|]/\\|/g')"
+        breaking="$(git log -1 --format='%s%n%b' "$CI_COMMIT_SHA" | awk 'BEGIN { RS="" } /BREAKING CHANGE:|BREAKING-CHANGE:|^[[:alnum:]_-]+(\\([^)]*\\))?!:/ { gsub(/[|]/, "\\\\|"); gsub(/[[:space:]]+/, " "); printf "%s%s", separator, $0; separator="; " }')"
+        change_label="Changes in ${CI_COMMIT_SHA}"
+      fi
+      [ -n "$changes" ] || changes="No commit subjects were available."
+      [ -n "$breaking" ] || breaking="None detected in commit messages."
+      printf 'RELEASE_NOTES=%s: %s. Breaking changes: %s.\n' "$change_label" "$changes" "$breaking" > release.env
+      if grep -nE '\$\{|\{\{|\{(project_name|project_org|version)\}' release.env; then
+        printf 'ERROR: release notes contain an unexpanded variable or placeholder.\n' >&2
+        exit 1
+      fi
+  artifacts:
+    reports:
+      dotenv: release.env
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf
+  needs:
+    - job: release:metadata
+      artifacts: true
+    - job: release:assets
+      artifacts: false
+    - job: release:notes
+      artifacts: true
+  script:
+    - printf 'Publishing stable release %s\n' "$CI_COMMIT_TAG"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Release $CI_COMMIT_TAG"
+    description: $RELEASE_NOTES
+    assets:
+      links:
+        - name: "${PROJECT_NAME}-linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-amd64?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-linux-amd64?job=release:assets"
+        - name: "${PROJECT_NAME}-linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-arm64?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-linux-arm64?job=release:assets"
+        - name: "${PROJECT_NAME}-darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-amd64?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-darwin-amd64?job=release:assets"
+        - name: "${PROJECT_NAME}-darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-arm64?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-darwin-arm64?job=release:assets"
+        - name: "${PROJECT_NAME}-windows-amd64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-amd64.exe?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-windows-amd64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-windows-amd64.exe?job=release:assets"
+        - name: "${PROJECT_NAME}-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-arm64.exe?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-windows-arm64.exe?job=release:assets"
+        - name: "${PROJECT_NAME}-freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-freebsd-amd64?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-freebsd-amd64?job=release:assets"
+        - name: "${PROJECT_NAME}-freebsd-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-freebsd-arm64?job=release:assets"
+        - name: "${PROJECT_NAME}-cli-freebsd-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-freebsd-arm64?job=release:assets"
+        - name: "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json?job=release:assets"
+        - name: "${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:assets"
+        - name: "version.txt"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/version.txt?job=release:assets"
+        - name: "sha256.txt"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha256.txt?job=release:assets"
+        - name: "sha512.txt"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha512.txt?job=release:assets"
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+
+release:beta:metadata:
+  stage: build
+  image: $BUILD_IMAGE
+  script:
+    - |
+      set -eu
+      if ! [[ "$CI_COMMIT_TAG" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then
+        printf 'beta release requires a timestamp or MAJOR.MINOR.PATCH tag ending in -beta\n' >&2
+        exit 1
+      fi
+      printf 'RELEASE_VERSION=%s\n' "${CI_COMMIT_TAG#[vV]}" > release.env
+  artifacts:
+    reports:
+      dotenv: release.env
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+
+release:beta:build:
+  stage: build
+  image: $BUILD_IMAGE
+  parallel:
+    matrix:
+      - GOOS: linux
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: linux
+        GOARCH: arm64
+        BINARY_EXT: ''
+      - GOOS: darwin
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: darwin
+        GOARCH: arm64
+        BINARY_EXT: ''
+      - GOOS: windows
+        GOARCH: amd64
+        BINARY_EXT: .exe
+      - GOOS: windows
+        GOARCH: arm64
+        BINARY_EXT: .exe
+      - GOOS: freebsd
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: freebsd
+        GOARCH: arm64
+        BINARY_EXT: ''
+  needs:
+    - job: release:beta:metadata
+      artifacts: true
+  script:
+    - |
+      set -eu
+      mkdir -p binaries
+      VERSION="$RELEASE_VERSION"
+      COMMIT_ID="${CI_COMMIT_SHA:0:7}"
+      BUILD_EPOCH="$(date -u +%s)"
+      if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${OFFICIAL_SITE:-}"; fi
+      case "$SITE" in ''|http://*|https://*) ;; *) printf 'OFFICIAL_SITE must be an http(s) URL\n' >&2; exit 1 ;; esac
+      if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then
+        printf 'OFFICIAL_SITE has characters outside a URL\n' >&2
+        exit 1
+      fi
+      LDFLAGS="-s -w -X 'main.Version=${VERSION}' -X 'main.CommitID=${COMMIT_ID}' -X 'main.BuildEpoch=${BUILD_EPOCH}' -X 'main.OfficialSite=${SITE}'"
+      SERVER_LDFLAGS="$LDFLAGS -X 'main.InternalName=${INTERNAL_NAME}' -X 'main.InternalOrg=${INTERNAL_ORG}'"
+      go build -buildvcs=false -trimpath -ldflags "$SERVER_LDFLAGS" -o "binaries/${PROJECT_NAME}-${GOOS}-${GOARCH}${BINARY_EXT}" ./src
+      go build -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "binaries/${PROJECT_NAME}-cli-${GOOS}-${GOARCH}${BINARY_EXT}" ./src/client
+  artifacts:
+    paths:
+      - binaries/${PROJECT_NAME}-${GOOS}-${GOARCH}${BINARY_EXT}
+      - binaries/${PROJECT_NAME}-cli-${GOOS}-${GOARCH}${BINARY_EXT}
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+
+sbom:beta:
+  stage: package
+  image: $BUILD_IMAGE
+  needs:
+    - job: release:beta:metadata
+      artifacts: true
+  script:
+    - mkdir -p binaries
+    - cyclonedx-gomod mod -json -output "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+  artifacts:
+    paths:
+      - binaries/${PROJECT_NAME}-*-sbom.cdx.json
+    expire_in: never
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+
+release:beta:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf
+  needs:
+    - job: release:beta:metadata
+      artifacts: true
+    - job: release:beta:build
+      artifacts: true
+    - job: sbom:beta
+      artifacts: true
+    - job: test
+      artifacts: false
+    - job: release:notes
+      artifacts: true
+  script:
+    - |
+      set -eu
+      printf '%s\n' "$RELEASE_VERSION" > binaries/version.txt
+      tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
+        --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' \
+        --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' \
+        --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' \
+        --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' --exclude='release.env' \
+        -czf "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz" .
+      cd binaries
+      FILES="version.txt ${PROJECT_NAME}-*"
+      sha256sum $FILES > sha256.txt
+      sha512sum $FILES > sha512.txt
+  artifacts:
+    paths:
+      - binaries/
+    expire_in: never
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Beta $RELEASE_VERSION"
+    description: $RELEASE_NOTES
+    assets:
+      links:
+        - name: "${PROJECT_NAME}-linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-amd64?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-linux-amd64?job=release:beta"
+        - name: "${PROJECT_NAME}-linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-arm64?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-linux-arm64?job=release:beta"
+        - name: "${PROJECT_NAME}-darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-amd64?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-darwin-amd64?job=release:beta"
+        - name: "${PROJECT_NAME}-darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-arm64?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-darwin-arm64?job=release:beta"
+        - name: "${PROJECT_NAME}-windows-amd64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-amd64.exe?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-windows-amd64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-windows-amd64.exe?job=release:beta"
+        - name: "${PROJECT_NAME}-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-arm64.exe?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-windows-arm64.exe?job=release:beta"
+        - name: "${PROJECT_NAME}-freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-freebsd-amd64?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-freebsd-amd64?job=release:beta"
+        - name: "${PROJECT_NAME}-freebsd-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-freebsd-arm64?job=release:beta"
+        - name: "${PROJECT_NAME}-cli-freebsd-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-cli-freebsd-arm64?job=release:beta"
+        - name: "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json?job=release:beta"
+        - name: "${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:beta"
+        - name: version.txt
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/version.txt?job=release:beta"
+        - name: sha256.txt
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha256.txt?job=release:beta"
+        - name: sha512.txt
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha512.txt?job=release:beta"
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+
+release:devel:metadata:
+  stage: build
+  image: $BUILD_IMAGE
+  script:
+    - printf 'RELEASE_VERSION=%s\n' "${CI_COMMIT_SHA:0:7}" > release.env
+  artifacts:
+    reports:
+      dotenv: release.env
+    expire_in: 1 day
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+release:devel:build:
+  stage: build
+  image: $BUILD_IMAGE
+  parallel:
+    matrix:
+      - GOOS: linux
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: linux
+        GOARCH: arm64
+        BINARY_EXT: ''
+      - GOOS: darwin
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: darwin
+        GOARCH: arm64
+        BINARY_EXT: ''
+      - GOOS: windows
+        GOARCH: amd64
+        BINARY_EXT: .exe
+      - GOOS: windows
+        GOARCH: arm64
+        BINARY_EXT: .exe
+      - GOOS: freebsd
+        GOARCH: amd64
+        BINARY_EXT: ''
+      - GOOS: freebsd
+        GOARCH: arm64
+        BINARY_EXT: ''
+  needs:
+    - job: release:devel:metadata
+      artifacts: true
+  script:
+    - |
+      set -eu
+      mkdir -p binaries
+      VERSION="$RELEASE_VERSION"
+      COMMIT_ID="${CI_COMMIT_SHA:0:7}"
+      BUILD_EPOCH="$(date -u +%s)"
+      if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${OFFICIAL_SITE:-}"; fi
+      case "$SITE" in ''|http://*|https://*) ;; *) printf 'OFFICIAL_SITE must be an http(s) URL\n' >&2; exit 1 ;; esac
+      if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then
+        printf 'OFFICIAL_SITE has characters outside a URL\n' >&2
+        exit 1
+      fi
+      LDFLAGS="-s -w -X 'main.Version=${VERSION}' -X 'main.CommitID=${COMMIT_ID}' -X 'main.BuildEpoch=${BUILD_EPOCH}' -X 'main.OfficialSite=${SITE}'"
+      SERVER_LDFLAGS="$LDFLAGS -X 'main.InternalName=${INTERNAL_NAME}' -X 'main.InternalOrg=${INTERNAL_ORG}'"
+      go build -buildvcs=false -trimpath -ldflags "$SERVER_LDFLAGS" -o "binaries/${PROJECT_NAME}-${GOOS}-${GOARCH}${BINARY_EXT}" ./src
+      go build -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "binaries/${PROJECT_NAME}-cli-${GOOS}-${GOARCH}${BINARY_EXT}" ./src/client
+  artifacts:
+    paths:
+      - binaries/${PROJECT_NAME}-${GOOS}-${GOARCH}${BINARY_EXT}
+      - binaries/${PROJECT_NAME}-cli-${GOOS}-${GOARCH}${BINARY_EXT}
+    expire_in: 1 day
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+sbom:devel:
+  stage: package
+  image: $BUILD_IMAGE
+  needs:
+    - job: release:devel:metadata
+      artifacts: true
+  script:
+    - mkdir -p binaries
+    - cyclonedx-gomod mod -json -output "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+  artifacts:
+    paths:
+      - binaries/${PROJECT_NAME}-*-sbom.cdx.json
+    expire_in: 1 day
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+release:devel:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf
+  needs:
+    - job: release:devel:metadata
+      artifacts: true
+    - job: release:devel:build
+      artifacts: true
+    - job: sbom:devel
+      artifacts: true
+    - job: test
+      artifacts: false
+    - job: release:notes
+      artifacts: true
+  before_script:
+    - |
+      set -eu
+      : "${GITLAB_TOKEN:?GITLAB_TOKEN must be set to replace the rolling devel release}"
+      curl --fail --silent --show-error --request DELETE --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/devel" || true
+      curl --fail --silent --show-error --request DELETE --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/devel" || true
+  script:
+    - |
+      set -eu
+      printf '%s\n' "$RELEASE_VERSION" > binaries/version.txt
+      tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
+        --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' \
+        --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' \
+        --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' \
+        --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' --exclude='release.env' \
+        -czf "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz" .
+      cd binaries
+      FILES="version.txt ${PROJECT_NAME}-*"
+      sha256sum $FILES > sha256.txt
+      sha512sum $FILES > sha512.txt
+  artifacts:
+    paths:
+      - binaries/
+    expire_in: 1 day
+  release:
+    tag_name: devel
+    ref: $CI_COMMIT_SHA
+    name: "Devel Build $RELEASE_VERSION"
+    description: $RELEASE_NOTES
+    assets:
+      links:
+        - name: "${PROJECT_NAME}-linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-linux-amd64?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-linux-amd64?job=release:devel"
+        - name: "${PROJECT_NAME}-linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-linux-arm64?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-linux-arm64?job=release:devel"
+        - name: "${PROJECT_NAME}-darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-darwin-amd64?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-darwin-amd64?job=release:devel"
+        - name: "${PROJECT_NAME}-darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-darwin-arm64?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-darwin-arm64?job=release:devel"
+        - name: "${PROJECT_NAME}-windows-amd64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-windows-amd64.exe?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-windows-amd64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-windows-amd64.exe?job=release:devel"
+        - name: "${PROJECT_NAME}-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-windows-arm64.exe?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-windows-arm64.exe?job=release:devel"
+        - name: "${PROJECT_NAME}-freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-freebsd-amd64?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-freebsd-amd64?job=release:devel"
+        - name: "${PROJECT_NAME}-freebsd-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-freebsd-arm64?job=release:devel"
+        - name: "${PROJECT_NAME}-cli-freebsd-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-cli-freebsd-arm64?job=release:devel"
+        - name: "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json?job=release:devel"
+        - name: "${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:devel"
+        - name: version.txt
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/version.txt?job=release:devel"
+        - name: sha256.txt
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/sha256.txt?job=release:devel"
+        - name: sha512.txt
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/binaries/sha512.txt?job=release:devel"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+docker:build:
+  stage: docker
+  image: docker:28.5.1-cli@sha256:9190b0613792e658a7783cf14b2d5ace5941bb68ede7276922ea36ee457d76ad
+  services:
+    - name: docker:28.5.1-dind@sha256:ea9d20492ca1caaaba78e68453433895d256173c79281756e88b745647fcbcfd
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    DOCKER_BUILDKIT: "1"
+  script:
+    - |
+      set -eu
+      VERSION="${CI_COMMIT_SHA:0:7}"
+      MIRROR_TAGS="${CI_COMMIT_SHA:0:7}"
+      set --
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        VERSION="${CI_COMMIT_TAG#[vV]}"
+        if [[ "$CI_COMMIT_TAG" == *-beta ]]; then
+          set -- "$@" -t "$CI_REGISTRY_IMAGE:beta" -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
+          MIRROR_TAGS="beta ${CI_COMMIT_SHA:0:7}"
+        else
+          YYMM="$(date -u +%y%m)"
+          set -- "$@" -t "$CI_REGISTRY_IMAGE:$VERSION" -t "$CI_REGISTRY_IMAGE:latest" -t "$CI_REGISTRY_IMAGE:$YYMM" -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
+          MIRROR_TAGS="$VERSION latest $YYMM ${CI_COMMIT_SHA:0:7}"
+        fi
+      else
+        set -- "$@" -t "$CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
+      fi
+      BUILD_EPOCH="$(date -u +%s)"
+      if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${OFFICIAL_SITE:-}"; fi
+      case "$SITE" in ''|http://*|https://*) ;; *) printf 'OFFICIAL_SITE must be an http(s) URL\n' >&2; exit 1 ;; esac
+      if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then
+        printf 'OFFICIAL_SITE has characters outside a URL\n' >&2
+        exit 1
+      fi
+      BUILD_DATE="$(date -u -d "@$BUILD_EPOCH" +'%Y-%m-%dT%H:%M:%SZ')"
+      printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
+      docker buildx create --name dict-multiarch --use 2>/dev/null || docker buildx use dict-multiarch
+      docker buildx build -f docker/Dockerfile --platform linux/amd64,linux/arm64 \
+        --build-arg VERSION="$VERSION" --build-arg COMMIT_ID="${CI_COMMIT_SHA:0:7}" \
+        --build-arg OFFICIAL_SITE="$SITE" --build-arg INTERNAL_NAME="$INTERNAL_NAME" --build-arg INTERNAL_ORG="$PROJECT_ORG" \
+        --build-arg BUILD_EPOCH="$BUILD_EPOCH" --build-arg BUILD_DATE="$BUILD_DATE" \
+        --label "org.opencontainers.image.vendor=${PROJECT_ORG}" \
+        --label "org.opencontainers.image.authors=${PROJECT_ORG}" \
+        --label "org.opencontainers.image.title=${PROJECT_NAME}" \
+        --label "org.opencontainers.image.base.name=${PROJECT_NAME}" \
+        --label "org.opencontainers.image.description=${PROJECT_NAME} standard image (alpine)" \
+        --label 'org.opencontainers.image.licenses=GPL-3.0-or-later' \
+        --label "org.opencontainers.image.version=${VERSION}" \
+        --label "org.opencontainers.image.created=${BUILD_DATE}" \
+        --label "org.opencontainers.image.revision=${CI_COMMIT_SHA:0:7}" \
+        --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
+        --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
+        --label "org.opencontainers.image.documentation=${DOCS_URL:-${CI_PROJECT_URL}/-/tree/main/docs}" \
+        --label "maintainer=${PROJECT_ORG}" --label "org.opencontainers.image.schema-version=${VERSION}" \
+        --label 'org.opencontainers.image.vcs-type=Git' --label 'com.github.containers.toolbox=false' \
+        "$@" --push .
+      docker pull "$CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
+      ./tests/docker_image.sh "$CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
+      if [ -n "${DOCKER_USERNAME:-}" ]; then
+        : "${DOCKER_TOKEN:?DOCKER_TOKEN is required when DOCKER_USERNAME is set}"
+        DOCKER_REGISTRY="${DOCKER_REGISTRY:-docker.io}"
+        DOCKER_ORG="${DOCKER_ORG:-$DOCKER_USERNAME}"
+        THIRD_PARTY="$(printf '%s' "$DOCKER_REGISTRY/$DOCKER_ORG/$PROJECT_NAME" | tr '[:upper:]' '[:lower:]')"
+        printf '%s' "$DOCKER_TOKEN" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USERNAME" --password-stdin
+        for tag in $MIRROR_TAGS; do
+          docker buildx imagetools create -t "$THIRD_PARTY:$tag" "$CI_REGISTRY_IMAGE:$tag"
+        done
+      fi
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^([0-9]{14}|[vV]?\d+\.\d+\.\d+)-beta$/'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+docker:devel:
+  stage: docker
+  image: docker:28.5.1-cli@sha256:9190b0613792e658a7783cf14b2d5ace5941bb68ede7276922ea36ee457d76ad
+  services:
+    - name: docker:28.5.1-dind@sha256:ea9d20492ca1caaaba78e68453433895d256173c79281756e88b745647fcbcfd
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    DOCKER_BUILDKIT: "1"
+  script:
+    - |
+      set -eu
+      VERSION="${CI_COMMIT_SHA:0:7}"
+      COMMIT_ID="$VERSION"
+      BUILD_EPOCH="$(date -u +%s)"
+      if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${OFFICIAL_SITE:-}"; fi
+      case "$SITE" in ''|http://*|https://*) ;; *) printf 'OFFICIAL_SITE must be an http(s) URL\n' >&2; exit 1 ;; esac
+      if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then
+        printf 'OFFICIAL_SITE has characters outside a URL\n' >&2
+        exit 1
+      fi
+      BUILD_DATE="$(date -u -d "@$BUILD_EPOCH" +'%Y-%m-%dT%H:%M:%SZ')"
+      printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
+      docker buildx create --name dict-multiarch --use 2>/dev/null || docker buildx use dict-multiarch
+      docker buildx build -f docker/Dockerfile.dev --platform linux/amd64,linux/arm64 \
+        --build-arg VERSION="$VERSION" --build-arg COMMIT_ID="$COMMIT_ID" \
+        --build-arg OFFICIAL_SITE="$SITE" --build-arg INTERNAL_NAME="$INTERNAL_NAME" --build-arg INTERNAL_ORG="$PROJECT_ORG" \
+        --build-arg BUILD_EPOCH="$BUILD_EPOCH" --build-arg BUILD_DATE="$BUILD_DATE" \
+        --label "org.opencontainers.image.vendor=${PROJECT_ORG}" \
+        --label "org.opencontainers.image.authors=${PROJECT_ORG}" \
+        --label "org.opencontainers.image.title=${PROJECT_NAME}" \
+        --label "org.opencontainers.image.base.name=${PROJECT_NAME}" \
+        --label "org.opencontainers.image.description=${PROJECT_NAME} development image (alpine, debug mode)" \
+        --label 'org.opencontainers.image.licenses=GPL-3.0-or-later' \
+        --label "org.opencontainers.image.created=${BUILD_DATE}" \
+        --label "org.opencontainers.image.revision=${COMMIT_ID}" \
+        --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
+        --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
+        --label "org.opencontainers.image.documentation=${DOCS_URL:-${CI_PROJECT_URL}/-/tree/main/docs}" \
+        --label "maintainer=${PROJECT_ORG}" --label "org.opencontainers.image.schema-version=${VERSION}" \
+        --label 'org.opencontainers.image.vcs-type=Git' --label 'com.github.containers.toolbox=false' \
+        -t "$CI_REGISTRY_IMAGE:devel" --push .
+      docker pull "$CI_REGISTRY_IMAGE:devel"
+      ./tests/docker_image.sh "$CI_REGISTRY_IMAGE:devel"
+      if [ -n "${DOCKER_USERNAME:-}" ]; then
+        : "${DOCKER_TOKEN:?DOCKER_TOKEN is required when DOCKER_USERNAME is set}"
+        DOCKER_REGISTRY="${DOCKER_REGISTRY:-docker.io}"
+        DOCKER_ORG="${DOCKER_ORG:-$DOCKER_USERNAME}"
+        THIRD_PARTY="$(printf '%s' "$DOCKER_REGISTRY/$DOCKER_ORG/$PROJECT_NAME" | tr '[:upper:]' '[:lower:]')"
+        printf '%s' "$DOCKER_TOKEN" | docker login "$DOCKER_REGISTRY" --username "$DOCKER_USERNAME" --password-stdin
+        docker buildx imagetools create -t "$THIRD_PARTY:devel" "$CI_REGISTRY_IMAGE:devel"
+      fi
+  rules:
+    - if: '$CI_COMMIT_TAG'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET != "image"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "image"'
+    - if: '$CI_COMMIT_BRANCH == "main"'

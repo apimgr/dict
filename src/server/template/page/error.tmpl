@@ -1,0 +1,8 @@
+{{define "error-content"}}
+<section class="stack text-center" aria-labelledby="error-title">
+  <h1 class="page-title" id="error-title">{{.StatusCode}}</h1>
+  <p class="page-lead">{{.StatusText}}</p>
+  <p>{{.Error}}</p>
+  <a href="{{.ErrorReturnURL}}" class="btn btn-primary">{{index .T "nav.home"}}</a>
+</section>
+{{end}}

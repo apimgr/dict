@@ -9,12 +9,14 @@ import (
 
 var truthyValues = map[string]bool{
 	"1": true, "y": true, "t": true,
-	"yes": true, "true": true, "on": true, "ok": true,
+	"yes": true, "true": true, "on": true, "ok": true, "okay": true,
 	"enable": true, "enabled": true,
 	"yep": true, "yup": true, "yeah": true,
 	"aye": true, "si": true, "oui": true, "da": true, "hai": true,
 	"affirmative": true, "accept": true, "allow": true, "grant": true,
-	"sure": true, "totally": true,
+	"sure": true, "totally": true, "always": true,
+	"ja": true, "agree": true, "approve": true, "permit": true,
+	"include": true, "active": true, "confirm": true,
 }
 
 var falsyValues = map[string]bool{
@@ -24,7 +26,9 @@ var falsyValues = map[string]bool{
 	"nope": true, "nah": true, "nay": true,
 	"nein": true, "non": true, "niet": true, "iie": true, "lie": true,
 	"negative": true, "reject": true, "block": true, "revoke": true,
-	"deny": true, "never": true, "noway": true,
+	"deny": true, "never": true, "noway": true, "none": true,
+	"nix": true, "nee": true, "disagree": true, "decline": true,
+	"forbid": true, "exclude": true, "inactive": true, "cancel": true,
 }
 
 var warnedBooleanSettings sync.Map

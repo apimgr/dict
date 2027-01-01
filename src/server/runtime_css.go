@@ -35,7 +35,7 @@ func (s *Server) runtimeCSS(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(&rules, "@layer tokens { :root { --toast-duration: %ds; --toast-duration-warning: %ds; }\n", duration, warning)
 	accent := strings.TrimSpace(settings.Accent)
 	if accent != "" && !accentPattern.MatchString(accent) {
-		s.accentWarn.Do(func() { log.Printf("WARN: invalid web.ui.accent value; using built-in accent") })
+		s.accentWarn.Do(func() { log.Printf("WARN: invalid branding.accent value; using built-in accent") })
 		accent = ""
 	}
 	if accent != "" {

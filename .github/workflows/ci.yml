@@ -1,0 +1,235 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      GOMODCACHE: /usr/local/share/go/pkg/mod
+      GOCACHE: /usr/local/share/go/cache
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: go vet ./...
+      - run: staticcheck ./...
+      - run: if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
+      - run: actionlint -color=false -ignore 'label "(ubuntu-latest|docker)" is unknown' .github/workflows/*.yml .gitea/workflows/*.yml .forgejo/workflows/*.yml
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: '0'
+      PROJECT_TMP_DIR: /root/.local/tmp/apimgr/dict
+      GOMODCACHE: /usr/local/share/go/pkg/mod
+      GOCACHE: /usr/local/share/go/cache
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run tests with coverage
+        run: |
+          set -eu
+          mkdir -p "$PROJECT_TMP_DIR/runs" "$GOMODCACHE" "$GOCACHE"
+          covdir=$(mktemp -d "$PROJECT_TMP_DIR/runs/dict-XXXXXX")
+          trap 'rm -r -- "$covdir"' EXIT
+          mkdir -p "$covdir/data"
+          TMPDIR="$covdir" go test -coverpkg=./... -cover ./... -args -test.gocoverdir="$covdir/data"
+          go tool covdata textfmt -i="$covdir/data" -o="$covdir/coverage.out"
+          coverage=$(go tool cover -func="$covdir/coverage.out" | awk '/^total:/ {gsub("%", "", $3); print $3}')
+          awk -v coverage="$coverage" 'BEGIN { if (coverage + 0 < 60) exit 1 }'
+
+  build:
+    if: github.event_name != 'schedule'
+    needs: [lint, test]
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: '0'
+      GOMODCACHE: /usr/local/share/go/pkg/mod
+      GOCACHE: /usr/local/share/go/cache
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: mkdir -p "$GOMODCACHE" "$GOCACHE" && go build -buildvcs=false ./...
+
+  secret-scan:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Determine scan range
+        id: range
+        env:
+          CONTEXT_EVENT_BEFORE: ${{ github.event.before }}
+          CONTEXT_EVENT_AFTER: ${{ github.event.after }}
+          CONTEXT_EVENT_NAME: ${{ github.event_name }}
+          CONTEXT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CONTEXT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=""
+          head=""
+          if [ "$CONTEXT_EVENT_NAME" = push ] && [ "$CONTEXT_EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            base="$CONTEXT_EVENT_BEFORE"
+            head="$CONTEXT_EVENT_AFTER"
+          elif [ "$CONTEXT_EVENT_NAME" = pull_request ]; then
+            base="$CONTEXT_PR_BASE_SHA"
+            head="$CONTEXT_PR_HEAD_SHA"
+          fi
+          printf 'base=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
+      - uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341 # v3.99.0
+        with:
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
+          extra_args: --results=${{ steps.range.outputs.base == '' && 'verified' || 'verified,unknown' }} --exclude-paths=.github/trufflehog-exclude.txt
+
+  workflow-policy:
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Enforce SHA-pinned third-party actions
+        run: |
+          set -eu
+          bad=$(grep -RnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
+          if [ -n "$bad" ]; then
+            printf '%s\n' 'Unpinned third-party actions found:' "$bad" >&2
+            exit 1
+          fi
+          if grep -RnE '^[[:space:]]*pull_request_target:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null; then
+            echo '::error::pull_request_target is forbidden for untrusted workflows' >&2
+            exit 1
+          fi
+
+  vuln-scan:
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      GOMODCACHE: /usr/local/share/go/pkg/mod
+      GOCACHE: /usr/local/share/go/cache
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: mkdir -p "$GOMODCACHE" "$GOCACHE" && govulncheck ./...
+
+  image-scan:
+    runs-on: ubuntu-26.04
+    env:
+      PROJECT_NAME: ${{ github.event.repository.name }}
+      IMAGE_REF: local/${{ github.event.repository.name }}:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image for scanning
+        run: docker build -t "$IMAGE_REF" -f docker/Dockerfile .
+      - name: Check shipped image
+        run: ./tests/docker_image.sh "$IMAGE_REF"
+      - name: Scan shipped image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.70.0 image --exit-code 1 \
+            --severity CRITICAL,HIGH "$IMAGE_REF"
+
+  database-compatibility:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      GOMODCACHE: /usr/local/share/go/pkg/mod
+      GOCACHE: /usr/local/share/go/cache
+      GOFLAGS: -buildvcs=false
+      DICT_TEST_REQUIRED_DRIVERS: sqlite,libsql,postgres,mysql,mariadb,mssql
+      DICT_TEST_SQLITE_URL: ":memory:"
+      DICT_TEST_LIBSQL_URL: http://libsql:8080
+      DICT_TEST_LIBSQL_TOKEN: local-${{ github.run_id }}
+      DICT_TEST_POSTGRES_URL: postgres://postgres@postgres:5432/postgres?sslmode=disable
+      DICT_TEST_MYSQL_URL: mysql://root@mysql:3306/mysql
+      DICT_TEST_MARIADB_URL: mysql://root@mariadb:3306/mysql
+      DICT_TEST_MSSQL_URL: sqlserver://sa:DictCompatA-${{ github.run_id }}b@mssql:1433?database=master&encrypt=disable
+    services:
+      libsql:
+        image: ghcr.io/tursodatabase/libsql-server:latest@sha256:df2fc3d8753aa096b0df0d1f2a16d6009442992f62b2bc6292d96b8a3f5f6de9
+        env:
+          SQLD_NODE: primary
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+      mysql:
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      mariadb:
+        image: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: DictCompatA-${{ github.run_id }}b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run local database compatibility matrix
+        run: ./tests/database_compatibility.sh
+
+  e2e:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run browser E2E suite
+        env:
+          DICT_E2E_ARTIFACT_DIR: ${{ runner.temp }}/dict-e2e-failures
+        run: ./tests/e2e.sh
+      - name: Upload E2E artifacts after failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-failure-artifacts
+          path: ${{ runner.temp }}/dict-e2e-failures/
+          if-no-files-found: ignore
+      - name: Remove E2E artifact staging
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/dict-e2e-failures" ] && [ ! -L "$RUNNER_TEMP/dict-e2e-failures" ]; then
+            rm -r -- "$RUNNER_TEMP/dict-e2e-failures"
+          fi

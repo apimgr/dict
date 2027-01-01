@@ -11,7 +11,7 @@ import (
 )
 
 func AddColorFlag(flags *flag.FlagSet) *string {
-	return flags.String("color", "auto", "Color output: auto, on, off, or any truthy/falsey value")
+	return flags.String("color", "auto", "Color output: auto, on, or off (boolean values are also accepted)")
 }
 
 func ColorEnabled(mode string, output io.Writer, noColor, term string, configured ...*bool) bool {

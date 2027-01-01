@@ -4,7 +4,21 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/apimgr/dict/src/common/i18n"
 )
+
+func localizedHTTPError(w http.ResponseWriter, r *http.Request, key string, status int) {
+	if server := serverFromRequest(r); server != nil && !isAPIPath(r.URL.Path) {
+		server.renderFrontendError(w, r, key, status)
+		return
+	}
+	message := i18n.Resolve(r).Messages[key]
+	if message == "" {
+		message = http.StatusText(status)
+	}
+	http.Error(w, message, status)
+}
 
 // pathSecurity rejects encoded and decoded traversal before routing.
 func pathSecurity(next http.Handler) http.Handler {
@@ -14,8 +28,8 @@ func pathSecurity(next http.Handler) http.Handler {
 		if rawPath == "" {
 			rawPath = original
 		}
-		if strings.Contains(original, "..") || strings.Contains(rawPath, "..") || strings.Contains(strings.ToLower(rawPath), "%2e") {
-			http.Error(w, "bad request", http.StatusBadRequest)
+		if strings.ContainsRune(original, '\x00') || strings.ContainsRune(rawPath, '\x00') || strings.Contains(original, "..") || strings.Contains(rawPath, "..") || strings.Contains(strings.ToLower(rawPath), "%2e") {
+			localizedHTTPError(w, r, "error.invalid_request", http.StatusBadRequest)
 			return
 		}
 		cleaned := path.Clean(original)

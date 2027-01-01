@@ -9,8 +9,10 @@ import (
 	"net"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -53,6 +55,18 @@ type Server struct {
 	Catalog        Catalog
 	CommandTimeout time.Duration
 	MaxResponse    int
+	logMu          sync.RWMutex
+	logEvent       func(ProtocolLogEvent)
+}
+
+type ProtocolLogEvent struct {
+	Stream   string
+	Peer     string
+	Command  string
+	Status   int
+	Outcome  string
+	Reason   string
+	Duration time.Duration
 }
 
 // ServeConn serves one client connection and always closes it on return.
@@ -80,21 +94,32 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn) error {
 		maxResponse = 8 << 20
 	}
 	reader := bufio.NewReaderSize(conn, maxCommandBytes)
-	writer := bufio.NewWriter(conn)
+	statusWriter := &responseStatusWriter{writer: conn, atLineStart: true}
+	writer := bufio.NewWriter(statusWriter)
+	peer := ""
+	if conn.RemoteAddr() != nil {
+		peer = conn.RemoteAddr().String()
+	}
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "CONNECTION", Outcome: "failed", Reason: "deadline_failed"})
 		return fmt.Errorf("set DICT connection deadline: %w", err)
 	}
 	greeting := fmt.Sprintf("220 dict <mime> <%d.%d@localhost>\r\n", time.Now().Unix(), messageID.Add(1))
 	if _, err := fmt.Fprint(writer, greeting); err != nil {
+		s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "CONNECTION", Outcome: "failed", Reason: "greeting_write_failed"})
 		return fmt.Errorf("write DICT greeting: %w", err)
 	}
 	if err := writer.Flush(); err != nil {
+		s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "CONNECTION", Outcome: "failed", Reason: "greeting_write_failed"})
 		return fmt.Errorf("flush DICT greeting: %w", err)
 	}
 
 	state := connectionState{}
 	for {
+		started := time.Now()
+		statusWriter.reset()
 		if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+			s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "CONNECTION", Outcome: "failed", Reason: "deadline_failed"})
 			return fmt.Errorf("refresh DICT connection deadline: %w", err)
 		}
 		line, err := readCommandLine(reader)
@@ -103,50 +128,82 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn) error {
 		}
 		if err != nil {
 			if errors.Is(err, errTooLong) {
-				_ = writeStatus(writer, 501, "Syntax error, command line too long")
-				_ = writer.Flush()
+				if statusErr := writeStatus(writer, 501, "Syntax error, command line too long"); statusErr != nil {
+					return statusErr
+				}
+				if flushErr := writer.Flush(); flushErr != nil {
+					s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
+					return fmt.Errorf("flush DICT oversized-line response: %w", flushErr)
+				}
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "rejected", Reason: "command_line_too_long", Duration: time.Since(started)})
 				return err
+			}
+			if !errors.Is(err, io.EOF) && !strings.Contains(err.Error(), "CRLF") {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "CONNECTION", Outcome: "failed", Reason: "command_read_failed", Duration: time.Since(started)})
+				return fmt.Errorf("read DICT command: %w", err)
 			}
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
 			if statusErr := writeStatus(writer, 501, "Syntax error, illegal command line"); statusErr != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 				return statusErr
 			}
 			if flushErr := writer.Flush(); flushErr != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 				return fmt.Errorf("flush DICT syntax response: %w", flushErr)
 			}
-			if !strings.Contains(err.Error(), "CRLF") {
-				return fmt.Errorf("read DICT command: %w", err)
-			}
+			s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "rejected", Reason: "invalid_command_line", Duration: time.Since(started)})
 			continue
 		}
 		if len(line) == 0 {
 			if err := writeStatus(writer, 501, "Syntax error, empty command"); err != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 				return err
 			}
 			if err := writer.Flush(); err != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 				return fmt.Errorf("flush DICT syntax response: %w", err)
 			}
+			s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "rejected", Reason: "empty_command", Duration: time.Since(started)})
 			continue
 		}
 		command, parseErr := tokenize(line)
 		if parseErr != nil {
 			if err := writeStatus(writer, 501, "Syntax error, illegal parameters"); err != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 				return err
 			}
+			commandName := "UNKNOWN"
+			if parts := strings.Fields(line); len(parts) > 0 {
+				commandName = logCommandName(parts[0])
+			}
+			if err := writer.Flush(); err != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
+				return fmt.Errorf("flush DICT syntax response: %w", err)
+			}
+			s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "rejected", Reason: "invalid_parameters", Duration: time.Since(started)})
 		} else {
+			commandName := logCommandName(command[0])
 			commandCtx, cancel := context.WithTimeout(ctx, timeout)
 			quit, commandErr := s.handle(commandCtx, writer, &state, command, maxResponse)
 			cancel()
 			if commandErr != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "failed", Reason: "command_failed", Duration: time.Since(started)})
 				return commandErr
 			}
 			if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "failed", Reason: "deadline_failed", Duration: time.Since(started)})
 				return fmt.Errorf("set DICT response deadline: %w", err)
 			}
 			if err := writer.Flush(); err != nil {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 				return fmt.Errorf("flush DICT response: %w", err)
+			}
+			if statusWriter.status >= 400 {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "rejected", Reason: "protocol_rejection", Duration: time.Since(started)})
+			} else {
+				s.recordProtocolLog(ProtocolLogEvent{Stream: "access", Peer: peer, Command: commandName, Status: statusWriter.status, Outcome: "completed", Duration: time.Since(started)})
 			}
 			if quit {
 				return nil
@@ -154,9 +211,82 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn) error {
 			continue
 		}
 		if err := writer.Flush(); err != nil {
+			s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "failed", Reason: "response_write_failed", Duration: time.Since(started)})
 			return fmt.Errorf("flush DICT syntax response: %w", err)
 		}
+		s.recordProtocolLog(ProtocolLogEvent{Stream: "error", Peer: peer, Command: "UNKNOWN", Status: statusWriter.status, Outcome: "rejected", Reason: "invalid_parameters", Duration: time.Since(started)})
 	}
+}
+
+func (s *Server) recordProtocolLog(event ProtocolLogEvent) {
+	if s == nil {
+		return
+	}
+	s.logMu.RLock()
+	logger := s.logEvent
+	s.logMu.RUnlock()
+	if logger != nil {
+		logger(event)
+	}
+}
+
+func (s *Server) SetLogger(logger func(ProtocolLogEvent)) {
+	if s == nil {
+		return
+	}
+	s.logMu.Lock()
+	s.logEvent = logger
+	s.logMu.Unlock()
+}
+
+func logCommandName(value string) string {
+	name := strings.ToUpper(value)
+	switch name {
+	case "CLIENT", "DEFINE", "HELP", "MATCH", "OPTION", "QUIT", "SHOW", "STATUS":
+		return name
+	default:
+		return "UNKNOWN"
+	}
+}
+
+type responseStatusWriter struct {
+	writer      io.Writer
+	status      int
+	atLineStart bool
+	prefix      [4]byte
+	prefixLen   int
+}
+
+func (writer *responseStatusWriter) reset() {
+	writer.status = 0
+}
+
+func (writer *responseStatusWriter) Write(value []byte) (int, error) {
+	for _, character := range value {
+		if character == '\n' {
+			writer.atLineStart = true
+			writer.prefixLen = 0
+			continue
+		}
+		if !writer.atLineStart {
+			continue
+		}
+		if writer.prefixLen >= len(writer.prefix) {
+			writer.atLineStart = false
+			continue
+		}
+		writer.prefix[writer.prefixLen] = character
+		writer.prefixLen++
+		if writer.prefixLen == len(writer.prefix) {
+			if writer.prefix[3] == ' ' || writer.prefix[3] == '-' {
+				if writer.prefix[0] >= '0' && writer.prefix[0] <= '9' && writer.prefix[1] >= '0' && writer.prefix[1] <= '9' && writer.prefix[2] >= '0' && writer.prefix[2] <= '9' {
+					writer.status = int(writer.prefix[0]-'0')*100 + int(writer.prefix[1]-'0')*10 + int(writer.prefix[2]-'0')
+				}
+			}
+			writer.atLineStart = false
+		}
+	}
+	return writer.writer.Write(value)
 }
 
 type connectionState struct {
@@ -191,17 +321,12 @@ func (s *Server) handle(ctx context.Context, w *bufio.Writer, state *connectionS
 		if len(params) != 0 {
 			return false, writeStatus(w, 501, "Syntax error, illegal parameters")
 		}
-		return false, writeStatus(w, 210, fmt.Sprintf("Server ready; %d dictionaries available", len(s.Catalog.Databases())))
+		return false, writeStatus(w, 210, fmt.Sprintf("Server ready; %d dictionaries available", len(s.Catalog.Databases())+2))
 	case "HELP":
 		if len(params) != 0 {
 			return false, writeStatus(w, 501, "Syntax error, illegal parameters")
 		}
-		lines := []string{
-			"RFC 2229 DICT commands: DEFINE, MATCH, SHOW DB, SHOW STRAT,",
-			"SHOW INFO, SHOW SERVER, CLIENT, STATUS, HELP, OPTION MIME, QUIT.",
-			"Supported matching strategies: exact, prefix, substring, suffix, re, soundex, lev.",
-		}
-		return false, writeText(w, state.mime, 113, "help text follows", lines, 250, "ok", maxResponse)
+		return false, writeText(w, state.mime, 113, "help text follows", serverDisclosureLines(s.Catalog), 250, "ok", maxResponse)
 	case "OPTION":
 		if len(params) != 1 || !strings.EqualFold(params[0], "MIME") {
 			return false, writeStatus(w, 501, "Syntax error, illegal parameters")
@@ -224,9 +349,6 @@ func (s *Server) show(ctx context.Context, w *bufio.Writer, state *connectionSta
 	subcommand := strings.ToUpper(params[0])
 	if (subcommand == "DB" || subcommand == "DATABASES") && len(params) == 1 {
 		databases := s.Catalog.Databases()
-		if len(databases) == 0 {
-			return false, writeStatus(w, 554, "No databases present")
-		}
 		lines := make([]string, 0, len(databases)+2)
 		lines = append(lines, "dict first matching database", "all all available databases")
 		for _, db := range databases {
@@ -261,9 +383,18 @@ func (s *Server) show(ctx context.Context, w *bufio.Writer, state *connectionSta
 		return false, writeText(w, state.mime, 112, "database information follows", strings.Split(db.Info(), "\n"), 250, "ok", maxResponse)
 	}
 	if subcommand == "SERVER" && len(params) == 1 {
-		return false, writeText(w, state.mime, 114, "server information follows", strings.Split(s.Catalog.ServerInfo(), "\n"), 250, "ok", maxResponse)
+		return false, writeText(w, state.mime, 114, "server information follows", serverDisclosureLines(s.Catalog), 250, "ok", maxResponse)
 	}
 	return false, writeStatus(w, 501, "Syntax error, illegal parameters")
+}
+
+func serverDisclosureLines(catalog Catalog) []string {
+	lines := strings.Split(catalog.ServerInfo(), "\n")
+	return append(lines,
+		"RFC 2229 DICT commands: DEFINE, MATCH, SHOW DB, SHOW STRAT,",
+		"SHOW INFO, SHOW SERVER, CLIENT, STATUS, HELP, OPTION MIME, QUIT.",
+		"Supported matching strategies: exact, prefix, substring, suffix, re, soundex, lev.",
+	)
 }
 
 func (s *Server) define(ctx context.Context, w *bufio.Writer, mime bool, database, word string, maxResponse int) error {
@@ -299,7 +430,12 @@ func (s *Server) define(ctx context.Context, w *bufio.Writer, mime bool, databas
 		lines = append(lines, "\x00DEF\x00"+result.entry.Word+"\x00"+result.db.Name()+"\x00"+result.db.Description())
 		lines = append(lines, splitText(result.entry.Text)...)
 	}
-	if responseSize(lines) > maxResponse {
+	responseBytes := statusResponseSize(150, fmt.Sprintf("%d definitions retrieved - definitions follow", len(results))) + statusResponseSize(250, "ok")
+	for _, result := range results {
+		responseBytes += statusResponseSize(151, quoteField(result.entry.Word)+" "+result.db.Name()+" "+quoteField(result.db.Description())+" - text follows")
+		responseBytes += mimeHeaderSize(mime) + bodyResponseSize(splitText(result.entry.Text))
+	}
+	if responseBytes > maxResponse {
 		return writeStatus(w, 420, "Server temporarily unavailable, response exceeds configured limit")
 	}
 	if err := validateTextLines(lines); err != nil {
@@ -323,8 +459,9 @@ func (s *Server) define(ctx context.Context, w *bufio.Writer, mime bool, databas
 }
 
 func (s *Server) match(ctx context.Context, w *bufio.Writer, mime bool, database, strategy, word string, maxResponse int) error {
-	strategy = normalizeStrategy(strategy)
-	if !supportedStrategy(strategy) {
+	var supported bool
+	strategy, supported = NormalizeMatchingStrategy(strategy)
+	if !supported {
 		return writeStatus(w, 551, `Invalid strategy, use "SHOW STRAT" for a list of strategies`)
 	}
 	databases := s.Catalog.Databases()
@@ -352,6 +489,12 @@ func (s *Server) match(ctx context.Context, w *bufio.Writer, mime bool, database
 		return writeStatus(w, 420, "Server temporarily unavailable, response exceeds configured limit")
 	}
 	return writeText(w, mime, 152, fmt.Sprintf("%d matches found - text follows", len(lines)), lines, 250, "ok", maxResponse)
+}
+
+// NormalizeMatchingStrategy normalizes a DICT matching strategy and reports whether it is supported.
+func NormalizeMatchingStrategy(strategy string) (string, bool) {
+	normalized := normalizeStrategy(strategy)
+	return normalized, supportedStrategy(normalized)
 }
 
 func selectDatabases(databases []Database, name string) ([]Database, bool, bool) {
@@ -399,7 +542,7 @@ func normalizeStrategy(strategy string) string {
 
 func writeText(w *bufio.Writer, mime bool, code int, preamble string, lines []string, finalCode int, finalText string, maxResponse int) error {
 	lines = cleanTextLines(lines)
-	if responseSize(lines) > maxResponse || validateTextLines(lines) != nil {
+	if textResponseSize(mime, code, preamble, lines, finalCode, finalText) > maxResponse || validateTextLines(lines) != nil {
 		return writeStatus(w, 420, "Server temporarily unavailable, response exceeds configured limit")
 	}
 	if err := writeStatus(w, code, preamble); err != nil {
@@ -479,6 +622,36 @@ func responseSize(lines []string) int {
 	return total
 }
 
+func textResponseSize(mime bool, code int, preamble string, lines []string, finalCode int, finalText string) int {
+	return statusResponseSize(code, preamble) + mimeHeaderSize(mime) + bodyResponseSize(lines) + statusResponseSize(finalCode, finalText)
+}
+
+func statusResponseSize(code int, text string) int {
+	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
+	if text == "" {
+		return len(fmt.Sprintf("%03d\r\n", code))
+	}
+	return len(fmt.Sprintf("%03d %s\r\n", code, text))
+}
+
+func mimeHeaderSize(mime bool) int {
+	if !mime {
+		return 0
+	}
+	return len("Content-type: text/plain; charset=utf-8\r\nContent-transfer-encoding: 8bit\r\n\r\n")
+}
+
+func bodyResponseSize(lines []string) int {
+	total := len(".\r\n")
+	for _, line := range cleanTextLines(lines) {
+		if strings.HasPrefix(line, ".") {
+			total++
+		}
+		total += len(line) + len("\r\n")
+	}
+	return total
+}
+
 func writeStatus(w *bufio.Writer, code int, text string) error {
 	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
 	if text == "" {
@@ -490,10 +663,17 @@ func writeStatus(w *bufio.Writer, code int, text string) error {
 }
 
 func quoteField(value string) string {
+	value = strings.ToValidUTF8(value, "�")
+	value = strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) {
+			return '�'
+		}
+		return character
+	}, value)
 	if atomRE.MatchString(value) {
 		return value
 	}
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", "\r", "\n", "\n").Replace(value) + `"`
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
 }
 
 func readCommandLine(reader *bufio.Reader) (string, error) {

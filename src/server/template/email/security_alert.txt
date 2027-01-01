@@ -1,0 +1,12 @@
+Subject: {alert_type} security alert - {app_name}
+---
+A security abuse signal was detected.
+Signal: {alert_type}
+IP address: {ip}
+Token hash: {token_hash}
+Request count: {request_count}
+Reason: {reason}
+Duration: {duration}
+
+{app_name} ({fqdn})
+{app_url}

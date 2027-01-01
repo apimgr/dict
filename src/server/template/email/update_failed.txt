@@ -1,0 +1,11 @@
+Subject: Update Failed - {app_name}
+---
+The server update could not be installed.
+Previous version: {previous_version}
+Attempted version: {version}
+Stage: {stage}
+Reason: {reason}
+The previous server version was restored.
+
+{app_name}
+{app_url}

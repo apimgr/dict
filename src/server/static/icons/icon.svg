@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>dict</title>
+  <rect x="36" y="36" width="440" height="440" rx="96" fill="#0f172a"/>
+  <path d="M256 137c-52-28-105-29-158-7v233c53-22 106-21 158 7z" fill="#f8fafc"/>
+  <path d="M256 137c52-28 105-29 158-7v233c-53-22-106-21-158 7z" fill="#dbeafe"/>
+  <path d="M256 137v233" fill="none" stroke="#0ea5e9" stroke-linecap="round" stroke-width="18"/>
+  <path d="M137 185c32-10 62-8 91 5m-91 39c32-10 62-8 91 5m-91 39c32-10 62-8 91 5" fill="none" stroke="#2563eb" stroke-linecap="round" stroke-width="13"/>
+  <path d="M284 190c29-13 59-15 91-5m-91 44c29-13 59-15 91-5m-91 44c29-13 59-15 91-5" fill="none" stroke="#0284c7" stroke-linecap="round" stroke-width="13"/>
+</svg>

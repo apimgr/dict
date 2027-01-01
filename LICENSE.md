@@ -56,6 +56,60 @@ lexicon.
 
 ---
 
+## Embedded Apertium French lexicon
+
+The binary embeds the unchanged `apertium-fra.fra.metadix` source file and
+the original official GitHub codeload archive for Apertium revision
+`90591e9234ccb95e6087f169eac2a793d2ff19d3`. Its upstream `COPYING`,
+`AUTHORS`, README, and other notices remain inside the downloadable source
+archive. `COPYING` is GNU GPL version 3 and grants no later versions.
+Retrieval date: 2026-12-29. Modifications: none. Origin:
+[Apertium French data repository](https://github.com/apertium/apertium-fra/tree/90591e9234ccb95e6087f169eac2a793d2ff19d3).
+The project's MIT license applies to code only and does not relicense the
+lexicon.
+
+| Source key | Edition and embedded files | Attribution | Data license |
+|------------|----------------------------|-------------|--------------|
+| `apertium-fra-90591e9234ccb95e6087f169eac2a793d2ff19d3` | `apertium-fra.fra.metadix`; `apertium-fra-90591e9234ccb95e6087f169eac2a793d2ff19d3.tar.gz` | Apertium French contributors; see `AUTHORS` in the preserved archive | [GPL-3.0-only](https://www.gnu.org/licenses/gpl-3.0.html) |
+
+---
+
+## Embedded Apertium Arabic lexicon
+
+The binary embeds the unchanged `apertium-ara.ara.dix` source file and the
+original official GitHub codeload archive for Apertium revision
+`e60e50b7dbf59668290c4e63ae3ccb5a374e544c`. Its upstream `COPYING`,
+`AUTHORS`, and other notices remain inside the downloadable source archive.
+`COPYING` is GNU GPL version 3 and grants no later versions. Retrieval date:
+2026-12-29. Modifications: none. Origin:
+[Apertium Arabic data repository](https://github.com/apertium/apertium-ara/tree/e60e50b7dbf59668290c4e63ae3ccb5a374e544c).
+The project's MIT license applies to code only and does not relicense the
+lexicon.
+
+| Source key | Edition and embedded files | Attribution | Data license |
+|------------|----------------------------|-------------|--------------|
+| `apertium-ara-e60e50b7dbf59668290c4e63ae3ccb5a374e544c` | `apertium-ara.ara.dix`; `apertium-ara-e60e50b7dbf59668290c4e63ae3ccb5a374e544c.tar.gz` | Apertium Arabic contributors; see `AUTHORS` in the preserved archive | [GPL-3.0-only](https://www.gnu.org/licenses/gpl-3.0.html) |
+
+---
+
+## Embedded Apertium Spanish lexicon
+
+The binary embeds the unchanged `apertium-spa.spa.metadix` source file and
+the original official GitHub codeload archive for Apertium revision
+`510bbadf2054b9afea324a59850f9d7d813d9de9`. Its upstream `COPYING`,
+`AUTHORS`, README, and other notices remain inside the downloadable source
+archive. `COPYING` grants GNU GPL version 2 or any later version. Retrieval
+date: 2027-01-01. Modifications: none. Origin:
+[Apertium Spanish data repository](https://github.com/apertium/apertium-spa/tree/510bbadf2054b9afea324a59850f9d7d813d9de9).
+The project's MIT license applies to code only and does not relicense the
+lexicon.
+
+| Source key | Edition and embedded files | Attribution | Data license |
+|------------|----------------------------|-------------|--------------|
+| `apertium-spa-510bbadf2054b9afea324a59850f9d7d813d9de9` | `apertium-spa.spa.metadix`; `apertium-spa-510bbadf2054b9afea324a59850f9d7d813d9de9.tar.gz` | Apertium Spanish contributors; see `AUTHORS` in the preserved archive | [GPL-2.0-or-later](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) |
+
+---
+
 ## Embedded Open English WordNet
 
 The binary embeds the unchanged official Open English WordNet source archive
@@ -424,9 +478,12 @@ Applicable license texts:
 |---------|---------|---------|-----------|
 | `github.com/go-chi/chi/v5` | 5.5.0 | MIT | 2015-present Peter Kieltyka |
 | `github.com/graphql-go/graphql` | 0.8.1 | MIT | 2015 Chris Ramón |
+| `github.com/oschwald/maxminddb-golang` | 1.13.1 | Apache-2.0 | MaxMind, Inc. and contributors |
 | GraphiQL static explorer (`graphiql.min.js`, `graphiql.min.css`) | 1.9.9 | MIT | 2021 GraphQL Contributors |
 | React browser runtime (`react.production.min.js`, `react-dom.production.min.js`) | 18.3.1 | MIT | Facebook, Inc. and its affiliates |
 | Swagger UI static explorer (`swagger-ui-dist`) — `swagger-ui.css`, `swagger-ui-bundle.js`, `swagger-ui-standalone-preset.js`, and bundled license notices | 5.36.0 | Apache-2.0 | SmartBear Software Inc. and contributors |
+| `ip-location-db` ASN and country databases (`origin-asn.mmdb`, `user-country.mmdb`) | GitHub `latest` release | PDDL | ip-location-db contributors |
+| DB-IP city databases (`dbip-city-ipv4.mmdb`, `dbip-city-ipv6.mmdb`) | GitHub `latest` release | CC BY 4.0 | DB-IP |
 
 The libraries' full MIT license texts are available in their upstream
 [chi LICENSE](https://github.com/go-chi/chi/blob/master/LICENSE) and

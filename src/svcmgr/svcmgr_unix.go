@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -38,6 +39,9 @@ func Detect() (Manager, error) {
 }
 
 func controlCommand(manager Manager, action, service string) (string, []string, error) {
+	if !validServiceName(service) {
+		return "", nil, errors.New("invalid service name")
+	}
 	if !actionValid(action) {
 		return "", nil, errors.New("service action must be start, stop, restart, or reload")
 	}
@@ -47,15 +51,23 @@ func controlCommand(manager Manager, action, service string) (string, []string, 
 	case OpenRC:
 		return "rc-service", []string{service, action}, nil
 	case Runit:
+		scanDirectory, err := runitScanDirectory()
+		if err != nil {
+			return "", nil, err
+		}
 		command := map[string]string{"start": "up", "stop": "down", "restart": "restart", "reload": "hup"}[action]
-		return "sv", []string{command, filepath.Join("/etc/service", service)}, nil
+		return "sv", []string{command, filepath.Join(scanDirectory, service)}, nil
 	case S6:
+		scanDirectory, err := s6ScanDirectory()
+		if err != nil {
+			return "", nil, err
+		}
 		option := map[string]string{"start": "-u", "stop": "-d", "restart": "-r", "reload": "-h"}[action]
-		return "s6-svc", []string{option, filepath.Join("/run/service", service)}, nil
+		return "s6-svc", []string{option, filepath.Join(scanDirectory, service)}, nil
 	case SysV:
 		return filepath.Join("/etc/init.d", service), []string{action}, nil
 	case Launchd:
-		target := "system/" + service
+		target := "system/io.github.apimgr." + service
 		if action == "stop" {
 			return "launchctl", []string{"bootout", target}, nil
 		}
@@ -67,7 +79,7 @@ func controlCommand(manager Manager, action, service string) (string, []string, 
 		}
 		return "launchctl", []string{"kickstart", target}, nil
 	case RCD:
-		return filepath.Join("/etc/rc.d", service), []string{action}, nil
+		return filepath.Join("/usr/local/etc/rc.d", service), []string{action}, nil
 	default:
 		return "", nil, ErrUnavailable
 	}
@@ -77,8 +89,20 @@ func exists(path string) bool       { _, err := os.Stat(path); return err == nil
 func available(command string) bool { _, err := exec.LookPath(command); return err == nil }
 func processExists(name string) bool {
 	if runtime.GOOS == "linux" {
-		contents, err := os.ReadFile(filepath.Join("/proc/1", "comm"))
-		return err == nil && strings.TrimSpace(string(contents)) == name
+		entries, err := os.ReadDir("/proc")
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			if _, err := strconv.Atoi(entry.Name()); err != nil || !entry.IsDir() {
+				continue
+			}
+			contents, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm"))
+			if err == nil && strings.TrimSpace(string(contents)) == name {
+				return true
+			}
+		}
+		return false
 	}
 	return exec.Command("pgrep", "-x", name).Run() == nil
 }

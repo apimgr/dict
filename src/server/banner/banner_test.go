@@ -7,21 +7,24 @@ import (
 
 func testInfo() ServerBannerInfo {
 	return ServerBannerInfo{
-		AppName:         "dict",
-		Version:         "1.2.3",
-		AppMode:         "production",
-		StartupDatetime: "December 04, 2026 at 18:19:15 EST",
-		URLs:            []string{"https://dict.example.test"},
-		OnionURL:        "http://example.onion",
-		I2PURL:          "http://example.b32.i2p",
-		SMTPAddress:     "127.0.0.1:2525",
+		AppName:          "dict",
+		Version:          "1.2.3",
+		AppMode:          "production",
+		RunningAs:        "dict dict",
+		StartupDatetime:  "December 04, 2026 at 18:19:15 EST",
+		ListeningAddress: "[2001:4860:4860::8888]:8080",
+		URLs:             []string{"https://dict.example.test"},
+		OnionURL:         "http://example.onion",
+		I2PURL:           "http://example.b32.i2p",
+		SMTPAddress:      "127.0.0.1:2525",
 		Labels: Labels{
-			RunningInMode: "Running in mode",
-			Onion:         "Tor",
-			I2P:           "I2P",
-			SMTP:          "SMTP",
-			Listening:     "Listening on",
-			Started:       "Server started on",
+			RunningInMode: "mode",
+			RunningAs:     "running as",
+			SMTP:          "smtp",
+			Listening:     "listening on",
+			Started:       "started on",
+			Token:         "token",
+			ShownOnce:     "(shown once)",
 		},
 	}
 }
@@ -40,14 +43,25 @@ func TestPlainLayoutKeepsOrderedLinesWithoutDecoration(t *testing.T) {
 		}
 	}
 	assertOrdered(t, got, []string{
-		"dict · 1.2.3",
-		"Running in mode: production",
-		"Tor: http://example.onion",
-		"I2P: http://example.b32.i2p",
-		"SMTP: 127.0.0.1:2525",
-		"Listening on https://dict.example.test",
-		"Server started on December 04, 2026 at 18:19:15 EST",
+		"dict: 1.2.3",
+		"mode: production",
+		"running as: dict dict",
+		"listening on: [2001:4860:4860::8888]:8080",
+		"http://example.onion",
+		"http://example.b32.i2p",
+		"smtp: 127.0.0.1:2525",
+		"https://dict.example.test",
+		"started on December 04, 2026 at 18:19:15 EST",
 	})
+}
+
+func TestBannerOmitsUnknownGlobalListenerAddress(t *testing.T) {
+	info := testInfo()
+	info.ListeningAddress = ""
+	got := RenderServerStartupBanner(info, testOptions(100))
+	if strings.Contains(got, "listening on:") || strings.Contains(got, "📡") {
+		t.Fatalf("banner showed a listener address without a known global IP: %q", got)
+	}
 }
 
 func TestNoColorDumbAndDisabledEmojiUsePlainLayout(t *testing.T) {
@@ -119,7 +133,7 @@ func TestMinimalAndCompactLayoutsUseWidthBoundaries(t *testing.T) {
 		if strings.Contains(got, "🚀") || strings.Contains(got, "╭") {
 			t.Errorf("width %d should use undecorated minimal layout", width)
 		}
-		if !strings.Contains(got, "dict · 1.2.3") {
+		if !strings.Contains(got, "dict: 1.2.3") {
 			t.Errorf("width %d lost version header", width)
 		}
 	}
@@ -131,11 +145,11 @@ func TestMinimalAndCompactLayoutsUseWidthBoundaries(t *testing.T) {
 	}
 }
 
-func TestBoxedLayoutSeparatesGroupsAndFitsWidth(t *testing.T) {
+func TestBoxedLayoutHasNoInnerDividersAndFitsWidth(t *testing.T) {
 	options := testOptions(120)
 	got := RenderServerStartupBanner(testInfo(), options)
-	if !strings.HasPrefix(got, "╭") || !strings.Contains(got, "├") {
-		t.Fatalf("expected grouped boxed layout, got %q", got)
+	if !strings.HasPrefix(got, "╭") || strings.Contains(got, "├") {
+		t.Fatalf("expected one box with no inner dividers, got %q", got)
 	}
 	for _, physicalLine := range strings.Split(strings.TrimSuffix(got, "\n"), "\n") {
 		if displayWidth(physicalLine) > options.Width {
@@ -148,7 +162,7 @@ func TestBoxFallsBackWhenLongURLDoesNotFit(t *testing.T) {
 	info := testInfo()
 	info.URLs = []string{"https://" + strings.Repeat("a", 120) + ".example.test"}
 	got := RenderServerStartupBanner(info, testOptions(120))
-	if strings.Contains(got, "╭") || !strings.Contains(got, "📡 Listening on") {
+	if strings.Contains(got, "╭") || !strings.Contains(got, "🌐 https://") {
 		t.Fatalf("long URL should fall back to icon lines, got %q", got)
 	}
 }
@@ -176,7 +190,7 @@ func TestAdminTokenSmallLayoutIsOneUnwrappedBannerLine(t *testing.T) {
 	options := testOptions(32)
 	got := RenderServerStartupBanner(info, options)
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-	want := "token: " + info.AdminToken + " (shown once)"
+	want := info.AdminToken
 	if lines[len(lines)-1] != want {
 		t.Fatalf("small token line = %q, want %q", lines[len(lines)-1], want)
 	}
@@ -210,7 +224,7 @@ func TestBannerFieldsCannotInjectConsoleLines(t *testing.T) {
 	info := testInfo()
 	info.AppName = "dict\nInjected log"
 	got := RenderServerStartupBanner(info, RenderOptions{StdoutIsTTY: false})
-	if strings.Count(got, "\n") != 7 || strings.Contains(got, "\nInjected log") {
+	if strings.Count(got, "\n") != 9 || strings.Contains(got, "\nInjected log") {
 		t.Fatalf("banner accepted a newline in a field: %q", got)
 	}
 }

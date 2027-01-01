@@ -1,0 +1,117 @@
+[
+  {
+    "key": "apertium-eng-70255f5324992ed14922a3cc6d194581cd9145e6",
+    "name": "apertium-eng",
+    "description": "Apertium English morphological lexicon",
+    "languages": ["en"],
+    "content_types": ["morphological_lexicon"],
+    "publisher": "Apertium project and contributors",
+    "attribution": "Apertium English contributors; see AUTHORS in the preserved upstream archive.",
+    "version": "70255f5324992ed14922a3cc6d194581cd9145e6",
+    "license": "GPL-3.0-or-later",
+    "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "origin": "https://github.com/apertium/apertium-eng/tree/70255f5324992ed14922a3cc6d194581cd9145e6",
+    "retrieved": "2026-12-28",
+    "modifications": "none",
+    "format": "apertium-dix",
+    "archive_media_type": "application/gzip",
+    "data": "apertium/apertium-eng.eng.dix",
+    "source_archive": "apertium/source/apertium-eng-70255f5324992ed14922a3cc6d194581cd9145e6.tar.gz",
+    "checksums": {
+      "data_sha512": "753f359289f5823d091bcaa667736fe9d3ee41a0cfa743f94433a07c1b0b0d9cfbcda1c0deadd1489247575a3734132a5fc85d76243c725dadbbd550673111dd",
+      "source_archive_sha512": "abdee34a2d280852837dfa21d0af881b5db0c8dd24821caa37daba0ba1b1c317164bb59b4eae63444545a7427357f90c61fcf3e213f7cbcae07f7a6955a44cd7"
+    }
+  },
+  {
+    "key": "apertium-por-ef7d280f1e16b4ec5727418d04e2f9f9a3e71620",
+    "name": "apertium-por",
+    "description": "Apertium Portuguese monolingual lexicon",
+    "languages": ["pt"],
+    "content_types": ["morphological_lexicon"],
+    "publisher": "Apertium project and contributors",
+    "attribution": "Apertium Portuguese contributors; see AUTHORS in the preserved upstream archive.",
+    "version": "ef7d280f1e16b4ec5727418d04e2f9f9a3e71620",
+    "license": "GPL-3.0-only",
+    "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "origin": "https://github.com/apertium/apertium-por/tree/ef7d280f1e16b4ec5727418d04e2f9f9a3e71620",
+    "retrieved": "2026-12-28",
+    "modifications": "none",
+    "format": "apertium-dix",
+    "archive_media_type": "application/gzip",
+    "data": "apertium/apertium-por.por.dix",
+    "source_archive": "apertium/source/apertium-por-ef7d280f1e16b4ec5727418d04e2f9f9a3e71620.tar.gz",
+    "checksums": {
+      "data_sha512": "39f75dcfda7aa4a8cc26e28efe6020e5fd1904df23a38f4809222c19c6effb9d63c3cc81a1887eaf6544559003a810e600bfb34658f7de2d04728187ad750dc9",
+      "source_archive_sha512": "e2af7b76acee64d80504d21657ae245bf442160a893085ab457f70eee0e3eeade6e8455d4bd62e2ad3ee4d5a9d20e63947851e08957976abeda5bbe83c9ea11c"
+    }
+  },
+  {
+    "key": "apertium-fra-90591e9234ccb95e6087f169eac2a793d2ff19d3",
+    "name": "apertium-fra",
+    "description": "Apertium French morphological lexicon",
+    "languages": ["fr"],
+    "content_types": ["morphological_lexicon"],
+    "publisher": "Apertium project and contributors",
+    "attribution": "Apertium French contributors; see AUTHORS in the preserved upstream archive.",
+    "version": "90591e9234ccb95e6087f169eac2a793d2ff19d3",
+    "license": "GPL-3.0-only",
+    "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "origin": "https://github.com/apertium/apertium-fra/tree/90591e9234ccb95e6087f169eac2a793d2ff19d3",
+    "retrieved": "2026-12-29",
+    "modifications": "none",
+    "format": "apertium-dix",
+    "archive_media_type": "application/gzip",
+    "data": "apertium/apertium-fra.fra.metadix",
+    "source_archive": "apertium/source/apertium-fra-90591e9234ccb95e6087f169eac2a793d2ff19d3.tar.gz",
+    "checksums": {
+      "data_sha512": "adfe732acafb0bce246e0980e35142bc27b6d6a5d794b39e942d0d7b4f763dc5764ef3ad0e39d9277665e79e8d64366e997bfc8b55a3e8e779eb9d61ad6985b8",
+      "source_archive_sha512": "eaeb46fe190449b9c1e903baad0f7b4f653ef37af9366fafff03d7bf4b320e1ae9e07627481efb10909f86e83caa52fc7347094647463d8a0a04984b67cf3455"
+    }
+  },
+  {
+    "key": "apertium-ara-e60e50b7dbf59668290c4e63ae3ccb5a374e544c",
+    "name": "apertium-ara",
+    "description": "Apertium Arabic morphological lexicon",
+    "languages": ["ar"],
+    "content_types": ["morphological_lexicon"],
+    "publisher": "Apertium project and contributors",
+    "attribution": "Apertium Arabic contributors; see AUTHORS in the preserved upstream archive.",
+    "version": "e60e50b7dbf59668290c4e63ae3ccb5a374e544c",
+    "license": "GPL-3.0-only",
+    "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "origin": "https://github.com/apertium/apertium-ara/tree/e60e50b7dbf59668290c4e63ae3ccb5a374e544c",
+    "retrieved": "2026-12-29",
+    "modifications": "none",
+    "format": "apertium-dix",
+    "archive_media_type": "application/gzip",
+    "data": "apertium/apertium-ara.ara.dix",
+    "source_archive": "apertium/source/apertium-ara-e60e50b7dbf59668290c4e63ae3ccb5a374e544c.tar.gz",
+    "checksums": {
+      "data_sha512": "4b23d2b44b6458b6c7653d5fe6305a9996e3b8dd34b736a47a2112e975e0de91882fc0ea9ea4741d47aced9c40968636e7854bff59ca6ec3ae2872adc2807f11",
+      "source_archive_sha512": "f3fac7a0d72b0ac96c49ba49e24c521a14bee27c78f3ba7e524d52dad079ff00408b6cf376c604d1dd2caa50f88522b2dec6a57e29094115ce60f4d28e8b11f3"
+    }
+  },
+  {
+    "key": "apertium-spa-510bbadf2054b9afea324a59850f9d7d813d9de9",
+    "name": "apertium-spa",
+    "description": "Apertium Spanish morphological lexicon",
+    "languages": ["es"],
+    "content_types": ["morphological_lexicon"],
+    "publisher": "Apertium project and contributors",
+    "attribution": "Apertium Spanish contributors; see AUTHORS in the preserved upstream archive.",
+    "version": "510bbadf2054b9afea324a59850f9d7d813d9de9",
+    "license": "GPL-2.0-or-later",
+    "license_url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html",
+    "origin": "https://github.com/apertium/apertium-spa/tree/510bbadf2054b9afea324a59850f9d7d813d9de9",
+    "retrieved": "2027-01-01",
+    "modifications": "none",
+    "format": "apertium-dix",
+    "archive_media_type": "application/gzip",
+    "data": "apertium/apertium-spa.spa.metadix",
+    "source_archive": "apertium/source/apertium-spa-510bbadf2054b9afea324a59850f9d7d813d9de9.tar.gz",
+    "checksums": {
+      "data_sha512": "535091d228a5bb9ed82aa9c79a8653b2b12040d33ff3729dc7ccd9c5c75cb4319768362dabaca5e4f9ecc37138366be079c93158a34a3b2058c3efc84fe60975",
+      "source_archive_sha512": "a12b658c813d022174aa3106c4b07d054f20c3bc8aaafbec6db3d8898e220fc20efcd86ec62eb956065279e3afcdbe74097c9e2400dbdae7771435915d865eef"
+    }
+  }
+]

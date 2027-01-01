@@ -3,13 +3,14 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/apimgr/dict/src/common/i18n"
 )
 
 type serverCandidate struct {
@@ -24,19 +25,23 @@ type discoveredServer struct {
 	attempts []string
 }
 
-func resolveServer(serverFlag string, serverFlagSet bool, configured, officialSite string) (discoveredServer, error) {
+func resolveServer(serverFlag string, serverFlagSet bool, configured, officialSite, locale string) (discoveredServer, error) {
+	return resolveServerWithCache(serverFlag, serverFlagSet, configured, officialSite, locale, responseCacheConfig{})
+}
+
+func resolveServerWithCache(serverFlag string, serverFlagSet bool, configured, officialSite, locale string, cache responseCacheConfig) (discoveredServer, error) {
 	var candidates []serverCandidate
-	if serverFlagSet && strings.TrimSpace(serverFlag) != "" {
+	if serverFlagSet {
 		candidates = append(candidates, serverCandidate{value: serverFlag, source: "--server", explicit: true})
 	}
-	if value := strings.TrimSpace(os.Getenv("DICT_SERVER_PRIMARY")); value != "" {
-		candidates = append(candidates, serverCandidate{value: value, source: "DICT_SERVER_PRIMARY", explicit: true})
+	if value := strings.TrimSpace(os.Getenv("DICT_SERVER_URL")); value != "" {
+		candidates = append(candidates, serverCandidate{value: value, source: "DICT_SERVER_URL", explicit: true})
 	}
 	if value := domainServerURL(os.Getenv("DOMAIN"), os.Getenv("PORT")); value != "" {
 		candidates = append(candidates, serverCandidate{value: value, source: "DOMAIN", explicit: true})
 	}
 	if strings.TrimSpace(configured) != "" {
-		candidates = append(candidates, serverCandidate{value: configured, source: "server.primary"})
+		candidates = append(candidates, serverCandidate{value: configured, source: "server.url"})
 	}
 	if strings.TrimSpace(officialSite) != "" {
 		candidates = append(candidates, serverCandidate{value: officialSite, source: "OfficialSite"})
@@ -44,13 +49,15 @@ func resolveServer(serverFlag string, serverFlagSet bool, configured, officialSi
 	result := discoveredServer{}
 	for _, candidate := range candidates {
 		result.attempts = append(result.attempts, candidate.value)
-		parsed, err := validateServer(candidate.value)
+		parsed, err := validateServer(candidate.value, locale)
 		if err == nil {
-			err = checkAutodiscover(parsed, 5*time.Second)
+			err = checkAutodiscoverWithCache(parsed, 5*time.Second, cache, locale)
 		}
 		if err != nil {
 			if candidate.explicit {
-				return result, fmt.Errorf("server candidate %s %q failed autodiscover check: %w", candidate.source, candidate.value, err)
+				message := i18n.Text(locale, "cli.error.server_candidate")
+				message = strings.NewReplacer("{source}", candidate.source, "{url}", candidate.value, "{reason}", err.Error()).Replace(message)
+				return result, errors.New(message)
 			}
 			continue
 		}
@@ -74,6 +81,12 @@ func domainServerURL(domain, port string) string {
 		domain = "[" + domain + "]"
 	}
 	scheme := "https"
+	ports := strings.Split(port, ",")
+	if len(ports) == 2 {
+		port = strings.TrimSpace(ports[1])
+	} else if len(ports) == 1 {
+		port = strings.TrimSpace(ports[0])
+	}
 	if port == "80" {
 		scheme = "http"
 	}
@@ -83,9 +96,13 @@ func domainServerURL(domain, port string) string {
 	return scheme + "://" + domain
 }
 
-func checkAutodiscover(serverURL *url.URL, timeout time.Duration) error {
+func checkAutodiscover(serverURL *url.URL, timeout time.Duration, locales ...string) error {
+	return checkAutodiscoverWithCache(serverURL, timeout, responseCacheConfig{}, locales...)
+}
+
+func checkAutodiscoverWithCache(serverURL *url.URL, timeout time.Duration, cache responseCacheConfig, locales ...string) error {
 	if serverURL == nil {
-		return errors.New("empty server URL")
+		return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_empty_server"))
 	}
 	requestURL := *serverURL
 	requestURL.Path = strings.TrimRight(serverURL.Path, "/") + "/api/autodiscover"
@@ -93,26 +110,27 @@ func checkAutodiscover(serverURL *url.URL, timeout time.Duration) error {
 	requestURL.Fragment = ""
 	request, err := http.NewRequest(http.MethodGet, requestURL.String(), nil)
 	if err != nil {
-		return fmt.Errorf("create autodiscover request: %w", err)
+		return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_detail", "{action}", "create request", "{detail}", err.Error()))
 	}
 	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Accept-Language", clientRequestLocale(locales))
 	request.Header.Set("User-Agent", projectName+"-cli/"+Version)
 	client := &http.Client{Timeout: timeout, CheckRedirect: func(request *http.Request, via []*http.Request) error {
 		if len(via) > 0 && !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
-			return errors.New("autodiscover redirected to a different host")
+			return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_redirect_host"))
 		}
 		if len(via) >= 3 {
-			return errors.New("too many autodiscover redirects")
+			return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_redirect_limit"))
 		}
 		return nil
 	}}
-	response, err := client.Do(request)
+	response, err := cache.do(client, request, 0, 0)
 	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
+		return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_detail", "{action}", "request", "{detail}", err.Error()))
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("server returned %s", response.Status)
+		return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_status", "{status}", response.Status))
 	}
 	var document struct {
 		OK   bool `json:"ok"`
@@ -121,10 +139,10 @@ func checkAutodiscover(serverURL *url.URL, timeout time.Duration) error {
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&document); err != nil {
-		return fmt.Errorf("invalid discovery document: %w", err)
+		return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_invalid", "{detail}", err.Error()))
 	}
 	if !document.OK || document.Data.Name != projectName {
-		return fmt.Errorf("discovery document is not for %s", projectName)
+		return errors.New(clientDiagnostic(clientRequestLocale(locales), "cli.error.discovery_project", "{project}", projectName))
 	}
 	return nil
 }

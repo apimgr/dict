@@ -15,21 +15,24 @@ import (
 	"time"
 )
 
-// Watch reloads configuration after config or asset files change.
-func (m *Manager) Watch(ctx context.Context, interval time.Duration, onChange func(Values)) {
+// Watch reloads configuration after config or asset files change and reports when its watcher stops.
+func (m *Manager) Watch(ctx context.Context, interval time.Duration, onChange func(Values)) <-chan struct{} {
+	done := make(chan struct{})
 	if interval <= 0 {
 		interval = 500 * time.Millisecond
 	}
 	dropDir, err := resolveDropinDirectory(m.directory)
 	if err != nil {
 		log.Printf("ERROR: resolve configuration drop-ins: %v", err)
-		return
+		close(done)
+		return done
 	}
 	previous, err := fingerprint(m.directory, dropDir)
 	if err != nil {
 		log.Printf("ERROR: fingerprint configuration files: %v", err)
 	}
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -57,6 +60,7 @@ func (m *Manager) Watch(ctx context.Context, interval time.Duration, onChange fu
 			}
 		}
 	}()
+	return done
 }
 
 func fingerprint(directory, dropDir string) (string, error) {

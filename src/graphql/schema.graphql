@@ -1,0 +1,808 @@
+"Public read-only dictionary and server information queries."
+type Query {
+  "Read the localized about page, sources, and attributions."
+  aboutPage(lang: String): AboutPageResult!
+  "Discover this server and its public origins."
+  autodiscover: AutodiscoverResult!
+  "Look up exact definitions for a term."
+  definitions(database: String, limit: Int, order: String, page: Int, sort: String, term: String!): [DefinitionsResultItem!]!
+  "List available dictionaries and their source provenance."
+  dictionaries(contentType: String, language: String, limit: Int, order: String, page: Int, sort: String): [DictionariesResultItem!]!
+  "List available dictionaries and their source provenance."
+  dictionarySource(source: String!): DictionarySourceResult!
+  "Read the public data protection officer contact."
+  dpo: DpoResult!
+  "Retrieve exact dictionary entries by headword."
+  entries(database: String!, headword: String!, limit: Int, order: String, page: Int, sort: String): [EntriesResultItem!]!
+  "Read current server health and service checks."
+  health: HealthResult!
+  "Read localized usage help and API examples."
+  helpPage(lang: String): HelpPageResult!
+  "Read localized homepage content."
+  homepage(lang: String): HomepageResult!
+  "Find dictionary headwords using a matching strategy."
+  matches(database: String, limit: Int, order: String, page: Int, sort: String, strategy: String, term: String!): [MatchesResultItem!]!
+  "Read connection details and available MCP tools."
+  mcpHelp(lang: String): McpHelpResult!
+  "Read localized privacy information."
+  privacyPage(lang: String): PrivacyPageResult!
+  "Read security contacts, reporting channels, and key status."
+  securityOverview: SecurityOverviewResult!
+  "Read the coordinated vulnerability disclosure policy."
+  securityPolicy: SecurityPolicyResult!
+  "Read public security acknowledgments."
+  securityThanks: SecurityThanksResult!
+  "Read localized terms of service."
+  termsPage(lang: String): TermsPageResult!
+  "Read the current API version discovery document."
+  versionedAPIRoot: VersionedAPIRootResult!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResult {
+  "A value within this GraphQL response object."
+  extension: String!
+  "A value within this GraphQL response object."
+  html: String
+  "A value within this GraphQL response object."
+  markdown: String
+  "A value within this GraphQL response object."
+  page: String!
+  "A value within this GraphQL response object."
+  sections: [AboutPageResultSectionsItem!]!
+  "A value within this GraphQL response object."
+  sources: [AboutPageResultSourcesItem!]!
+  "A value within this GraphQL response object."
+  text: String
+  "A value within this GraphQL response object."
+  title: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultSectionsItem {
+  "A value within this GraphQL response object."
+  examples: [AboutPageResultSectionsItemExamplesItem!]!
+  "A value within this GraphQL response object."
+  items: [String!]!
+  "A value within this GraphQL response object."
+  links: [AboutPageResultSectionsItemLinksItem!]!
+  "A value within this GraphQL response object."
+  paragraphs: [String!]!
+  "A value within this GraphQL response object."
+  title: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultSectionsItemExamplesItem {
+  "A value within this GraphQL response object."
+  description: String
+  "A value within this GraphQL response object."
+  request: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultSectionsItemLinksItem {
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultSourcesItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  languages: String!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AutodiscoverResult {
+  "A value within this GraphQL response object."
+  api: AutodiscoverResultApi!
+  "A value within this GraphQL response object."
+  cliMinVersion: String
+  "A value within this GraphQL response object."
+  cliVersions: [AutodiscoverResultCliVersionsEntry!]!
+  "A value within this GraphQL response object."
+  i2p: String
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  onion: String
+  "A value within this GraphQL response object."
+  urls: [String!]!
+  "A value within this GraphQL response object."
+  version: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AutodiscoverResultApi {
+  "A value within this GraphQL response object."
+  currentVersion: String!
+}
+
+type AutodiscoverResultCliVersionsEntry {
+  "A value within this GraphQL response object."
+  key: String!
+  "A value within this GraphQL response object."
+  value: [AutodiscoverResultCliVersionsValueEntry!]!
+}
+
+type AutodiscoverResultCliVersionsValueEntry {
+  "A value within this GraphQL response object."
+  key: String!
+  "A value within this GraphQL response object."
+  value: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type DefinitionsResultItem {
+  "A value within this GraphQL response object."
+  attribution: String!
+  "A value within this GraphQL response object."
+  database: String!
+  "A value within this GraphQL response object."
+  headword: String!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  source: String!
+  "A value within this GraphQL response object."
+  text: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type DictionariesResultItem {
+  "A value within this GraphQL response object."
+  archiveUrl: String!
+  "A value within this GraphQL response object."
+  attribution: String!
+  "A value within this GraphQL response object."
+  contentTypes: [String!]!
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  key: String!
+  "A value within this GraphQL response object."
+  languages: [String!]!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  licenseUrl: String!
+  "A value within this GraphQL response object."
+  modifications: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  origin: String!
+  "A value within this GraphQL response object."
+  publisher: String!
+  "A value within this GraphQL response object."
+  retrieved: String!
+  "A value within this GraphQL response object."
+  version: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type DictionarySourceResult {
+  "A value within this GraphQL response object."
+  archiveUrl: String!
+  "A value within this GraphQL response object."
+  attribution: String!
+  "A value within this GraphQL response object."
+  contentTypes: [String!]!
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  key: String!
+  "A value within this GraphQL response object."
+  languages: [String!]!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  licenseUrl: String!
+  "A value within this GraphQL response object."
+  modifications: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  origin: String!
+  "A value within this GraphQL response object."
+  publisher: String!
+  "A value within this GraphQL response object."
+  retrieved: String!
+  "A value within this GraphQL response object."
+  version: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type DpoResult {
+  "A value within this GraphQL response object."
+  email: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  privacyUrl: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type EntriesResultItem {
+  "A value within this GraphQL response object."
+  attribution: String!
+  "A value within this GraphQL response object."
+  database: String!
+  "A value within this GraphQL response object."
+  headword: String!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  source: String!
+  "A value within this GraphQL response object."
+  text: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResult {
+  "A value within this GraphQL response object."
+  build: HealthResultBuild!
+  "A value within this GraphQL response object."
+  checks: [HealthResultChecksItem!]!
+  "A value within this GraphQL response object."
+  dbLocality: String!
+  "A value within this GraphQL response object."
+  dbType: String!
+  "A value within this GraphQL response object."
+  degradedReasons: [String!]
+  "A value within this GraphQL response object."
+  features: HealthResultFeatures!
+  "A value within this GraphQL response object."
+  goVersion: String!
+  "A value within this GraphQL response object."
+  maintenance: HealthResultMaintenance
+  "A value within this GraphQL response object."
+  mode: String!
+  "A value within this GraphQL response object."
+  pendingRestart: Boolean
+  "A value within this GraphQL response object."
+  project: HealthResultProject!
+  "A value within this GraphQL response object."
+  restartReason: [String!]
+  "A value within this GraphQL response object."
+  stats: [HealthResultStatsItem!]!
+  "A value within this GraphQL response object."
+  status: String!
+  "A value within this GraphQL response object."
+  timestamp: String!
+  "A value within this GraphQL response object."
+  uptime: String!
+  "A value within this GraphQL response object."
+  version: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultBuild {
+  "A value within this GraphQL response object."
+  commit: String!
+  "A value within this GraphQL response object."
+  date: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultChecksItem {
+  "A value within this GraphQL response object."
+  message: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  status: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultFeatures {
+  "A value within this GraphQL response object."
+  cache: HealthResultFeaturesCache!
+  "A value within this GraphQL response object."
+  database: HealthResultFeaturesDatabase
+  "A value within this GraphQL response object."
+  geoip: String!
+  "A value within this GraphQL response object."
+  i2p: HealthResultFeaturesI2p!
+  "A value within this GraphQL response object."
+  tor: HealthResultFeaturesTor!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultFeaturesCache {
+  "A value within this GraphQL response object."
+  fallback: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultFeaturesDatabase {
+  "A value within this GraphQL response object."
+  fallback: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultFeaturesI2p {
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  hostname: String!
+  "A value within this GraphQL response object."
+  provider: String
+  "A value within this GraphQL response object."
+  running: Boolean!
+  "A value within this GraphQL response object."
+  state: String!
+  "A value within this GraphQL response object."
+  status: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultFeaturesTor {
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  hostname: String!
+  "A value within this GraphQL response object."
+  provider: String
+  "A value within this GraphQL response object."
+  running: Boolean!
+  "A value within this GraphQL response object."
+  state: String!
+  "A value within this GraphQL response object."
+  status: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultMaintenance {
+  "A value within this GraphQL response object."
+  message: String!
+  "A value within this GraphQL response object."
+  reason: String!
+  "A value within this GraphQL response object."
+  selfHealing: HealthResultMaintenanceSelfHealing!
+  "A value within this GraphQL response object."
+  since: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultMaintenanceSelfHealing {
+  "A value within this GraphQL response object."
+  attempts: Int!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  exhausted: Boolean!
+  "A value within this GraphQL response object."
+  lastAttempt: String
+  "A value within this GraphQL response object."
+  nextAttempt: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultProject {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  tagline: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HealthResultStatsItem {
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  value: UInt64!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResult {
+  "A value within this GraphQL response object."
+  extension: String!
+  "A value within this GraphQL response object."
+  html: String
+  "A value within this GraphQL response object."
+  markdown: String
+  "A value within this GraphQL response object."
+  page: String!
+  "A value within this GraphQL response object."
+  sections: [HelpPageResultSectionsItem!]!
+  "A value within this GraphQL response object."
+  sources: [HelpPageResultSourcesItem!]!
+  "A value within this GraphQL response object."
+  text: String
+  "A value within this GraphQL response object."
+  title: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultSectionsItem {
+  "A value within this GraphQL response object."
+  examples: [HelpPageResultSectionsItemExamplesItem!]!
+  "A value within this GraphQL response object."
+  items: [String!]!
+  "A value within this GraphQL response object."
+  links: [HelpPageResultSectionsItemLinksItem!]!
+  "A value within this GraphQL response object."
+  paragraphs: [String!]!
+  "A value within this GraphQL response object."
+  title: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultSectionsItemExamplesItem {
+  "A value within this GraphQL response object."
+  description: String
+  "A value within this GraphQL response object."
+  request: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultSectionsItemLinksItem {
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultSourcesItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  languages: String!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HomepageResult {
+  "A value within this GraphQL response object."
+  actions: [HomepageResultActionsItem!]!
+  "A value within this GraphQL response object."
+  badge: HomepageResultBadge
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  leadComponent: String
+  "A value within this GraphQL response object."
+  sections: [HomepageResultSectionsItem!]!
+  "A value within this GraphQL response object."
+  stats: [HomepageResultStatsItem!]!
+  "A value within this GraphQL response object."
+  title: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HomepageResultActionsItem {
+  "A value within this GraphQL response object."
+  id: String!
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  primary: Boolean!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HomepageResultBadge {
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  status: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HomepageResultSectionsItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  id: String!
+  "A value within this GraphQL response object."
+  items: [HomepageResultSectionsItemItemsItem!]
+  "A value within this GraphQL response object."
+  title: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HomepageResultSectionsItemItemsItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  id: String!
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HomepageResultStatsItem {
+  "A value within this GraphQL response object."
+  id: String!
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  value: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type MatchesResultItem {
+  "A value within this GraphQL response object."
+  database: String!
+  "A value within this GraphQL response object."
+  matches: [String!]!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type McpHelpResult {
+  "A value within this GraphQL response object."
+  aliases: [String!]!
+  "A value within this GraphQL response object."
+  auth: McpHelpResultAuth!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  project: String!
+  "A value within this GraphQL response object."
+  tools: [McpHelpResultToolsItem!]!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type McpHelpResultAuth {
+  "A value within this GraphQL response object."
+  scheme: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type McpHelpResultToolsItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  name: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResult {
+  "A value within this GraphQL response object."
+  extension: String!
+  "A value within this GraphQL response object."
+  html: String
+  "A value within this GraphQL response object."
+  markdown: String
+  "A value within this GraphQL response object."
+  page: String!
+  "A value within this GraphQL response object."
+  sections: [PrivacyPageResultSectionsItem!]!
+  "A value within this GraphQL response object."
+  sources: [PrivacyPageResultSourcesItem!]!
+  "A value within this GraphQL response object."
+  text: String
+  "A value within this GraphQL response object."
+  title: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultSectionsItem {
+  "A value within this GraphQL response object."
+  examples: [PrivacyPageResultSectionsItemExamplesItem!]!
+  "A value within this GraphQL response object."
+  items: [String!]!
+  "A value within this GraphQL response object."
+  links: [PrivacyPageResultSectionsItemLinksItem!]!
+  "A value within this GraphQL response object."
+  paragraphs: [String!]!
+  "A value within this GraphQL response object."
+  title: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultSectionsItemExamplesItem {
+  "A value within this GraphQL response object."
+  description: String
+  "A value within this GraphQL response object."
+  request: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultSectionsItemLinksItem {
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultSourcesItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  languages: String!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type SecurityOverviewResult {
+  "A value within this GraphQL response object."
+  contacts: [SecurityOverviewResultContactsItem!]!
+  "A value within this GraphQL response object."
+  expires: String!
+  "A value within this GraphQL response object."
+  pgp: SecurityOverviewResultPgp!
+  "A value within this GraphQL response object."
+  policyUrl: String
+  "A value within this GraphQL response object."
+  reportUrl: String
+  "A value within this GraphQL response object."
+  thanksUrl: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type SecurityOverviewResultContactsItem {
+  "A value within this GraphQL response object."
+  type: String!
+  "A value within this GraphQL response object."
+  value: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type SecurityOverviewResultPgp {
+  "A value within this GraphQL response object."
+  available: Boolean!
+  "A value within this GraphQL response object."
+  fingerprint: String
+  "A value within this GraphQL response object."
+  url: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type SecurityPolicyResult {
+  "A value within this GraphQL response object."
+  policy: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type SecurityThanksResult {
+  "A value within this GraphQL response object."
+  entries: [SecurityThanksResultEntriesItem!]!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type SecurityThanksResultEntriesItem {
+  "A value within this GraphQL response object."
+  credit: String!
+  "A value within this GraphQL response object."
+  date: String!
+  "A value within this GraphQL response object."
+  severity: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResult {
+  "A value within this GraphQL response object."
+  extension: String!
+  "A value within this GraphQL response object."
+  html: String
+  "A value within this GraphQL response object."
+  markdown: String
+  "A value within this GraphQL response object."
+  page: String!
+  "A value within this GraphQL response object."
+  sections: [TermsPageResultSectionsItem!]!
+  "A value within this GraphQL response object."
+  sources: [TermsPageResultSourcesItem!]!
+  "A value within this GraphQL response object."
+  text: String
+  "A value within this GraphQL response object."
+  title: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultSectionsItem {
+  "A value within this GraphQL response object."
+  examples: [TermsPageResultSectionsItemExamplesItem!]!
+  "A value within this GraphQL response object."
+  items: [String!]!
+  "A value within this GraphQL response object."
+  links: [TermsPageResultSectionsItemLinksItem!]!
+  "A value within this GraphQL response object."
+  paragraphs: [String!]!
+  "A value within this GraphQL response object."
+  title: String
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultSectionsItemExamplesItem {
+  "A value within this GraphQL response object."
+  description: String
+  "A value within this GraphQL response object."
+  request: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultSectionsItemLinksItem {
+  "A value within this GraphQL response object."
+  label: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultSourcesItem {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  languages: String!
+  "A value within this GraphQL response object."
+  license: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  url: String!
+}
+
+scalar UInt64
+
+"Structured response data exposed by the read-only GraphQL API."
+type VersionedAPIRootResult {
+  "A value within this GraphQL response object."
+  api: VersionedAPIRootResultApi!
+  "A value within this GraphQL response object."
+  cliMinVersion: String
+  "A value within this GraphQL response object."
+  cliVersions: [VersionedAPIRootResultCliVersionsEntry!]!
+  "A value within this GraphQL response object."
+  i2p: String
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  onion: String
+  "A value within this GraphQL response object."
+  urls: [String!]!
+  "A value within this GraphQL response object."
+  version: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type VersionedAPIRootResultApi {
+  "A value within this GraphQL response object."
+  currentVersion: String!
+}
+
+type VersionedAPIRootResultCliVersionsEntry {
+  "A value within this GraphQL response object."
+  key: String!
+  "A value within this GraphQL response object."
+  value: [VersionedAPIRootResultCliVersionsValueEntry!]!
+}
+
+type VersionedAPIRootResultCliVersionsValueEntry {
+  "A value within this GraphQL response object."
+  key: String!
+  "A value within this GraphQL response object."
+  value: String!
+}
+

@@ -1,11 +1,13 @@
-// Package dictionary adapts the embedded FreeDict dictd files to the server.
+// Package dictionary adapts embedded lexical sources to the server.
 package dictionary
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -16,30 +18,35 @@ import (
 
 	"github.com/apimgr/dict/src/data"
 	"github.com/apimgr/dict/src/dictd"
+	"gopkg.in/yaml.v3"
 )
 
 const maxResults = 1000
 const maxScannedEntries = 500000
+const maxOEWNFileSize = 16 << 20
+const maxOEWNArchiveSize = 64 << 20
 
 // Source describes one independently licensed upstream dictionary.
 type Source struct {
-	Key           string    `json:"key"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	Languages     []string  `json:"languages"`
-	ContentTypes  []string  `json:"content_types"`
-	Publisher     string    `json:"publisher"`
-	Attribution   string    `json:"attribution"`
-	Version       string    `json:"version"`
-	License       string    `json:"license"`
-	LicenseURL    string    `json:"license_url"`
-	Origin        string    `json:"origin"`
-	Retrieved     string    `json:"retrieved"`
-	Modifications string    `json:"modifications"`
-	Index         string    `json:"index"`
-	Data          string    `json:"data"`
-	SourceArchive string    `json:"source_archive"`
-	Checksums     Checksums `json:"checksums"`
+	Key              string    `json:"key"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	Languages        []string  `json:"languages"`
+	ContentTypes     []string  `json:"content_types"`
+	Publisher        string    `json:"publisher"`
+	Attribution      string    `json:"attribution"`
+	Version          string    `json:"version"`
+	License          string    `json:"license"`
+	LicenseURL       string    `json:"license_url"`
+	Origin           string    `json:"origin"`
+	Retrieved        string    `json:"retrieved"`
+	Modifications    string    `json:"modifications"`
+	Index            string    `json:"index"`
+	Data             string    `json:"data"`
+	SourceArchive    string    `json:"source_archive"`
+	Format           string    `json:"format"`
+	ArchiveMediaType string    `json:"archive_media_type"`
+	Checksums        Checksums `json:"checksums"`
 }
 
 // Checksums identify the exact embedded source files using SHA-512.
@@ -53,6 +60,49 @@ type indexEntry struct {
 	word   string
 	offset int
 	size   int
+}
+
+type oewnSense struct {
+	Synset string `yaml:"synset"`
+}
+
+type oewnExample struct {
+	Source string
+	Text   string
+}
+
+func (e *oewnExample) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		e.Text = node.Value
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("open English WordNet example must be text or a source/text mapping")
+	}
+	var value struct {
+		Source string `yaml:"source"`
+		Text   string `yaml:"text"`
+	}
+	if err := node.Decode(&value); err != nil {
+		return err
+	}
+	if strings.TrimSpace(value.Text) == "" {
+		return errors.New("open English WordNet sourced example has no text")
+	}
+	e.Source = value.Source
+	e.Text = value.Text
+	return nil
+}
+
+type oewnEntryPart struct {
+	Senses []oewnSense `yaml:"sense"`
+}
+
+type oewnSynset struct {
+	Definition   []string      `yaml:"definition"`
+	Examples     []oewnExample `yaml:"example"`
+	Members      []string      `yaml:"members"`
+	PartOfSpeech string        `yaml:"partOfSpeech"`
 }
 
 type dictionary struct {
@@ -71,26 +121,51 @@ type Catalog struct {
 
 // New loads source metadata and verifies the corresponding embedded paths.
 func New() (*Catalog, error) {
-	contents, err := data.Files.ReadFile("freedict/catalog.json")
-	if err != nil {
-		return nil, fmt.Errorf("read embedded FreeDict catalog: %w", err)
-	}
 	var sources []Source
-	if err := json.Unmarshal(contents, &sources); err != nil {
-		return nil, fmt.Errorf("parse embedded FreeDict catalog: %w", err)
+	for _, path := range []string{"freedict/catalog.json", "apertium/catalog.json", "oewn/catalog.json"} {
+		contents, err := data.Files.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read embedded source catalog %s: %w", path, err)
+		}
+		var group []Source
+		if err := json.Unmarshal(contents, &group); err != nil {
+			return nil, fmt.Errorf("parse embedded source catalog %s: %w", path, err)
+		}
+		sources = append(sources, group...)
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Name < sources[j].Name })
-	catalog := &Catalog{sources: sources, dbs: make([]*dictionary, 0, len(sources))}
+	catalog := &Catalog{sources: append([]Source(nil), sources...), dbs: make([]*dictionary, 0, len(sources))}
 	seen := make(map[string]bool, len(sources))
-	for _, source := range sources {
+	for index := range catalog.sources {
+		source := catalog.sources[index]
 		if source.Key == "" || source.Name == "" || source.License == "" || source.Publisher == "" || source.Attribution == "" ||
 			source.Modifications != "none" || source.Checksums.DataSHA512 == "" ||
-			source.Checksums.IndexSHA512 == "" || source.Checksums.SourceArchiveSHA512 == "" ||
+			source.Checksums.SourceArchiveSHA512 == "" ||
 			seen[source.Name] {
-			return nil, fmt.Errorf("invalid or duplicate FreeDict source %q", source.Name)
+			return nil, fmt.Errorf("invalid or duplicate source %q", source.Name)
+		}
+		if source.Format == "" {
+			source.Format = "dictd"
+		}
+		if source.ArchiveMediaType == "" {
+			source.ArchiveMediaType = "application/x-xz"
+		}
+		if source.Format != "dictd" && source.Format != "apertium-dix" && source.Format != "oewn-yaml" {
+			return nil, fmt.Errorf("unsupported source format %q for %s", source.Format, source.Key)
+		}
+		if source.Format == "dictd" && (source.Index == "" || source.Checksums.IndexSHA512 == "") {
+			return nil, fmt.Errorf("incomplete dictd source %q", source.Key)
+		}
+		if (source.Format == "apertium-dix" || source.Format == "oewn-yaml") && source.Index != "" {
+			return nil, fmt.Errorf("source %q must not have a generated index", source.Key)
 		}
 		seen[source.Name] = true
-		for _, path := range []string{source.Index, source.Data, source.SourceArchive} {
+		catalog.sources[index] = source
+		paths := []string{source.Data, source.SourceArchive}
+		if source.Index != "" {
+			paths = append(paths, source.Index)
+		}
+		for _, path := range paths {
 			if _, err := data.Files.Open(path); err != nil {
 				return nil, fmt.Errorf("source %s refers to missing embedded file %s: %w", source.Key, path, err)
 			}
@@ -132,16 +207,16 @@ func (c *Catalog) Source(name string) (Source, bool) {
 }
 
 // Archive returns the original upstream source archive without modification.
-func (c *Catalog) Archive(name string) (string, []byte, bool) {
+func (c *Catalog) Archive(name string) (string, string, []byte, bool) {
 	source, ok := c.Source(name)
 	if !ok {
-		return "", nil, false
+		return "", "", nil, false
 	}
 	contents, err := data.Files.ReadFile(source.SourceArchive)
 	if err != nil {
-		return "", nil, false
+		return "", "", nil, false
 	}
-	return source.SourceArchive[strings.LastIndex(source.SourceArchive, "/")+1:], contents, true
+	return source.SourceArchive[strings.LastIndex(source.SourceArchive, "/")+1:], source.ArchiveMediaType, contents, true
 }
 
 func (d *dictionary) Name() string        { return d.source.Name }
@@ -232,6 +307,14 @@ func (d *dictionary) Match(ctx context.Context, strategy, pattern string) ([]str
 
 func (d *dictionary) load(ctx context.Context) error {
 	d.once.Do(func() {
+		if d.source.Format == "apertium-dix" {
+			d.err = d.loadApertium(ctx)
+			return
+		}
+		if d.source.Format == "oewn-yaml" {
+			d.err = d.loadOEWN(ctx)
+			return
+		}
 		indexFile, err := data.Files.Open(d.source.Index)
 		if err != nil {
 			d.err = err
@@ -294,6 +377,224 @@ func (d *dictionary) load(ctx context.Context) error {
 		})
 	})
 	return d.err
+}
+
+func (d *dictionary) loadApertium(ctx context.Context) error {
+	file, err := data.Files.Open(d.source.Data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	decoder := xml.NewDecoder(io.LimitReader(file, 32<<20))
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("parse Apertium lexicon: %w", err)
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok || start.Name.Local != "e" {
+			continue
+		}
+		var entry struct {
+			Lemma string `xml:"lm,attr"`
+			Inner string `xml:",innerxml"`
+		}
+		if err := decoder.DecodeElement(&entry, &start); err != nil {
+			return fmt.Errorf("decode Apertium entry: %w", err)
+		}
+		if entry.Lemma == "" {
+			continue
+		}
+		var details struct {
+			Paradigms []struct {
+				Name string `xml:"n,attr"`
+			} `xml:"par"`
+		}
+		if err := xml.Unmarshal([]byte("<entry>"+entry.Inner+"</entry>"), &details); err != nil {
+			return fmt.Errorf("decode Apertium entry metadata: %w", err)
+		}
+		var text strings.Builder
+		text.WriteString("Lemma: ")
+		text.WriteString(entry.Lemma)
+		if len(details.Paradigms) > 0 {
+			text.WriteString("\nParadigm: ")
+			text.WriteString(details.Paradigms[0].Name)
+		}
+		text.WriteString("\nLexical entry supplied by the original Apertium .dix source.")
+		offset := len(d.content)
+		d.content = append(d.content, text.String()...)
+		d.entries = append(d.entries, indexEntry{word: entry.Lemma, offset: offset, size: len(d.content) - offset})
+	}
+	if len(d.entries) == 0 {
+		return errors.New("apertium lexicon contains no lemma entries")
+	}
+	sort.SliceStable(d.entries, func(i, j int) bool {
+		return strings.ToLower(d.entries[i].word) < strings.ToLower(d.entries[j].word)
+	})
+	return nil
+}
+
+func (d *dictionary) loadOEWN(ctx context.Context) error {
+	archive, err := data.Files.ReadFile(d.source.Data)
+	if err != nil {
+		return fmt.Errorf("read open English WordNet archive: %w", err)
+	}
+	if len(archive) > maxOEWNArchiveSize {
+		return errors.New("open English WordNet archive exceeds the size limit")
+	}
+	synsets := make(map[string]oewnSynset)
+	if err := visitOEWNYAML(archive, ctx, isOEWNSynsetFile, func(name string, contents []byte) error {
+		if len(contents) == 0 {
+			return fmt.Errorf("open English WordNet synset file %s is empty", name)
+		}
+		var file map[string]oewnSynset
+		if err := yaml.Unmarshal(contents, &file); err != nil {
+			return fmt.Errorf("parse open English WordNet synsets %s: %w", name, err)
+		}
+		for id, synset := range file {
+			if id == "" || len(synset.Definition) == 0 {
+				return fmt.Errorf("open English WordNet synset %s has no definition", id)
+			}
+			if _, exists := synsets[id]; exists {
+				return fmt.Errorf("open English WordNet synset %s is duplicated", id)
+			}
+			synsets[id] = synset
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(synsets) == 0 {
+		return errors.New("open English WordNet archive contains no synsets")
+	}
+
+	if err := visitOEWNYAML(archive, ctx, isOEWNEntryFile, func(name string, contents []byte) error {
+		if len(contents) == 0 {
+			return fmt.Errorf("open English WordNet entry file %s is empty", name)
+		}
+		var file map[string]map[string]oewnEntryPart
+		if err := yaml.Unmarshal(contents, &file); err != nil {
+			return fmt.Errorf("parse open English WordNet entries %s: %w", name, err)
+		}
+		for lemma, parts := range file {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if strings.TrimSpace(lemma) == "" {
+				return fmt.Errorf("open English WordNet entry file %s has an empty lemma", name)
+			}
+			for partOfSpeech, entry := range parts {
+				for _, sense := range entry.Senses {
+					synset, exists := synsets[sense.Synset]
+					if sense.Synset == "" || !exists {
+						return fmt.Errorf("open English WordNet lemma %q refers to missing synset %q", lemma, sense.Synset)
+					}
+					text := formatOEWNDefinition(sense.Synset, partOfSpeech, synset)
+					offset := len(d.content)
+					d.content = append(d.content, text...)
+					d.entries = append(d.entries, indexEntry{word: lemma, offset: offset, size: len(d.content) - offset})
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(d.entries) == 0 {
+		return errors.New("open English WordNet archive contains no lexical entries")
+	}
+	sort.SliceStable(d.entries, func(i, j int) bool {
+		return strings.ToLower(d.entries[i].word) < strings.ToLower(d.entries[j].word)
+	})
+	return nil
+}
+
+func visitOEWNYAML(archive []byte, ctx context.Context, wanted func(string) bool, visit func(string, []byte) error) error {
+	reader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return fmt.Errorf("open open English WordNet archive: %w", err)
+	}
+	defer func() { _ = reader.Close() }()
+	tarReader := tar.NewReader(reader)
+	files := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		header, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read open English WordNet archive: %w", err)
+		}
+		if header.Typeflag != tar.TypeReg || !wanted(header.Name) {
+			continue
+		}
+		if header.Size < 0 || header.Size > maxOEWNFileSize {
+			return fmt.Errorf("open English WordNet file %s exceeds the size limit", header.Name)
+		}
+		contents, err := io.ReadAll(io.LimitReader(tarReader, maxOEWNFileSize+1))
+		if err != nil {
+			return fmt.Errorf("read open English WordNet file %s: %w", header.Name, err)
+		}
+		if len(contents) > maxOEWNFileSize || int64(len(contents)) != header.Size {
+			return fmt.Errorf("open English WordNet file %s has an invalid size", header.Name)
+		}
+		if err := visit(header.Name, contents); err != nil {
+			return err
+		}
+		files++
+	}
+	if files == 0 {
+		return errors.New("open English WordNet archive contains no matching YAML files")
+	}
+	return nil
+}
+
+func isOEWNSynsetFile(name string) bool {
+	base := name[strings.LastIndex(name, "/")+1:]
+	return strings.HasPrefix(base, "noun.") || strings.HasPrefix(base, "verb.") ||
+		strings.HasPrefix(base, "adj.") || strings.HasPrefix(base, "adv.") || strings.HasPrefix(base, "name.")
+}
+
+func isOEWNEntryFile(name string) bool {
+	base := name[strings.LastIndex(name, "/")+1:]
+	return strings.HasPrefix(base, "entries-")
+}
+
+func formatOEWNDefinition(synsetID, partOfSpeech string, synset oewnSynset) string {
+	var text strings.Builder
+	text.WriteString("Definition: ")
+	text.WriteString(strings.Join(synset.Definition, "; "))
+	text.WriteString("\nSynset: ")
+	text.WriteString(synsetID)
+	text.WriteString("\nPart of speech: ")
+	if synset.PartOfSpeech != "" {
+		text.WriteString(synset.PartOfSpeech)
+	} else {
+		text.WriteString(partOfSpeech)
+	}
+	if len(synset.Members) > 0 {
+		text.WriteString("\nSynonyms: ")
+		text.WriteString(strings.Join(synset.Members, ", "))
+	}
+	for _, example := range synset.Examples {
+		text.WriteString("\nExample: ")
+		text.WriteString(example.Text)
+		if source := strings.TrimSpace(example.Source); source != "" {
+			text.WriteString(" (source: ")
+			text.WriteString(source)
+			text.WriteByte(')')
+		}
+	}
+	return text.String()
 }
 
 func decodeIndexNumber(value string) (int, error) {

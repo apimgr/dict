@@ -22,9 +22,10 @@ service or separately installed database files.
   themes.
 - Offline browser recovery for previously cached public pages.
 - An embedded corpus of 322 reviewed FreeDict dictionaries covering 52
-  languages, Apertium English and Portuguese morphological lexicons, and Open
-  English WordNet 2026 definitions and synonym sets. Source files remain
-  unchanged and read-only; their licenses and attribution are documented in
+  languages, Apertium Arabic, English, French, Portuguese, and Spanish
+  morphological lexicons, and Open English WordNet 2026 definitions and
+  synonym sets. Source files
+  remain unchanged and read-only; their licenses and attribution are documented in
   [LICENSE.md](LICENSE.md).
 - Operator-configurable HTTP and DICT listeners, database, cache, and security
   settings.
@@ -73,6 +74,18 @@ The HTTP listener accepts the `LISTEN` and `PORT` environment overrides. Set
 the DICT listener with `--dict-address`, `--dict-port`, or `dictd.address` and
 `dictd.port`. The full implemented settings and precedence rules are in the
 [configuration guide](docs/configuration.md).
+
+This build enables the reset override recorded in `SPEC.md`, with effective
+cutoff `202701010828` UTC. An existing database holding application tables, or
+an existing node, is reset when its version record is missing or older than
+the cutoff. A first run records the later of the `AI.md` title version and the
+reached cutoff. The database reset clears application contents and cache keys; a
+node reset also clears application-owned configuration, data, cache, log, and
+backup paths. The configuration keeps only database and cache connection settings;
+operators must configure all other settings again. A current SQLite database,
+TLS files, Tor and I2P data, and the audit log are kept. Reset has no
+confirmation prompt or backup to restore. A first-start configuration with no
+prior application database state or other node data is kept.
 
 ## API
 

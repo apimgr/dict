@@ -3,10 +3,12 @@
 const CACHE_VERSION = '__ASSET_STAMP__';
 const CACHE_NAME = `dict-cache-${CACHE_VERSION}`;
 const NAV_TIMEOUT_MS = 8000;
-const PRECACHE_ASSETS = ['/static/site.css?v=' + CACHE_VERSION, '/static/app.js?v=' + CACHE_VERSION];
+const APP_BASE_PATH = new URL(self.registration.scope).pathname.replace(/\/$/, '');
+const appPath = path => APP_BASE_PATH + path;
+const PRECACHE_ASSETS = [appPath('/static/common.css?v=' + CACHE_VERSION), appPath('/static/components.css?v=' + CACHE_VERSION), appPath('/static/public.css?v=' + CACHE_VERSION), appPath('/static/app.js?v=' + CACHE_VERSION)];
 const validVariant = value => /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
-const offlineKey = (variant, url) => new Request(`/__offline/${variant}${url.pathname}${url.search}`);
-const clientMetadataKey = (clientId, kind) => new Request('/__offline-meta/clients/' + encodeURIComponent(clientId) + '/' + kind);
+const offlineKey = (variant, url) => new Request(appPath(`/__offline/${variant}${url.pathname}${url.search}`));
+const clientMetadataKey = (clientId, kind) => new Request(appPath('/__offline-meta/clients/' + encodeURIComponent(clientId) + '/' + kind));
 
 function withTimeout(promise, milliseconds) {
   return new Promise(function (resolve, reject) {
@@ -32,6 +34,19 @@ async function fetchNavigation(request) {
   }
 }
 
+async function fetchGeneratedCSS(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request);
+    if (response.ok && !response.redirected) await cache.put(request, response.clone());
+    return response;
+  } catch (_) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    return new Response('', { status: 504, statusText: 'Gateway Timeout' });
+  }
+}
+
 async function currentVariant(cache, clientId) {
   if (!clientId) return '';
   const stored = await cache.match(clientMetadataKey(clientId, 'variant'));
@@ -42,8 +57,9 @@ async function deleteOfflineCopies(cache, url) {
   const wanted = url.pathname + url.search;
   for (const request of await cache.keys()) {
     const storedURL = new URL(request.url);
-    if (!storedURL.pathname.startsWith('/__offline/')) continue;
-    const rest = storedURL.pathname.slice('/__offline/'.length);
+    const offlinePrefix = appPath('/__offline/');
+    if (!storedURL.pathname.startsWith(offlinePrefix)) continue;
+    const rest = storedURL.pathname.slice(offlinePrefix.length);
     const slash = rest.indexOf('/');
     if (slash > 0 && rest.slice(slash) + storedURL.search === wanted) await cache.delete(request);
   }
@@ -54,8 +70,9 @@ async function offlineFallbackResponse(url, clientId) {
     lang: 'en', dir: 'ltr', title: 'Offline', heading: 'You are offline',
     message: 'This page could not be loaded. Check your connection and try again.',
     unavailable_title: 'Site unavailable', unavailable_heading: 'This page could not be loaded',
-    unavailable_message: 'The site did not respond. This page will try again automatically.',
-    back: 'Back to the requested page'
+    unavailable_message: 'The site did not respond. Use the link below to retry.',
+    back: 'Back to the requested page',
+    retry: 'Retry this page'
   };
   let strings = defaults;
   try {
@@ -77,9 +94,10 @@ async function offlineFallbackResponse(url, clientId) {
   const back = escapeHTML(strings.back);
   return new Response('<!doctype html><html lang="' + lang + '" dir="' + dir + '"><head>'
     + '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<meta name="color-scheme" content="dark light"><meta http-equiv="refresh" content="10">'
-    + '<title>' + title + '</title></head><body><main><h1>' + heading + '</h1><p>' + message + '</p>'
-    + '<p><a href="' + target + '">' + back + '</a></p></main></body></html>',
+    + '<meta name="color-scheme" content="dark light">'
+    + '<title>' + title + '</title></head><body><main data-offline-fallback><h1>' + heading + '</h1><p>' + message + '</p>'
+    + '<p><a href="' + target + '">' + back + '</a></p><p><a href="' + target + '">' + escapeHTML(strings.retry) + '</a></p></main>'
+    + '<script defer src="' + appPath('/static/app.js?v=' + CACHE_VERSION) + '"></script></body></html>',
   { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -116,7 +134,7 @@ self.addEventListener('message', function (event) {
 self.addEventListener('fetch', function (event) {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith(appPath('/api/'))) return;
   if (request.mode === 'navigate') {
     event.respondWith(fetchNavigation(request).then(function (response) {
       const variant = response.headers.get('X-Offline-Variant') || '';
@@ -141,7 +159,11 @@ self.addEventListener('fetch', function (event) {
     }).catch(function () { return offlineFallbackResponse(url, event.clientId); }));
     return;
   }
-  if (url.pathname.startsWith('/static/')) {
+  if (url.pathname.startsWith(appPath('/static/css/'))) {
+    event.respondWith(fetchGeneratedCSS(request));
+    return;
+  }
+  if (url.pathname.startsWith(appPath('/static/'))) {
     event.respondWith(caches.open(CACHE_NAME).then(function (cache) {
       return cache.match(request).then(function (cached) {
         if (cached) return cached;

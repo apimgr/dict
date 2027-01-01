@@ -5,6 +5,8 @@ ARG VERSION=devel
 ARG BUILD_EPOCH=0
 ARG COMMIT_ID=N/A
 ARG OFFICIAL_SITE=
+ARG INTERNAL_NAME=dict
+ARG INTERNAL_ORG=apimgr
 
 WORKDIR /app
 COPY go.mod go.sum* ./
@@ -12,7 +14,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -buildvcs=false -trimpath \
-    -ldflags "-s -w -X 'main.Version=${VERSION}' -X 'main.CommitID=${COMMIT_ID}' -X 'main.BuildEpoch=${BUILD_EPOCH}' -X 'main.OfficialSite=${OFFICIAL_SITE}'" \
+    -ldflags "-s -w -X 'main.Version=${VERSION}' -X 'main.CommitID=${COMMIT_ID}' -X 'main.BuildEpoch=${BUILD_EPOCH}' -X 'main.OfficialSite=${OFFICIAL_SITE}' -X 'main.InternalName=${INTERNAL_NAME}' -X 'main.InternalOrg=${INTERNAL_ORG}'" \
     -o /app/binary/dict ./src
 
 FROM alpine:latest

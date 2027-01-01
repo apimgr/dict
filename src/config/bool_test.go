@@ -3,13 +3,13 @@ package config
 import "testing"
 
 func TestParseBoolRecognizesConfiguredValues(t *testing.T) {
-	for _, value := range []string{"1", "y", "t", "YES", "True", "on", "ok", "enable", "enabled", "yep", "yup", "yeah", "aye", "si", "oui", "da", "hai", "affirmative", "accept", "allow", "grant", "sure", "totally"} {
+	for _, value := range []string{"1", "y", "t", "YES", "True", "on", "ok", "okay", "enable", "enabled", "yep", "yup", "yeah", "aye", "si", "oui", "da", "hai", "affirmative", "accept", "allow", "grant", "sure", "totally", "always", "ja", "agree", "approve", "permit", "include", "active", "confirm"} {
 		got, err := ParseBool(value, false)
 		if err != nil || !got {
 			t.Errorf("ParseBool(%q) = %v, %v; want true", value, got, err)
 		}
 	}
-	for _, value := range []string{"0", "n", "f", "NO", "False", "off", "disable", "disabled", "nope", "nah", "nay", "nein", "non", "niet", "iie", "lie", "negative", "reject", "block", "revoke", "deny", "never", "noway"} {
+	for _, value := range []string{"0", "n", "f", "NO", "False", "off", "disable", "disabled", "nope", "nah", "nay", "nein", "non", "niet", "iie", "lie", "negative", "reject", "block", "revoke", "deny", "never", "noway", "none", "nix", "nee", "disagree", "decline", "forbid", "exclude", "inactive", "cancel"} {
 		got, err := ParseBool(value, true)
 		if err != nil || got {
 			t.Errorf("ParseBool(%q) = %v, %v; want false", value, got, err)

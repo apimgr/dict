@@ -1,0 +1,102 @@
+{{define "contact-page"}}
+<section class="page-contact stack">
+  <p class="page-lead">{{index .T "contact.purpose"}}</p>
+  {{if .ContactForm.Error}}<p class="alert alert-error" role="alert">{{.ContactForm.Error}}</p>{{end}}
+  {{if eq .ContactForm.Step "success"}}
+    <section class="section-card stack" role="status" aria-labelledby="server-section-heading-21"><h2 class="section-card-title" id="server-section-heading-21">{{index .T "contact.title"}}</h2><p>{{.ContactForm.Success}}</p></section>
+  {{else if not .ContactForm.Type}}
+    <section class="section-card stack" aria-labelledby="contact-choose-heading">
+      <h2 class="section-card-title" id="contact-choose-heading">{{index .T "contact.choose.heading"}}</h2>
+      <nav aria-label="{{index .T "contact.choose.heading"}}">
+        <ul class="hub-list">
+          {{range .ContactForm.Types}}<li class="hub-item"><a class="hub-link" href="{{.URL}}"><span class="hub-title">{{.Label}}</span></a></li>{{end}}
+        </ul>
+      </nav>
+    </section>
+    <section class="section-card stack" aria-labelledby="server-section-heading-22">
+      <h2 class="section-card-title" id="server-section-heading-22">{{index .T "contact.security.heading"}}</h2>
+      <p>{{index .T "contact.security.text"}} <a href="{{path .BaseURL "/server/security"}}">{{index .T "contact.security.link"}}</a>.</p>
+    </section>
+    <section class="section-card stack" aria-labelledby="server-section-heading-23">
+      <h2 class="section-card-title" id="server-section-heading-23">{{index .T "contact.abuse.heading"}}</h2>
+      <p>{{index .T "contact.abuse.text"}}{{if .ContactForm.AbuseEmail}} {{index .T "contact.abuse.email_intro"}} <a href="mailto:{{.ContactForm.AbuseEmail}}">{{.ContactForm.AbuseEmail}}</a>.{{end}}</p>
+    </section>
+  {{else if eq .ContactForm.Step "review"}}
+    <section class="section-card stack" aria-labelledby="server-section-heading-24">
+      <h2 class="section-card-title" id="server-section-heading-24">{{index .T "contact.review.heading"}}</h2>
+      <dl>
+        <dt>{{index .T "contact.review.email"}}</dt><dd>{{range .ContactForm.ReviewFields}}{{if eq .Name "email"}}{{.Value}}{{end}}{{end}}</dd>
+        <dt>{{index .T "contact.review.type"}}</dt><dd>{{.ContactForm.TypeLabel}}</dd>
+        <dt>{{index .T "contact.review.subject"}}</dt><dd>{{range .ContactForm.ReviewFields}}{{if or (eq .Name "subject") (eq .Name "summary")}}{{.Value}}{{end}}{{end}}</dd>
+      </dl>
+      <form method="post" action="{{path .BaseURL "/server/contact"}}" class="stack">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="type" value="{{.ContactForm.Type}}">
+        {{if .ContactForm.SecurityMode}}<input type="hidden" name="security_id" value="{{.ContactForm.SecurityID}}">{{end}}
+        <input type="hidden" name="form_token" value="{{.ContactForm.FormToken}}">
+        <input type="hidden" name="review_token" value="{{.ContactForm.ReviewToken}}">
+        {{range .ContactForm.ReviewFields}}{{if eq .Type "checkbox"}}{{if .Checked}}<input type="hidden" name="{{.Name}}" value="on">{{end}}{{else}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}{{end}}
+        <label class="consent-option"><input type="checkbox" name="confirmed" value="true" required><span class="consent-option-content">{{index .T "contact.review.confirm"}} <span>{{index $.T "contact.required"}}</span></span></label>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" name="step" value="confirm">{{index .T "contact.review.submit"}}</button>
+          <button class="btn btn-secondary" type="submit" name="step" value="edit">{{index .T "contact.review.edit"}}</button>
+        </div>
+      </form>
+    </section>
+  {{else}}
+    <section class="section-card stack" aria-labelledby="contact-form-heading">
+    <h2 class="section-card-title" id="contact-form-heading">{{.ContactForm.TypeLabel}}</h2>
+    <form method="post" action="{{path .BaseURL "/server/contact"}}" class="page-contact stack">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <input type="hidden" name="type" value="{{.ContactForm.Type}}">
+      {{if .ContactForm.SecurityMode}}<input type="hidden" name="security_id" value="{{.ContactForm.SecurityID}}">{{end}}
+      <input type="hidden" name="form_token" value="{{.ContactForm.FormToken}}">
+      <input type="hidden" name="step" value="submit">
+      {{range .ContactForm.Fields}}
+        {{$field := .}}
+        {{$fieldID := printf "contact-%s" .Name}}
+        {{$fieldHelpID := printf "%s-help" $fieldID}}
+        {{$fieldErrorID := printf "%s-error" $fieldID}}
+        {{$fieldError := index $.ContactForm.FieldErrors .Name}}
+        <div class="form-group{{if $fieldError}} form-group--error{{end}}">
+          <label class="form-group-label" for="{{$fieldID}}">{{.Label}} {{if .Required}}<span>{{index $.T "contact.required"}}</span>{{else}}<span>{{index $.T "contact.optional"}}</span>{{end}}</label>
+          {{if eq .Type "textarea"}}<textarea class="input" id="{{$fieldID}}" name="{{.Name}}" rows="8" {{if $fieldError}}aria-invalid="true" aria-describedby="{{$fieldErrorID}}"{{else if .Help}}aria-describedby="{{$fieldHelpID}}"{{end}} {{if .Required}}required{{end}}{{with .RequiredWhen}} data-required-when-field="{{.Field}}" data-required-when-equals="{{.Equals}}"{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}{{range .MaxLengthWhen}} data-max-length-when-prefix="{{.Prefix}}" data-max-length-when-limit="{{.MaxLength}}"{{end}}>{{.Value}}</textarea>
+          {{else if eq .Type "select"}}<select class="input" id="{{$fieldID}}" name="{{.Name}}" {{if $fieldError}}aria-invalid="true" aria-describedby="{{$fieldErrorID}}"{{else if .Help}}aria-describedby="{{$fieldHelpID}}"{{end}} {{if .Required}}required{{end}}{{with .RequiredWhen}} data-required-when-field="{{.Field}}" data-required-when-equals="{{.Equals}}"{{end}}><option value="">{{index $.T "contact.choose_option"}}</option>{{range .Options}}<option value="{{.Value}}" {{if eq $field.Value .Value}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+          {{else if eq .Type "checkbox"}}<input id="{{$fieldID}}" type="checkbox" name="{{.Name}}" value="on" {{if $fieldError}}aria-invalid="true" aria-describedby="{{$fieldErrorID}}"{{else if .Help}}aria-describedby="{{$fieldHelpID}}"{{end}} {{if .Checked}}checked{{end}} {{if .Required}}required{{end}}{{with .RequiredWhen}} data-required-when-field="{{.Field}}" data-required-when-equals="{{.Equals}}"{{end}}>
+          {{else}}<input class="input" id="{{$fieldID}}" type="{{.Type}}" name="{{.Name}}" value="{{.Value}}" {{if $fieldError}}aria-invalid="true" aria-describedby="{{$fieldErrorID}}"{{else if .Help}}aria-describedby="{{$fieldHelpID}}"{{end}} {{if eq .Type "email"}}autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"{{end}} {{if .Required}}required{{end}}{{with .RequiredWhen}} data-required-when-field="{{.Field}}" data-required-when-equals="{{.Equals}}"{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}{{range .MaxLengthWhen}} data-max-length-when-prefix="{{.Prefix}}" data-max-length-when-limit="{{.MaxLength}}"{{end}}>
+          {{end}}
+          {{if .Help}}<p id="{{$fieldHelpID}}" class="form-group-help">{{.Help}}</p>{{end}}
+          {{if $fieldError}}<p id="{{$fieldErrorID}}" class="form-group-error" role="alert">{{$fieldError}}</p>{{end}}
+        </div>
+      {{end}}
+      <div aria-hidden="true" data-contact-honeypot>
+        <label for="contact-website">{{index .T "contact.honeypot"}}</label>
+        <input id="contact-website" type="text" name="website" maxlength="200" tabindex="-1" autocomplete="off">
+      </div>
+      <fieldset class="stack">
+        <legend>{{index .T "contact.captcha.heading"}} <span>{{index .T "contact.required"}}</span></legend>
+        {{if or (eq .ContactForm.Captcha.Provider "") (eq .ContactForm.Captcha.Provider "simple")}}
+          <p class="form-group-help" id="contact-captcha-question">{{.ContactForm.Captcha.Question}}</p>
+          <input type="hidden" name="captcha_id" value="{{.ContactForm.Captcha.ID}}">
+          <label class="form-group-label" for="contact-captcha-answer">{{index .T "contact.captcha.answer"}} <span>{{index .T "contact.required"}}</span></label>
+          <input class="input" id="contact-captcha-answer" type="text" inputmode="numeric" name="captcha_answer" required aria-describedby="contact-captcha-question">
+        {{else}}
+          {{if eq .ContactForm.Captcha.Provider "recaptcha"}}<div class="g-recaptcha" data-sitekey="{{.ContactForm.Captcha.SiteKey}}"></div>{{else}}<div class="h-captcha" data-sitekey="{{.ContactForm.Captcha.SiteKey}}"></div>{{end}}
+          <script src="{{.ContactForm.Captcha.ScriptURL}}" async defer></script>
+          <noscript>
+            <p class="form-group-help" id="contact-captcha-question">{{.ContactForm.Captcha.FallbackQuestion}}</p>
+            <input type="hidden" name="captcha_id" value="{{.ContactForm.Captcha.FallbackID}}">
+            <label class="form-group-label" for="contact-captcha-fallback">{{index .T "contact.captcha.answer"}} <span>{{index .T "contact.required"}}</span></label>
+            <input class="input" id="contact-captcha-fallback" type="text" inputmode="numeric" name="captcha_answer" required aria-describedby="contact-captcha-question">
+          </noscript>
+        {{end}}
+      </fieldset>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">{{index .T "contact.send"}}</button></div>
+    </form>
+    </section>
+    <section class="section-card stack" aria-labelledby="server-section-heading-25">
+      <h2 class="section-card-title" id="server-section-heading-25">{{index .T "contact.security.heading"}}</h2><p>{{index .T "contact.security.pointer"}} <a href="{{path .BaseURL "/server/security"}}">{{index .T "contact.security.link"}}</a>.</p>
+    </section>
+  {{end}}
+</section>
+{{end}}

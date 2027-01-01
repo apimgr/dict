@@ -4,14 +4,43 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 )
 
+type autodiscoverData struct {
+	Name          string                       `json:"name"`
+	Version       string                       `json:"version"`
+	API           autodiscoverAPI              `json:"api"`
+	Onion         string                       `json:"onion,omitempty"`
+	I2P           string                       `json:"i2p,omitempty"`
+	CLIVersions   map[string]map[string]string `json:"cli_versions"`
+	CLIMinVersion string                       `json:"cli_min_version,omitempty"`
+	URLs          []string                     `json:"urls"`
+}
+
+type autodiscoverAPI struct {
+	CurrentVersion string `json:"current_version"`
+}
+
+type autodiscoverResponse struct {
+	OK   bool             `json:"ok"`
+	Data autodiscoverData `json:"data"`
+}
+
 func (s *Server) apiAutodiscover(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, autodiscoverResponse{OK: true, Data: s.autodiscoverData(r)})
+}
+
+func (s *Server) autodiscoverData(r *http.Request) autodiscoverData {
+	cliVersions, _, cliMinVersion := s.publishedCLIBinaries()
 	urls := make([]string, 0, len(s.PublicDomains)+1)
+	s.databaseHealthMu.RLock()
+	torHealth, i2pHealth := s.torHealth, s.i2pHealth
+	s.databaseHealthMu.RUnlock()
 	host := strings.TrimSpace(r.Host)
-	if !isOverlayHost(host) {
+	if !s.isOverlayRequest(r) {
 		scheme := "http"
 		if r.TLS != nil {
 			scheme = "https"
@@ -38,21 +67,15 @@ func (s *Server) apiAutodiscover(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	data := map[string]any{
-		"name":            "dict",
-		"version":         s.Version,
-		"api":             map[string]string{"current_version": apiVersion},
-		"cli_versions":    map[string]map[string]string{},
-		"cli_min_version": "",
-		"urls":            urls,
+	return autodiscoverData{
+		Name: "dict", Version: s.Version, API: autodiscoverAPI{CurrentVersion: apiVersion},
+		Onion: torHealth.Hostname, I2P: i2pHealth.Hostname,
+		CLIVersions: cliVersions, CLIMinVersion: cliMinVersion, URLs: urls,
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": data})
 }
 
 func (s *Server) allowsDiscoveryHost(host string) bool {
-	if len(s.PublicDomains) == 0 {
-		return true
-	}
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	for _, domain := range s.PublicDomains {
 		domain = strings.TrimSpace(domain)
 		if strings.Contains(domain, "://") {
@@ -65,6 +88,53 @@ func (s *Server) allowsDiscoveryHost(host string) bool {
 		parsed, ok := discoveryOrigin("http", domain)
 		if ok && strings.EqualFold(parsed.Hostname(), host) {
 			return true
+		}
+	}
+	for _, learned := range s.learnedOriginSnapshot() {
+		if origin, ok := canonicalCORSOrigin(learned); ok {
+			parsed, err := url.Parse(origin)
+			if err == nil && strings.EqualFold(parsed.Hostname(), host) {
+				return true
+			}
+		}
+	}
+	if len(s.PublicDomains) == 0 && nodeIdentityHost(host) {
+		return true
+	}
+	return false
+}
+
+func nodeIdentityHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	if hostname, err := os.Hostname(); err == nil && strings.EqualFold(strings.TrimSuffix(hostname, "."), host) {
+		return true
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, networkInterface := range interfaces {
+		addresses, err := networkInterface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, address := range addresses {
+			var ip net.IP
+			switch value := address.(type) {
+			case *net.IPNet:
+				ip = value.IP
+			case *net.IPAddr:
+				ip = value.IP
+			}
+			if ip != nil && ip.String() == host {
+				return true
+			}
 		}
 	}
 	return false
@@ -122,17 +192,6 @@ func validDiscoveryHostname(host string) bool {
 		}
 	}
 	return true
-}
-
-func isOverlayHost(host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if strings.Contains(host, ":") {
-		parsed, err := url.Parse("http://" + host)
-		if err == nil {
-			host = parsed.Hostname()
-		}
-	}
-	return strings.HasSuffix(host, ".onion") || strings.HasSuffix(host, ".b32.i2p")
 }
 
 func appendUniqueURL(urls []string, value string) []string {

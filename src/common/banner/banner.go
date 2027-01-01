@@ -68,6 +68,21 @@ func Print(output io.Writer, value Banner, options RenderOptions) error {
 	return err
 }
 
+type consoleWriter struct {
+	output io.Writer
+}
+
+func (writer consoleWriter) Write(contents []byte) (int, error) {
+	ConsoleMu.Lock()
+	defer ConsoleMu.Unlock()
+	return writer.output.Write(contents)
+}
+
+// ConsoleWriter serializes one writer's output with startup banner writes.
+func ConsoleWriter(output io.Writer) io.Writer {
+	return consoleWriter{output: output}
+}
+
 func writeMicro(output *strings.Builder, value string, width int, color bool) {
 	value = oneLine(value)
 	if width <= 0 || DisplayWidth(value) <= width {
@@ -156,14 +171,9 @@ func renderBox(lines []boxLine, width int, color bool) (string, bool) {
 	bar := strings.Repeat("─", inner+4)
 	var output strings.Builder
 	writeLine(&output, "╭"+bar+"╮", color)
-	previousGroup := lines[0].group
-	for index, line := range lines {
-		if index > 0 && line.group != previousGroup {
-			writeLine(&output, "├"+bar+"┤", color)
-		}
+	for _, line := range lines {
 		padding := inner - DisplayWidth(line.Fancy)
 		writeLine(&output, "│  "+line.Fancy+strings.Repeat(" ", padding)+"  │", color)
-		previousGroup = line.group
 	}
 	writeLine(&output, "╰"+bar+"╯", color)
 	return output.String(), true
@@ -171,12 +181,11 @@ func renderBox(lines []boxLine, width int, color bool) (string, bool) {
 
 type boxLine struct {
 	Fancy string
-	group int
 }
 
 func flatten(groups [][]Line) []boxLine {
 	var lines []boxLine
-	for groupIndex, group := range groups {
+	for _, group := range groups {
 		for _, line := range group {
 			fancy := line.Fancy
 			if fancy == "" {
@@ -185,7 +194,7 @@ func flatten(groups [][]Line) []boxLine {
 					fancy = line.Icon + " " + fancy
 				}
 			}
-			lines = append(lines, boxLine{Fancy: oneLine(fancy), group: groupIndex})
+			lines = append(lines, boxLine{Fancy: oneLine(fancy)})
 		}
 	}
 	return lines

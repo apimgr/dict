@@ -48,6 +48,20 @@ func TestColorEnabledHonorsStreamAndOverrides(t *testing.T) {
 	}
 }
 
+func TestSupportsUnicodeRequiresConfiguredTerminal(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	if SupportsUnicode(false, true) {
+		t.Fatal("tui.unicode=false enabled Unicode")
+	}
+	if SupportsUnicode(true, false) {
+		t.Fatal("Unicode enabled without a TTY")
+	}
+	t.Setenv("TERM", "dumb")
+	if SupportsUnicode(true, true) {
+		t.Fatal("Unicode enabled under TERM=dumb")
+	}
+}
+
 func TestOutputEnvironmentAndConfigAreGated(t *testing.T) {
 	configured := true
 	t.Setenv("DICT_OUTPUT_COLOR", "off")
