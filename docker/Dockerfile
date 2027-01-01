@@ -23,7 +23,7 @@ ARG VERSION=devel
 ARG BUILD_EPOCH=0
 ARG COMMIT_ID=N/A
 
-RUN apk add --no-cache bash curl tini tor i2pd tzdata ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache bash curl tini tor i2pd tzdata ca-certificates
 COPY --from=builder /app/binary/dict /usr/local/bin/dict
 COPY docker/rootfs/ /
 COPY docker/Dockerfile /root/Dockerfile

@@ -2140,7 +2140,7 @@ func TestConfigValueValidation(t *testing.T) {
 		{"ssl.letsencrypt.dns.credentials", map[string]any{"CF_DNS_API_TOKEN": 7}, false},
 		{"metric.loki.url", "https://logs.example.test/loki/api/v1/push", true},
 		{"metric.loki.url", "https://logs.example.test/other", false},
-		{"metric.loki.url", "https://user:pass@logs.example.test/loki/api/v1/push", false},
+		{"metric.loki.url", "https://user:pass@logs.example.test/loki/api/v1/push", false}, // trufflehog:ignore
 		{"metric.loki.url", "", true},
 		{"logging.level", "warn", true},
 		{"logging.level", "verbose", false},

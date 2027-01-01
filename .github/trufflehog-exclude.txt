@@ -1,2 +1,6 @@
 ^AI\.md$
 ^go\.sum$
+# Public upstream Apertium Spanish dictionary entries and their unchanged source archive.
+# The Atera detector matches public corpus data; these imported files cannot carry inline comments.
+^src/data/apertium/apertium-spa\.spa\.metadix$
+^src/data/apertium/source/apertium-spa-510bbadf2054b9afea324a59850f9d7d813d9de9\.tar\.gz$

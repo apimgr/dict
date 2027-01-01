@@ -2074,7 +2074,7 @@ func TestCertificateExpiryMonitorUsesActiveExternalCertificate(t *testing.T) {
 
 func TestSanitizeAuditErrorRemovesCredentialsAndEmailAddresses(t *testing.T) {
 	token := "own_0123456789abcdefghijklmnopqrstuv"
-	raw := "password=hunter2 authorization=Bearer " + token + " Authorization: Bearer confidentialcredential notify admin@example.test at https://user:pass@service.example.test"
+	raw := "password=hunter2 authorization=Bearer " + token + " Authorization: Bearer confidentialcredential notify admin@example.test at https://user:pass@service.example.test" // trufflehog:ignore
 	sanitized := sanitizeAuditError(raw)
 	for _, secret := range []string{"hunter2", token, "confidentialcredential", "admin@example.test", "user:pass"} {
 		if strings.Contains(sanitized, secret) {

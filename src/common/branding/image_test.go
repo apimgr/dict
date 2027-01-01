@@ -77,7 +77,7 @@ func TestResolveRemoteURLRejectsNonPublicDestinations(t *testing.T) {
 	for _, source := range []string{
 		"http://example.test/image.png", "https://127.0.0.1/image.png", "https://10.0.0.1/image.png",
 		"https://100.64.0.1/image.png", "https://169.254.169.254/latest/meta-data/", "https://[::1]/image.png",
-		"https://user:password@example.test/image.png", "https://localhost/image.png",
+		"https://user:password@example.test/image.png", "https://localhost/image.png", // trufflehog:ignore
 	} {
 		if _, err := Resolve(context.Background(), source, ""); err == nil {
 			t.Errorf("Resolve(%q) succeeded; want destination rejection", source)
