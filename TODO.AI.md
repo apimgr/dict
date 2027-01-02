@@ -69,8 +69,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   Browser coverage now checks the four previews across the full declared
   viewport matrix, plus native popover and modal states. Native modal opening,
   initial focus, Tab and Shift+Tab wrapping, Escape closure, return focus, and
-  backdrop dismissal are covered. The broader catalog size/state matrix remains
-  open. All current gallery text, help, labels, and accessible/title/loading
+  backdrop dismissal are covered. The gallery now includes the complete
+  catalog size/state matrix, with structural regression coverage for every row.
+  All current gallery text, help, labels, and accessible/title/loading
   attributes now use entries present in every locale; untranslated fixture
   values are limited to example identifiers, URLs, protocol/license names,
   numbers, and decorative glyphs. A rule-named Spanish regression covers
@@ -1265,9 +1266,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   resolved client IP, method, request URI, and body hash; identical requests
   wait for and replay the first response for five seconds. Tests cover
   concurrent and recent duplicates, distinct bodies and clients, expiry, and
-  exclusion of JSON protocol POSTs. The shared
-  patterns still need their complete state gallery and
-  browser-level layout coverage.
+  exclusion of JSON protocol POSTs. The shared patterns now have their complete
+  state gallery; browser-level layout coverage remains open.
   Browser-level tests for remaining JavaScript states remain. Service-worker
   browser tests cover previous-build cache cleanup in an ordinary tab, the
   offline fallback held for 10 seconds followed by automatic recovery, and an

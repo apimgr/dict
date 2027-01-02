@@ -7898,6 +7898,89 @@ func TestDebugComponentGalleryCoversCatalogAcrossThemeAndDirection(t *testing.T)
 	}
 }
 
+func TestDebugComponentGalleryRendersEveryStateMatrixRow(t *testing.T) {
+	app := testHandler(t)
+	app.DebugEnabled = true
+	app.SetOperatorToken("adm_0123456789abcdefghijklmnopqrstuv", true)
+	request := httptest.NewRequest(http.MethodGet, "/debug/components", nil)
+	request.Header.Set("Authorization", "Bearer adm_0123456789abcdefghijklmnopqrstuv")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("component gallery status = %d: %s", response.Code, response.Body.String())
+	}
+	document, err := html.Parse(strings.NewReader(response.Body.String()))
+	if err != nil {
+		t.Fatalf("parse component gallery: %v", err)
+	}
+
+	coverage := map[string]map[string]bool{}
+	var collect func(*html.Node)
+	collect = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			attributes := make(map[string]string, len(node.Attr))
+			for _, attribute := range node.Attr {
+				attributes[attribute.Key] = attribute.Val
+			}
+			component := attributes["data-component"]
+			if component != "" {
+				key := component + "/" + attributes["data-size"]
+				if coverage[key] == nil {
+					coverage[key] = make(map[string]bool)
+				}
+				for _, state := range strings.Fields(attributes["data-state"]) {
+					coverage[key][state] = true
+				}
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			collect(child)
+		}
+	}
+	collect(document)
+
+	matrix := map[string][]string{
+		"button/":         {"default", "hover", "active", "focus-visible", "disabled", "loading"},
+		"button/sm":       {"default", "hover", "active", "focus-visible", "disabled", "loading"},
+		"button/lg":       {"default", "hover", "active", "focus-visible", "disabled", "loading"},
+		"button/xl":       {"default", "hover", "active", "focus-visible", "disabled", "loading"},
+		"panel/":          {"closed", "open", "empty", "error"},
+		"link/":           {"default", "hover", "focus-visible", "current"},
+		"input/sm":        {"default", "hover", "focus", "invalid", "disabled", "read-only"},
+		"input/lg":        {"default", "hover", "focus", "invalid", "disabled", "read-only"},
+		"toggle/sm":       {"off", "on", "focus", "off+disabled", "on+disabled"},
+		"toggle/lg":       {"off", "on", "focus", "off+disabled", "on+disabled"},
+		"check-radio/":    {"off", "on", "focus", "off+disabled", "on+disabled", "indeterminate"},
+		"tile/sm":         {"default", "hover", "selected", "focus", "disabled"},
+		"tile/lg":         {"default", "hover", "selected", "focus", "disabled"},
+		"tile/xl":         {"default", "hover", "selected", "focus", "disabled"},
+		"badge/sm":        {"ok", "warning", "error", "info", "neutral"},
+		"badge/lg":        {"ok", "warning", "error", "info", "neutral"},
+		"status/":         {"ok", "warning", "error", "info", "neutral"},
+		"alert/":          {"info", "success", "warning", "error"},
+		"toast/":          {"info", "success", "warning", "error", "removing"},
+		"table/sm":        {"empty", "one-row", "many-rows", "sorted"},
+		"modal/":          {"open", "closing", "focus-trapped", "backdrop"},
+		"popover/":        {"open", "closing", "focus-trapped", "backdrop"},
+		"hub-list/":       {"default", "hover", "focus-visible"},
+		"search-form/":    {"default", "submit-states", "invalid-query", "no-results"},
+		"filter-bar/":     {"default", "closed", "submit-states", "invalid-query", "no-results"},
+		"result-list/":    {"default", "hover", "focus-visible", "long-title", "long-url", "no-results"},
+		"pagination/":     {"first", "middle", "last", "one-page-not-rendered", "focus-visible"},
+		"tag/":            {"default", "hover", "focus-visible", "removable"},
+		"stats/":          {"short", "long"},
+		"progress/sm":     {"determinate", "indeterminate"},
+		"progress/lg":     {"determinate", "indeterminate"},
+	}
+	for key, states := range matrix {
+		for _, state := range states {
+			if !coverage[key][state] {
+				t.Errorf("component gallery is missing state %q for %s", state, key)
+			}
+		}
+	}
+}
+
 func TestSignedCSRFCookieAndRenderedFormShareCanonicalToken(t *testing.T) {
 	app := testHandler(t)
 	request := httptest.NewRequest(http.MethodGet, "https://dict.example/server/preferences", nil)
