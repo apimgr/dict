@@ -1633,7 +1633,7 @@ and the first test/lint/build gates are not listed as unfinished work.
   follow-up under AI.md PART 29.
 - [ ] Re-run tests, lint, cross-platform builds, container checks, and relevant
   provider workflow validation after the remaining implementation is complete.
-  Current local verification passes: `make test` (65.8% coverage, no
+  Current local verification passes: `make test` (66.1% coverage, no
   vulnerabilities, Docker HTTP/API/DICT/CLI/Tor/I2P integration), `make lint`,
   `make build`, `make release`, SHA-256/SHA-512 release manifest checks,
   `make docker` (including shipped-image Tor health), the full browser suite,
