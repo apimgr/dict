@@ -1332,7 +1332,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   binary name; read-only setup guidance is localized too. French regression
   tests cover these paths. Server `--help` and pre-parse `--shell --help` now
   use localized messages for all six locales, with English fallback for an
-  unsupported language and a French regression test. Client GUI/TUI
+  unsupported language and a French regression test. A six-locale status-help
+  regression confirms the description does not claim to probe DICT. Client
+  GUI/TUI
   availability, interactive-mode guidance, invalid output format, and debug
   status now use localized messages; unsupported `--lang` also falls back to
   English. Client diagnostics for empty catalogue/setup states now use locale
