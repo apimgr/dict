@@ -588,6 +588,7 @@ page:
 func TestCanonicalSecretConfigurationKeysAreClassified(t *testing.T) {
 	for _, path := range []string{
 		"server.operator_token", "db.cache.password", "notify.email.smtp.password",
+		"security.encryption_key_version",
 		"page.contact.captcha.secret_key", "metric.prometheus.token", "metric.grafana.token",
 		"metric.loki.password", "metric.loki.push_token", "metric.loki.status_token",
 	} {
@@ -1292,6 +1293,20 @@ func TestSetWritesCredentialsOnlyToSecretsFile(t *testing.T) {
 	}
 }
 
+func TestSetRefusesRecordedEncryptionKeyVersion(t *testing.T) {
+	dir := t.TempDir()
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Set("security.encryption_key_version", 2); err == nil {
+		t.Fatal("Set accepted recorded encryption key state")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "secrets.yml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused state write created secrets.yml: %v", err)
+	}
+}
+
 func TestSecretWritersRefuseReadOnlyFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows read-only behavior is enforced by the file ACL")
@@ -1653,6 +1668,46 @@ func TestPrivacySharingUsesStructuredRecordsAndRejectsScalarCompatibility(t *tes
 	got, ok := settings.value("privacy.data.sharing")
 	if !ok || !reflect.DeepEqual(got, sharing) {
 		t.Fatalf("invalid scalar privacy.data.sharing = %#v, want default %#v", got, sharing)
+	}
+}
+
+func TestPrivacyThirdPartyServicesValidation(t *testing.T) {
+	validService := map[string]any{
+		"name": "Dictionary analytics", "purpose": "Usage analytics",
+		"data_sent": "Page views", "policy_url": "https://analytics.example/privacy",
+	}
+	if !validPrivacyThirdPartyServices([]any{validService}) {
+		t.Fatal("valid third-party service was rejected")
+	}
+	if !validPrivacyThirdPartyServices([]any{}) {
+		t.Fatal("empty third-party service list was rejected")
+	}
+	tooMany := make([]any, 51)
+	for index := range tooMany {
+		tooMany[index] = validService
+	}
+	for _, invalid := range []any{
+		"legacy scalar service",
+		tooMany,
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views"}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": "http://analytics.example/privacy"}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": strings.Repeat("x", 201), "policy_url": "https://analytics.example/privacy"}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": "https://user:pass@analytics.example/privacy"}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": "https://analytics.example/privacy", "extra": "value"}},
+	} {
+		if validPrivacyThirdPartyServices(invalid) {
+			t.Errorf("validPrivacyThirdPartyServices(%#v) = true, want false", invalid)
+		}
+	}
+
+	dir := t.TempDir()
+	writeConfig(t, filepath.Join(dir, "server.yml"), "privacy:\n  third_party:\n    services:\n      - name: Analytics\n        purpose: Usage\n        data_sent: Views\n        policy_url: http://analytics.example/privacy\n")
+	settings, err := LoadFiles(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings["privacy"].(map[string]any)["third_party"].(map[string]any)["services"]; !reflect.DeepEqual(got, []any{}) {
+		t.Fatalf("invalid third-party services = %#v, want empty default", got)
 	}
 }
 
@@ -2617,10 +2672,10 @@ func TestLoadNullAndDuplicateFallThroughToLowerLayer(t *testing.T) {
 	}
 }
 
-func TestSecretsFileIgnoresNonCredentialKeys(t *testing.T) {
+func TestSecretsFileIgnoresSettingsAndLoadsEncryptionKeyVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6200\n")
-	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  port: 6300\ndb:\n  url: libsql://reader:secret@db.example\ncontact:\n    admin:\n      email: not-a-secret\n      webhooks_slack: https://hooks.example/slack\n      webhooks_slack_secret: webhook-secret\npage:\n  contact:\n    captcha:\n      secret_key: captcha-secret\n")
+	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  port: 6300\ndb:\n  url: libsql://reader:secret@db.example\nsecurity:\n  encryption_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n  encryption_key_version: 2\ncontact:\n    admin:\n      email: not-a-secret\n      webhooks_slack: https://hooks.example/slack\n      webhooks_slack_secret: webhook-secret\npage:\n  contact:\n    captcha:\n      secret_key: captcha-secret\n")
 	settings, err := LoadFiles(dir, Defaults())
 	if err != nil {
 		t.Fatal(err)
@@ -2630,6 +2685,9 @@ func TestSecretsFileIgnoresNonCredentialKeys(t *testing.T) {
 	}
 	if got := settings.String("db.url", ""); got != "libsql://reader:secret@db.example" {
 		t.Fatalf("credential URL in secrets.yml = %q", got)
+	}
+	if got := settings.Int("security.encryption_key_version", 0); got != 2 {
+		t.Fatalf("recorded encryption key version = %d, want 2", got)
 	}
 	contact := settings["contact"].(map[string]any)
 	admin := contact["admin"].(map[string]any)

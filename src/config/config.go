@@ -434,6 +434,9 @@ func (m *Manager) Set(dottedKey string, newValue any) error {
 	if !validConfigKeyPath(dottedKey) {
 		return errors.New("invalid configuration key")
 	}
+	if dottedKey == "security.encryption_key_version" {
+		return errors.New("recorded configuration state cannot be set directly")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, overridden := m.shadowedKeys[dottedKey]; overridden {
@@ -1874,6 +1877,7 @@ func isSecretConfigKey(path string, value any) bool {
 	}
 	switch path {
 	case "server.operator_token", "security.encryption_key", "db.password", "db.token",
+		"security.encryption_key_version",
 		"db.cache.password", "notify.email.smtp.password", "page.contact.captcha.secret_key",
 		"ssl.letsencrypt.dns.credentials", "backup.encryption.password",
 		"metric.prometheus.token", "metric.grafana.token", "metric.loki.password",
@@ -2990,6 +2994,8 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		return ok
 	case "privacy.data.sharing":
 		return validPrivacySharing(value)
+	case "privacy.third_party.services":
+		return validPrivacyThirdPartyServices(value)
 	case "privacy.consent.message", "privacy.consent.message_sold":
 		text, ok := value.(string)
 		return ok && len([]rune(text)) <= 2000
@@ -3554,6 +3560,34 @@ func validPrivacySharing(value any) bool {
 			if !ok || len([]rune(text)) > 500 {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+func validPrivacyThirdPartyServices(value any) bool {
+	entries, ok := value.([]any)
+	if !ok || len(entries) > 50 {
+		return false
+	}
+	for _, raw := range entries {
+		fields, ok := raw.(map[string]any)
+		if !ok || len(fields) != 4 {
+			return false
+		}
+		for _, key := range []string{"name", "purpose", "data_sent"} {
+			text, exists := fields[key].(string)
+			if !exists || strings.TrimSpace(text) == "" || len([]rune(text)) > 200 {
+				return false
+			}
+		}
+		policyURL, exists := fields["policy_url"].(string)
+		if !exists {
+			return false
+		}
+		parsed, err := url.Parse(policyURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+			return false
 		}
 	}
 	return true

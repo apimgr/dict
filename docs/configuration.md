@@ -578,7 +578,7 @@ Only tasks an operator may turn off have `enabled`; every other task always runs
 | `privacy.consent.policy_version` | `"1"` | Recorded with each consent; raise it when the policy changes |
 | `privacy.cookies.preferences_enabled` | `true` | Offer the preference cookie choice |
 | `privacy.cookies.analytics_enabled` | `true` | Offer the analytics cookie choice |
-| `privacy.third_party.services` | `[]` | Outside services listed on the privacy page; enabled ones are added automatically |
+| `privacy.third_party.services` | `[]` | Up to 50 privacy-page services with non-empty `name`, `purpose`, and `data_sent` strings (each at most 200 characters) and an HTTPS `policy_url` |
 | `compliance.standards` | `[]` | Standards to enforce: `gdpr`, `ccpa`, `hipaa`, `soc2`, `pci_dss`, `iso27001`, `fedramp`, `lgpd`, `pipeda`, `appi`, `pdpa_th`, `pdpa_sg`; each one's effects are in "Compliance Limits" and "Compliance-Specific Behaviors" |
 
 An option of one standard, such as a GDPR region allow-list, is not a template key: a project that needs one declares it in IDEA.md `## Business logic`.

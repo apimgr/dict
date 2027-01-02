@@ -396,7 +396,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   and prevent writes to the shadowed key. The
   Unknown and former key paths are removed from writable files with an exact
   `.bak` copy; operators reconfigure under current keys. File-backed validation,
-  source-aware writes, and Windows runtime verification remain open. The
+  source-aware writes, and Windows runtime verification remain open. Privacy
+  third-party service entries now enforce the 50-entry, required-field,
+  200-character, and HTTPS policy URL contract. `security.encryption_key_version`
+  is accepted from `secrets.yml` as recorded state and cannot be changed through
+  the settings writer. The
   `ssl.enabled` validator accepts AI.md's `auto` and Boolean values; runtime
   `auto` resolves against a matching certificate or enabled Let's Encrypt and
   uses the effective listener state for health checks, CORS, and startup URLs.
