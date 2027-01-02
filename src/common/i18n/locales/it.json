@@ -286,6 +286,7 @@
     "error.state_conflict": "La richiesta è in conflitto con lo stato attuale.",
     "error.unauthorized": "È richiesto un token principale valido del proprietario.",
     "error.forbidden": "Questo token non può gestire i token del proprietario.",
+    "error.permission_denied": "Accesso negato.",
     "error.internal": "Il server non è riuscito a completare la richiesta.",
     "tokens.back": "← Preferenze",
     "tokens.title": "Token del proprietario",

@@ -289,6 +289,7 @@
     "error.state_conflict": "يتعارض الطلب مع الحالة الحالية.",
     "error.unauthorized": "يلزم رمز مالك رئيسي صالح.",
     "error.forbidden": "لا يمكن لهذا الرمز إدارة رموز المالك.",
+    "error.permission_denied": "تم رفض الإذن.",
     "error.internal": "تعذر على الخادم إكمال الطلب.",
     "tokens.back": "← التفضيلات",
     "tokens.title": "رموز المالك",

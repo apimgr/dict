@@ -285,6 +285,7 @@
     "error.state_conflict": "The request conflicts with the current state.",
     "error.unauthorized": "A valid primary owner token is required.",
     "error.forbidden": "This token cannot manage owner tokens.",
+    "error.permission_denied": "Permission denied.",
     "error.internal": "The server could not complete the request.",
     "tokens.back": "← Preferences",
     "tokens.title": "Owner tokens",

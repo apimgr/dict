@@ -41,12 +41,12 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.mcpOriginAllowed(r) {
-		writeMCPError(w, http.StatusForbidden, nil, -32002, "Origin is not allowed")
+		apiError(w, r, http.StatusForbidden, "error.permission_denied")
 		return
 	}
 	if !s.mcpAuthorized(r) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeMCPError(w, http.StatusUnauthorized, nil, -32001, "Authentication required")
+		apiError(w, r, http.StatusUnauthorized, "error.authentication_required")
 		return
 	}
 	request, err := readMCPRequest(w, r)

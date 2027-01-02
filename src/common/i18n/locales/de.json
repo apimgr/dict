@@ -285,6 +285,7 @@
     "error.state_conflict": "Die Anfrage steht im Konflikt mit dem aktuellen Zustand.",
     "error.unauthorized": "Ein gültiges primäres Eigentümer-Token ist erforderlich.",
     "error.forbidden": "Dieses Token darf Eigentümer-Tokens nicht verwalten.",
+    "error.permission_denied": "Zugriff verweigert.",
     "error.internal": "Der Server konnte die Anfrage nicht abschließen.",
     "tokens.back": "← Einstellungen",
     "tokens.title": "Eigentümer-Tokens",

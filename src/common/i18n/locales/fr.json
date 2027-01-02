@@ -285,6 +285,7 @@
     "error.state_conflict": "La requête est en conflit avec l’état actuel.",
     "error.unauthorized": "Un jeton principal de propriétaire valide est requis.",
     "error.forbidden": "Ce jeton ne peut pas gérer les jetons du propriétaire.",
+    "error.permission_denied": "Accès refusé.",
     "error.internal": "Le serveur n’a pas pu traiter la requête.",
     "tokens.back": "← Préférences",
     "tokens.title": "Jetons du propriétaire",

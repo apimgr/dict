@@ -62,6 +62,18 @@ func TestMCPUnparsedHTTPErrorsUseLocalizedCanonicalEnvelope(t *testing.T) {
 	server.mcpHandler(methodResponse, methodRequest)
 	assertCanonicalAPIError(t, methodResponse, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Méthode non autorisée")
 
+	server.SetCORSSettings(CORSSettings{Policy: "*", PublicDomains: []string{"dict.example.test"}, ListenPort: 8080})
+	originRequest := httptest.NewRequest(http.MethodPost, "/api/v1/server/mcp?lang=fr", nil)
+	originRequest.Header.Set("Origin", "https://attacker.other.test")
+	originResponse := httptest.NewRecorder()
+	server.mcpHandler(originResponse, originRequest)
+	assertCanonicalAPIError(t, originResponse, http.StatusForbidden, "FORBIDDEN", "Accès refusé.")
+
+	unauthorizedRequest := httptest.NewRequest(http.MethodPost, "/api/v1/server/mcp?lang=fr", nil)
+	unauthorizedResponse := httptest.NewRecorder()
+	server.mcpHandler(unauthorizedResponse, unauthorizedRequest)
+	assertCanonicalAPIError(t, unauthorizedResponse, http.StatusUnauthorized, "UNAUTHORIZED", "Une authentification est requise.")
+
 	server.SetOperatorToken("adm_0123456789abcdefghijklmnopqrstuv", true)
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/mcp?lang=fr", strings.NewReader("{"))
 	request.Header.Set("Authorization", "Bearer adm_0123456789abcdefghijklmnopqrstuv")
