@@ -179,4 +179,16 @@ func TestInvalidFormatAndRotationAreRejected(t *testing.T) {
 	if _, err := parseRetention("zero"); err == nil {
 		t.Fatal("invalid retention was accepted")
 	}
+	if _, err := parseRotation("50k"); err != nil {
+		t.Fatalf("AI.md size unit k was rejected: %v", err)
+	}
+	if _, err := parseRotation("50KiB"); err == nil {
+		t.Fatal("unlisted KiB size unit was accepted")
+	}
+	if got, err := parseRetention("2mo"); err != nil || got.age != 60*24*time.Hour {
+		t.Fatalf("month retention = %+v, %v; want 60 days", got, err)
+	}
+	if got, err := parseRetention("2m"); err != nil || got.age != 2*time.Minute {
+		t.Fatalf("minute retention = %+v, %v; want 2 minutes", got, err)
+	}
 }

@@ -336,7 +336,7 @@ func TestOwnerTokenCacheInvalidatesWhenIdleOwnerIsPurged(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CleanupTokenState(ctx, time.Now().Unix(), 1); err != nil {
+	if _, err := store.CleanupTokenState(ctx, time.Now().Unix(), 24*60*60); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ValidateOwnerToken(ctx, issued.Value); !errors.Is(err, ErrInvalidOwnerToken) {

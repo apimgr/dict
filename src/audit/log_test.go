@@ -442,7 +442,8 @@ func TestAuditRotationOptionsValidateAllSupportedForms(t *testing.T) {
 	for _, option := range []Options{
 		{Rotate: "daily", Keep: "none"},
 		{Rotate: "weekly,50MB", Keep: "30d", Compress: true},
-		{Rotate: "monthly,1GB", Keep: "12m"},
+		{Rotate: "monthly,1GB", Keep: "12mo"},
+		{Rotate: "2M", Keep: "6mo"},
 		{Rotate: "yearly", Keep: "forever"},
 		{Rotate: "never", Keep: "3"},
 	} {
@@ -452,7 +453,7 @@ func TestAuditRotationOptionsValidateAllSupportedForms(t *testing.T) {
 	}
 	for _, option := range []Options{
 		{Rotate: "hourly", Keep: "none"},
-		{Rotate: "50KB", Keep: "none"},
+		{Rotate: "50KiB", Keep: "none"},
 		{Rotate: "daily", Keep: "forever-ish"},
 	} {
 		if err := ValidateOptions(option); err == nil {

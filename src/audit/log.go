@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/apimgr/dict/src/config"
 	"github.com/gofrs/flock"
 )
 
@@ -224,22 +225,11 @@ func parseRotation(value string) ([]rotationTrigger, error) {
 }
 
 func parseRotationSize(value string) (int64, error) {
-	unit := int64(0)
-	if strings.HasSuffix(value, "mb") {
-		unit = 1024 * 1024
-		value = strings.TrimSuffix(value, "mb")
-	} else if strings.HasSuffix(value, "gb") {
-		unit = 1024 * 1024 * 1024
-		value = strings.TrimSuffix(value, "gb")
-	}
-	if unit == 0 || value == "" {
+	size, err := config.ParseSize(value, "MB")
+	if err != nil || size <= 0 {
 		return 0, fmt.Errorf("invalid audit rotation trigger %q", value)
 	}
-	count, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || count <= 0 || count > int64(^uint64(0)>>1)/unit {
-		return 0, fmt.Errorf("invalid audit rotation trigger %q", value)
-	}
-	return count * unit, nil
+	return size, nil
 }
 
 func parseRetention(value string) (retentionPolicy, error) {
@@ -253,28 +243,11 @@ func parseRetention(value string) (retentionPolicy, error) {
 	if count, err := strconv.Atoi(value); err == nil && count >= 0 {
 		return retentionPolicy{count: count}, nil
 	}
-	if len(value) < 2 {
+	duration, err := config.ParseDuration(value, "d")
+	if err != nil || duration <= 0 {
 		return retentionPolicy{}, fmt.Errorf("invalid audit retention %q", value)
 	}
-	count, err := strconv.Atoi(value[:len(value)-1])
-	if err != nil || count < 1 {
-		return retentionPolicy{}, fmt.Errorf("invalid audit retention %q", value)
-	}
-	var unit time.Duration
-	switch value[len(value)-1] {
-	case 'd':
-		unit = 24 * time.Hour
-	case 'w':
-		unit = 7 * 24 * time.Hour
-	case 'm':
-		unit = 30 * 24 * time.Hour
-	default:
-		return retentionPolicy{}, fmt.Errorf("invalid audit retention %q", value)
-	}
-	if int64(count) > int64(^uint64(0)>>1)/int64(unit) {
-		return retentionPolicy{}, fmt.Errorf("invalid audit retention %q", value)
-	}
-	return retentionPolicy{maxAge: time.Duration(count) * unit}, nil
+	return retentionPolicy{maxAge: duration}, nil
 }
 
 func (logger *Logger) Verify() error {

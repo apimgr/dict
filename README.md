@@ -76,6 +76,9 @@ the DICT listener with `DICT_PORT`, `--dict-address`, `--dict-port`, or
 environment variable. The full implemented settings and precedence rules are
 in the [configuration guide](docs/configuration.md).
 
+Duration and size units are case-insensitive. A bare number uses the unit
+documented for its setting; `m` means minutes and `mo` means months.
+
 This build enables the reset override recorded in `SPEC.md`, with effective
 cutoff `202701010828` UTC. An existing database holding application tables, or
 an existing node, is reset when its version record is missing or older than

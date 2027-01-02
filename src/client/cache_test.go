@@ -19,13 +19,18 @@ func TestParseClientCacheDurationSupportsDocumentedBareMinutes(t *testing.T) {
 	}{
 		{value: "5", want: 5 * time.Minute},
 		{value: "0", want: 0},
-		{value: "1.5", want: 90 * time.Second},
 		{value: "8s", want: 8 * time.Second},
 	} {
 		got, err := parseClientCacheDuration(test.value)
 		if err != nil || got != test.want {
 			t.Errorf("parseClientCacheDuration(%q) = %s, %v; want %s", test.value, got, err, test.want)
 		}
+	}
+}
+
+func TestParseClientCacheDurationRejectsFractionalValues(t *testing.T) {
+	if _, err := parseClientCacheDuration("1.5"); err == nil {
+		t.Fatal("parseClientCacheDuration accepted a fractional duration")
 	}
 }
 

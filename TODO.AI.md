@@ -393,14 +393,25 @@ and the first test/lint/build gates are not listed as unfinished work.
   enforcement at runtime, apply symlink rules to every app-owned path, and
   connect source-aware writes to remaining configuration mutations. Valid
   command-line and environment overrides now suppress file-value validation
-  and prevent writes to the shadowed key. The
-  Unknown and former key paths are removed from writable files with an exact
+  and prevent writes to the shadowed key. Unknown and former key paths are
+  removed from writable files with an exact
   `.bak` copy; operators reconfigure under current keys. File-backed validation,
   source-aware writes, and Windows runtime verification remain open. Privacy
   third-party service entries now enforce the 50-entry, required-field,
   200-character, and HTTPS policy URL contract. `security.encryption_key_version`
   is accepted from `secrets.yml` as recorded state and cannot be changed through
-  the settings writer. The
+  the settings writer. `server.api_version` now accepts only the path-segment
+  characters allowed by AI.md, with invalid file values falling back to `v1`.
+  One shared duration and size parser now implements the AI.md units, casing,
+  whole-number and per-key bare-unit rules across config validation, backup,
+  retention, logging, database pools, and both clients. Standard-route body,
+  read/write deadline, and active-request limits now use the configured values;
+  registered routes carry their AI.md class and transfers use the per-client
+  cap. Scheduler `@every` intervals now use the same duration parser, and
+  scheduler schedule settings reject invalid values before persistence. The
+  request deadlines currently use per-request response-controller deadlines;
+  AI.md specifies swapping `http.Server` behind the existing listener on
+  timeout changes, so that reload mechanism remains open.
   `ssl.enabled` validator accepts AI.md's `auto` and Boolean values; runtime
   `auto` resolves against a matching certificate or enabled Let's Encrypt and
   uses the effective listener state for health checks, CORS, and startup URLs.

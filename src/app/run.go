@@ -1296,7 +1296,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 	webApp.SetSecurityPGPPublicKeyPath(filepath.Join(paths.Config, "security", "pgp.pub.asc"))
 	challengeHandler := &swappableHTTPHandler{handler: challengeStore.HTTPHandler(nil)}
 	httpsHandler := &swappableHTTPHandler{handler: http.NotFoundHandler()}
-	webServer := &http.Server{Handler: challengeHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	webServer := &http.Server{Handler: challengeHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
 	httpDone := make(chan error, 1)
 	httpServeStarted := false
 	httpsDone := make(chan error, 1)
@@ -1321,7 +1321,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 		challengeTLSListener := tls.NewListener(httpListener, tlsSwitcher.Config(minimumVersion))
 		if httpsListener != nil {
 			httpsListener = challengeTLSListener
-			httpsServer = &http.Server{Handler: httpsHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+			httpsServer = &http.Server{Handler: httpsHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
 			go func() { httpsDone <- httpsServer.Serve(httpsListener) }()
 			httpsServeStarted = true
 		} else {
@@ -1482,7 +1482,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 			log.Printf("ERROR: owner token persistence unavailable because security.encryption_key is invalid")
 		}
 	}
-	webApp.SetOwnerTokenCookieMaxAge(settings.String("token.cookie_expiry", "1y"))
+	webApp.SetOwnerTokenCookieMaxAge(settings.Text("token.cookie_expiry", "1y"))
 	cacheConfig, cacheConfigErr := cacheSettings(settings, paths.Config)
 	cacheBackend, cacheBackendErr := cache.New(cacheConfig)
 	cacheEnabled := strings.ToLower(strings.TrimSpace(cacheConfig.Type)) != "none"
@@ -1573,9 +1573,6 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 	if databaseStore == nil {
 		beginMaintenance()
 		webApp.SetMaintenanceReason("database_unavailable")
-		if persistedMaintenance != nil && persistedMaintenance.Exhausted {
-			webApp.SetMaintenanceProgress(persistedMaintenance.Attempts, nil, nil, true)
-		}
 		if maintenanceJustEntered && notificationEventEnabled(settings, "maintenance_entered") {
 			maintenanceEmailValues := map[string]string{
 				"reason": "database_unavailable", "since": localizedEmailTime(maintenanceStartedAt, settings.String("i18n.default_language", "en")),
@@ -1599,12 +1596,8 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 		}
 	}
 	databaseRecoveryDone := make(chan struct{})
-	if databaseOptionsErr == nil && databaseStore == nil && (databaseDriver != "sqlite" || filepath.IsAbs(databasePath)) && (persistedMaintenance == nil || !persistedMaintenance.Exhausted) {
-		retryInterval, retryErr := time.ParseDuration(settings.String("maintenance.self_healing.retry_interval", "30s"))
-		if retryErr != nil || retryInterval <= 0 {
-			retryInterval = 30 * time.Second
-		}
-		maxAttempts := settings.Int("maintenance.self_healing.max_attempts", 0)
+	if databaseOptionsErr == nil && databaseStore == nil && (databaseDriver != "sqlite" || filepath.IsAbs(databasePath)) {
+		const retryInterval = 30 * time.Second
 		nextAttempt := time.Now().UTC().Add(retryInterval)
 		attempts := 0
 		if persistedMaintenance != nil && !maintenanceStateIsTerminal(*persistedMaintenance) {
@@ -1667,7 +1660,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 						if keyErr := configureOwnerTokenCookieSigningKeys(webApp, recoveredStore, recoveredCookieSigningKey); keyErr != nil {
 							log.Printf("WARN: owner token cookie signing keys could not be fully loaded after database recovery: %v", keyErr)
 						}
-						webApp.SetOwnerTokenCookieMaxAge(settings.String("token.cookie_expiry", "1y"))
+						webApp.SetOwnerTokenCookieMaxAge(settings.Text("token.cookie_expiry", "1y"))
 						recoveredAt := time.Now().UTC().Truncate(time.Second)
 						recoveryStatus := "healthy"
 						if len(configManager.HealthDegradedReasons()) > 0 {
@@ -1691,29 +1684,13 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 						}
 					}
 				}
-				if maxAttempts > 0 && attempts >= maxAttempts {
-					webApp.SetMaintenanceProgress(attempts, &attemptTime, nil, true)
-					log.Printf("ERROR: database recovery exhausted after %d attempts", attempts)
-					persistedMaintenance.Exhausted = true
-					if err := saveMaintenanceState(paths.Data, *persistedMaintenance); err != nil {
-						log.Printf("ERROR: persist exhausted maintenance state: %v", err)
-					}
-					values := map[string]string{
-						"reason": "database_unavailable", "attempts": strconv.Itoa(attempts),
-						"since": localizedEmailTime(maintenanceStartedAt, settings.String("i18n.default_language", "en")),
-					}
-					if err := sendMaintenanceNotification(ctx, contactMailer, webApp, paths.Config, settings, publicDomains, "self_healing_exhausted", values); err != nil {
-						log.Printf("ERROR: self-healing exhaustion notification failed: %v", err)
-					}
-					return
-				}
 				nextAttempt := time.Now().UTC().Add(retryInterval)
 				webApp.SetMaintenanceProgress(attempts, &attemptTime, &nextAttempt, false)
 				log.Printf("WARN: database recovery attempt failed: %v", recoveryErr)
 			}
 		}()
 	} else {
-		if databaseStore == nil && persistedMaintenance != nil && !persistedMaintenance.Exhausted {
+		if databaseStore == nil && persistedMaintenance != nil {
 			webApp.SetMaintenanceProgress(persistedMaintenance.Attempts, nil, nil, false)
 		}
 		close(databaseRecoveryDone)
@@ -1943,7 +1920,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 	}
 	if httpsListener != nil {
 		if httpsServer == nil {
-			httpsServer = &http.Server{Handler: httpsHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+			httpsServer = &http.Server{Handler: httpsHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
 		}
 	}
 	if err := printStartupBanner(webApp, settings, resolvedMode, defaultLanguage, *color, colorSetting, emojiSetting, httpListener.Addr(), httpsPort, sslEnabled, disclosedToken, contactMailer.Address(), terminalSize); err != nil {
@@ -1963,7 +1940,7 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 		webApp.SetCLIBinarySettings(cliBinaryDirectory(values, paths.Data), values.Bool("cli.binary_download.require_auth", false), values.String("update.min_version.cli", ""))
 		webApp.SetDebugConfig(values.Sanitized())
 		webApp.SetGeoIPPolicy(geoIPPolicySettings(values))
-		webApp.SetOwnerTokenCookieMaxAge(values.String("token.cookie_expiry", "1y"))
+		webApp.SetOwnerTokenCookieMaxAge(values.Text("token.cookie_expiry", "1y"))
 		webApp.SetHealthDegradedReasons(configManager.HealthDegradedReasons())
 		webApp.SetRestartRequiredSettings(restartRequiredSettings(settings, values))
 		webApp.SetPageSettings(pageSettings(values, paths.Data))
@@ -2543,13 +2520,40 @@ func configuredLogRetention(settings config.Values, path string) string {
 }
 
 func securityReportRetentionDays(settings config.Values) int {
-	value := strings.TrimSpace(settings.String("security.reports.retention", "365d"))
-	value = strings.TrimSuffix(value, "d")
-	days, err := strconv.Atoi(value)
-	if err != nil {
+	if days := settings.Int("security.reports.retention", -1); days >= 0 {
+		return days
+	}
+	duration, err := config.ParseDuration(settings.Text("security.reports.retention", "365d"), "d")
+	if err != nil || duration <= 0 {
 		return 0
 	}
+	days := int(duration / (24 * time.Hour))
+	if duration%(24*time.Hour) != 0 {
+		days++
+	}
 	return days
+}
+
+func tokenIdleRetentionSeconds(settings config.Values) int64 {
+	if days := settings.Int("token.idle_retention", -1); days >= 0 {
+		return int64(days) * 24 * 60 * 60
+	}
+	duration, err := config.ParseDuration(settings.Text("token.idle_retention", "0"), "d")
+	if err != nil || duration <= 0 {
+		return 0
+	}
+	return int64(duration / time.Second)
+}
+
+func securityReportRetentionCutoff(settings config.Values, now time.Time) (time.Time, error) {
+	if days := settings.Int("security.reports.retention", -1); days >= 0 {
+		return now.AddDate(0, 0, -days), nil
+	}
+	duration, err := config.ParseDuration(settings.Text("security.reports.retention", "365d"), "d")
+	if err != nil || duration <= 0 {
+		return time.Time{}, errors.New("security report retention duration is invalid")
+	}
+	return now.Add(-duration), nil
 }
 
 func notificationEventEnabled(settings config.Values, event string) bool {
@@ -2765,7 +2769,21 @@ func cliBinaryDirectory(_ config.Values, dataDirectory string) string {
 }
 
 func rateLimitSettings(values config.Values) server.RateLimitSettings {
+	maxBodySize, err := values.Size("limit.max_body_size", "MB")
+	if err != nil || maxBodySize < 1 {
+		maxBodySize = 10 << 20
+	}
+	readTimeout, err := values.Duration("limit.timeout.read", "s")
+	if err != nil || readTimeout <= 0 {
+		readTimeout = 30 * time.Second
+	}
+	writeTimeout, err := values.Duration("limit.timeout.write", "s")
+	if err != nil || writeTimeout <= 0 {
+		writeTimeout = 30 * time.Second
+	}
 	return server.RateLimitSettings{
+		MaxActiveRequests: values.Int("limit.max_active_requests", -1),
+		MaxBodySizeBytes:  maxBodySize, RequestReadTimeout: readTimeout, RequestWriteTimeout: writeTimeout,
 		ReadRequests: values.Int("limit.rate.read.requests", 120), ReadWindow: time.Duration(60) * time.Second,
 		WriteRequests: values.Int("limit.rate.write.requests", 10), WriteWindow: time.Duration(60) * time.Second,
 		HealthRequests: values.Int("limit.rate.health.requests", 120), HealthWindow: time.Duration(60) * time.Second,
@@ -2836,7 +2854,7 @@ func cacheSettings(values config.Values, configDirectory string) (cache.Settings
 	if settings.Prefix == "" {
 		settings.Prefix = "dict:"
 	}
-	timeout, err := time.ParseDuration(values.String("db.cache.timeout", "5s"))
+	timeout, err := values.Duration("db.cache.timeout", "s")
 	if err != nil || timeout <= 0 {
 		return settings, errors.New("invalid cache timeout")
 	}
@@ -4079,11 +4097,10 @@ func runSecurityCleanup(ctx context.Context, store *database.Store, settings con
 		return errors.New("security cleanup database is unavailable")
 	}
 	now := time.Now().UTC()
-	retentionDays := securityReportRetentionDays(settings)
-	if retentionDays < 1 || retentionDays > 2_900_000 {
-		return errors.New("security report retention days are invalid")
+	cutoff, err := securityReportRetentionCutoff(settings, now)
+	if err != nil {
+		return err
 	}
-	cutoff := now.AddDate(0, 0, -retentionDays)
 	if _, err := store.DeleteClosedSecurityReportsBefore(ctx, cutoff); err != nil {
 		return err
 	}
@@ -4283,7 +4300,7 @@ func schedulerTaskDefinitions(store *database.Store, settings config.Values, lis
 			RetryOnFail: false,
 			RetryDelay:  5 * time.Minute,
 			Handler: func(taskContext context.Context) error {
-				_, cleanupErr := store.CleanupTokenState(taskContext, time.Now().Unix(), settings.Int("token.idle_retention", 0))
+				_, cleanupErr := store.CleanupTokenState(taskContext, time.Now().Unix(), tokenIdleRetentionSeconds(settings))
 				return cleanupErr
 			},
 		},

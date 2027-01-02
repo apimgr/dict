@@ -33,3 +33,26 @@ func TestOwnerCookieSecureOverlayRules(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnerCookieMaxAgeUsesSharedDurationUnits(t *testing.T) {
+	tests := []struct {
+		value string
+		want  int
+		valid bool
+	}{
+		{value: "1", want: 24 * 60 * 60, valid: true},
+		{value: "2mo", want: 60 * 24 * 60 * 60, valid: true},
+		{value: "1Y", want: 365 * 24 * 60 * 60, valid: true},
+		{value: "21y", valid: false},
+		{value: "0d", valid: false},
+		{value: "2ms", valid: false},
+	}
+	for _, test := range tests {
+		t.Run(test.value, func(t *testing.T) {
+			got, valid := ownerCookieMaxAgeSeconds(test.value)
+			if valid != test.valid || valid && got != test.want {
+				t.Fatalf("ownerCookieMaxAgeSeconds(%q) = %d, %t; want %d, %t", test.value, got, valid, test.want, test.valid)
+			}
+		})
+	}
+}

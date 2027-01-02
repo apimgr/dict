@@ -877,26 +877,19 @@ func (s *Store) CompleteSchedulerTask(ctx context.Context, run SchedulerRun) err
 	})
 }
 
-func (s *Store) CleanupTokenState(ctx context.Context, now int64, idlePurgeDays int) (TokenCleanupResult, error) {
+func (s *Store) CleanupTokenState(ctx context.Context, now, idlePurgeSeconds int64) (TokenCleanupResult, error) {
 	result := TokenCleanupResult{}
 	var idleBefore int64
-	if idlePurgeDays > 0 {
+	if idlePurgeSeconds > 0 {
 		const minInt64 = -1 << 63
-		const maxInt64 = 1<<63 - 1
-		days := int64(idlePurgeDays)
-		if days <= maxInt64/(24*60*60) {
-			seconds := days * (24 * 60 * 60)
-			if now >= minInt64+seconds {
-				idleBefore = now - seconds
-			} else {
-				idleBefore = minInt64
-			}
+		if now >= minInt64+idlePurgeSeconds {
+			idleBefore = now - idlePurgeSeconds
 		} else {
 			idleBefore = minInt64
 		}
 	}
 	var tokenHashes []string
-	if idlePurgeDays > 0 {
+	if idlePurgeSeconds > 0 {
 		err := s.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 			rows, err := db.QueryContext(ctx, `SELECT api_tokens.token_hash FROM api_tokens JOIN owners ON owners.id = api_tokens.owner_id WHERE owners.id <> 'system' AND owners.last_seen_at <= ? AND NOT EXISTS (SELECT 1 FROM api_tokens AS recent WHERE recent.owner_id = owners.id AND recent.last_used_at > ?)`, idleBefore, idleBefore)
 			if err != nil {
@@ -936,7 +929,7 @@ func (s *Store) CleanupTokenState(ctx context.Context, now int64, idlePurgeDays 
 		if err != nil {
 			return err
 		}
-		if idlePurgeDays == 0 {
+		if idlePurgeSeconds == 0 {
 			return nil
 		}
 		purged, err := tx.ExecContext(ctx, `DELETE FROM owners WHERE id <> 'system' AND last_seen_at <= ? AND NOT EXISTS (SELECT 1 FROM api_tokens WHERE api_tokens.owner_id = owners.id AND api_tokens.last_used_at > ?)`, idleBefore, idleBefore)

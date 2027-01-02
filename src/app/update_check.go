@@ -180,6 +180,21 @@ func selectServerUpdate(current, buildEpoch, channel string, deferDays int, sche
 	return selected.tag, true, nil
 }
 
+func configuredUpdateDeferDays(settings config.Values) int {
+	if days := settings.Int("update.defer", -1); days >= 0 {
+		return days
+	}
+	duration, err := config.ParseDuration(settings.Text("update.defer", "0"), "d")
+	if err != nil || duration <= 0 {
+		return 0
+	}
+	days := int(duration / (24 * time.Hour))
+	if duration%(24*time.Hour) != 0 {
+		days++
+	}
+	return days
+}
+
 func canonicalServerUpdateChannel(channel string) string {
 	switch strings.ToLower(strings.TrimSpace(channel)) {
 	case "daily", "rolling", "dev", "development":
@@ -960,7 +975,7 @@ func runUpdateCheckForVersion(ctx context.Context, store *database.Store, settin
 		return errors.New("update check database is unavailable")
 	}
 	channel := canonicalServerUpdateChannel(settings.String("update.branch", "stable"))
-	deferDays := settings.Int("update.defer", 0)
+	deferDays := configuredUpdateDeferDays(settings)
 	previous, err := store.LoadUpdateCheckResult(ctx)
 	if err != nil {
 		return fmt.Errorf("load previous update check: %w", err)
@@ -988,7 +1003,7 @@ func runManualUpdateCheck(ctx context.Context, store *database.Store, settings c
 		return errors.New("update check database and output are required")
 	}
 	channel := canonicalServerUpdateChannel(settings.String("update.branch", "stable"))
-	latest, available, err := selectServerUpdate(currentVersion, buildEpoch, channel, settings.Int("update.defer", 0), false, checkedAt, releases)
+	latest, available, err := selectServerUpdate(currentVersion, buildEpoch, channel, configuredUpdateDeferDays(settings), false, checkedAt, releases)
 	if err != nil {
 		return err
 	}

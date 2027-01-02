@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/apimgr/dict/src/config"
 )
 
 type Schedule struct {
@@ -26,7 +28,7 @@ type field struct {
 
 func ParseSchedule(expression string) (Schedule, error) {
 	expression = strings.TrimSpace(expression)
-	switch expression {
+	switch strings.ToLower(expression) {
 	case "@hourly":
 		expression = "0 * * * *"
 	case "@daily", "@midnight":
@@ -36,8 +38,12 @@ func ParseSchedule(expression string) (Schedule, error) {
 	case "@monthly":
 		expression = "0 0 1 * *"
 	default:
-		if strings.HasPrefix(expression, "@every ") {
-			interval, err := time.ParseDuration(strings.TrimSpace(strings.TrimPrefix(expression, "@every ")))
+		if strings.HasPrefix(strings.ToLower(expression), "@every ") {
+			intervalText := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(expression), "@every "))
+			if !(strings.HasSuffix(intervalText, "s") || strings.HasSuffix(intervalText, "m") || strings.HasSuffix(intervalText, "h")) {
+				return Schedule{}, fmt.Errorf("@every interval must use seconds, minutes, or hours: %q", expression)
+			}
+			interval, err := config.ParseDuration(intervalText, "")
 			if err != nil || interval < 10*time.Second {
 				return Schedule{}, fmt.Errorf("@every interval must be at least 10s: %q", expression)
 			}

@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	projectconfig "github.com/apimgr/dict/src/config"
 )
 
 type responseCacheConfig struct {
@@ -49,34 +51,19 @@ func clientCacheDirectory() (string, error) {
 }
 
 func parseClientCacheSize(value string) (int64, error) {
-	value = strings.TrimSpace(strings.ToUpper(value))
-	multiplier := int64(1)
-	for _, unit := range []struct {
-		suffix string
-		factor int64
-	}{{"GB", 1 << 30}, {"MB", 1 << 20}, {"KB", 1 << 10}, {"B", 1}} {
-		if strings.HasSuffix(value, unit.suffix) {
-			value = strings.TrimSpace(strings.TrimSuffix(value, unit.suffix))
-			multiplier = unit.factor
-			break
-		}
-	}
-	amount, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || amount <= 0 || amount > (1<<62)/multiplier {
+	amount, err := projectconfig.ParseSize(value, "MB")
+	if err != nil || amount <= 0 {
 		return 0, errors.New("invalid cache size")
 	}
-	return amount * multiplier, nil
+	return amount, nil
 }
 
 func parseClientCacheDuration(value string) (time.Duration, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0, errors.New("empty cache duration")
+	duration, err := projectconfig.ParseDuration(value, "m")
+	if err != nil {
+		return 0, errors.New("invalid cache duration")
 	}
-	if _, err := strconv.ParseFloat(value, 64); err == nil {
-		value += "m"
-	}
-	return time.ParseDuration(value)
+	return duration, nil
 }
 
 func (settings responseCacheConfig) do(client *http.Client, request *http.Request, retries int, retryDelay time.Duration) (*http.Response, error) {

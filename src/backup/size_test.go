@@ -11,8 +11,9 @@ func TestSizeTarget(t *testing.T) {
 		wantErr     bool
 	}{
 		{name: "disabled", value: "false", want: 0},
-		{name: "bytes", value: "2048", want: 2048},
+		{name: "bare megabytes", value: "2048", want: 2048 << 20},
 		{name: "gigabytes", value: "2GB", want: 2 << 30},
+		{name: "reject unlisted binary unit", value: "2GiB", wantErr: true},
 		{name: "percentage", value: "10%", volumeTotal: 1 << 30, want: 1 << 30 / 10},
 		{name: "bad percentage", value: "101%", volumeTotal: 1 << 30, wantErr: true},
 		{name: "unknown volume", value: "10%", wantErr: true},

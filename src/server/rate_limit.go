@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"math"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,10 @@ import (
 )
 
 type RateLimitSettings struct {
+	MaxActiveRequests   int
+	MaxBodySizeBytes    int64
+	RequestReadTimeout  time.Duration
+	RequestWriteTimeout time.Duration
 	ReadRequests        int
 	ReadWindow          time.Duration
 	WriteRequests       int
@@ -66,6 +71,18 @@ func (s *Server) RateLimitCacheFallback() bool {
 }
 
 func (s *Server) SetRateLimitSettings(settings RateLimitSettings, secret string) {
+	if settings.MaxActiveRequests < 1 {
+		settings.MaxActiveRequests = defaultMaxActiveRequests()
+	}
+	if settings.MaxBodySizeBytes < 1 {
+		settings.MaxBodySizeBytes = 10 << 20
+	}
+	if settings.RequestReadTimeout <= 0 {
+		settings.RequestReadTimeout = 30 * time.Second
+	}
+	if settings.RequestWriteTimeout <= 0 {
+		settings.RequestWriteTimeout = 30 * time.Second
+	}
 	if settings.ReadRequests < 1 {
 		settings.ReadRequests = 120
 	}
@@ -116,6 +133,17 @@ func (s *Server) SetRateLimitSettings(settings RateLimitSettings, secret string)
 	}
 	s.rateLimiter.mu.Unlock()
 	s.rateMu.Unlock()
+}
+
+func defaultMaxActiveRequests() int {
+	maximum := runtime.NumCPU() * 64
+	if maximum < 32 {
+		return 32
+	}
+	if maximum > 4096 {
+		return 4096
+	}
+	return maximum
 }
 
 func (s *Server) SetRateLimitStore(store *database.Store) error {
@@ -365,7 +393,7 @@ func (s *Server) currentRateLimitSettings() RateLimitSettings {
 	settings := s.rateSettings
 	s.rateMu.RUnlock()
 	if settings.ReadRequests == 0 {
-		return RateLimitSettings{ReadRequests: 120, ReadWindow: time.Minute, WriteRequests: 10, WriteWindow: time.Minute, HealthRequests: 120, HealthWindow: time.Minute, GlobalBurst: 240, StrictRequests: 10, StrictWindow: 15 * time.Minute, AuthFailureRequests: 5, AuthFailureWindow: 15 * time.Minute, AuthPrefixRequests: 20, AuthGlobalRequests: 1000}
+		return RateLimitSettings{MaxActiveRequests: defaultMaxActiveRequests(), MaxBodySizeBytes: 10 << 20, RequestReadTimeout: 30 * time.Second, RequestWriteTimeout: 30 * time.Second, ReadRequests: 120, ReadWindow: time.Minute, WriteRequests: 10, WriteWindow: time.Minute, HealthRequests: 120, HealthWindow: time.Minute, GlobalBurst: 240, StrictRequests: 10, StrictWindow: 15 * time.Minute, AuthFailureRequests: 5, AuthFailureWindow: 15 * time.Minute, AuthPrefixRequests: 20, AuthGlobalRequests: 1000}
 	}
 	return settings
 }

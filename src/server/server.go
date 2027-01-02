@@ -111,6 +111,9 @@ type Server struct {
 	requestBuckets                [24]requestBucket
 	healthStatsLoaded             bool
 	activeConnections             uint64
+	activeRequestCount            atomic.Int64
+	transferMu                    sync.Mutex
+	activeTransfers               map[string]int
 	shuttingDown                  atomic.Bool
 	rateMu                        sync.RWMutex
 	rateSettings                  RateLimitSettings

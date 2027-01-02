@@ -2,7 +2,6 @@ package backup
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -26,22 +25,11 @@ func SizeTarget(value string, volumeTotal int64) (int64, error) {
 		amount := int64(percentage)
 		return volumeTotal/100*amount + volumeTotal%100*amount/100, nil
 	}
-	unit := int64(1)
-	for _, suffix := range []struct {
-		name string
-		unit int64
-	}{{"kib", 1 << 10}, {"kb", 1 << 10}, {"mib", 1 << 20}, {"mb", 1 << 20}, {"gib", 1 << 30}, {"gb", 1 << 30}, {"tib", 1 << 40}, {"tb", 1 << 40}, {"b", 1}} {
-		if strings.HasSuffix(value, suffix.name) {
-			unit = suffix.unit
-			value = strings.TrimSpace(strings.TrimSuffix(value, suffix.name))
-			break
-		}
+	size, err := config.ParseSize(value, "MB")
+	if err != nil {
+		return 0, fmt.Errorf("invalid backup size: %w", err)
 	}
-	amount, err := strconv.ParseUint(value, 10, 64)
-	if err != nil || amount > uint64(math.MaxInt64/unit) {
-		return 0, fmt.Errorf("invalid backup size %q", value)
-	}
-	return int64(amount) * unit, nil
+	return size, nil
 }
 
 // VolumeTotalSize returns the capacity of the filesystem containing path.

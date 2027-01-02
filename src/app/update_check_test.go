@@ -111,6 +111,23 @@ func TestSelectServerUpdateUsesChannelOrderingAndPerReleaseDeferral(t *testing.T
 	}
 }
 
+func TestConfiguredUpdateDeferDaysUsesSharedDurationGrammar(t *testing.T) {
+	for _, test := range []struct {
+		value any
+		want  int
+	}{
+		{value: 7, want: 7},
+		{value: "2mo", want: 60},
+		{value: "36h", want: 2},
+		{value: "invalid", want: 0},
+	} {
+		settings := config.Values{"update": map[string]any{"defer": test.value}}
+		if got := configuredUpdateDeferDays(settings); got != test.want {
+			t.Errorf("configuredUpdateDeferDays(%#v) = %d, want %d", test.value, got, test.want)
+		}
+	}
+}
+
 func TestSelectServerUpdateUsesSemverAndDoesNotMarkCurrentReleaseAvailable(t *testing.T) {
 	now := time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC)
 	releases := []serverRelease{

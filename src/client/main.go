@@ -1042,7 +1042,7 @@ func clientActionText(locale, action string) string {
 
 func clientRequestTimeout(configured string) time.Duration {
 	for _, value := range []string{strings.TrimSpace(os.Getenv("DICT_SERVER_TIMEOUT")), strings.TrimSpace(configured)} {
-		duration, err := time.ParseDuration(value)
+		duration, err := projectconfig.ParseDuration(value, "s")
 		if err == nil && duration > 0 {
 			return duration
 		}
@@ -1054,7 +1054,7 @@ func clientRetrySettings(retries int, configuredDelay string) (int, time.Duratio
 	if retries < 0 {
 		retries = 3
 	}
-	delay, err := time.ParseDuration(strings.TrimSpace(configuredDelay))
+	delay, err := projectconfig.ParseDuration(strings.TrimSpace(configuredDelay), "s")
 	if err != nil || delay <= 0 {
 		delay = time.Second
 	}
@@ -1350,7 +1350,7 @@ func readConfig(path string, locales ...string) (clientConfig, error) {
 		if value == "" {
 			continue
 		}
-		duration, err := time.ParseDuration(value)
+		duration, err := projectconfig.ParseDuration(value, "s")
 		if err != nil || duration <= 0 {
 			return clientConfig{}, clientExitError{code: 78, err: errors.New(clientDiagnostic(locale, "cli.error.config_invalid", "{field}", key, "{expected}", "a positive duration"))}
 		}

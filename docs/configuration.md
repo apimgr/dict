@@ -254,6 +254,11 @@ flag has no `server.yml` setting and must be enabled per run.
 - Client keys are defined in "Client Configuration Key Reference" (`cli.yml`, PART 32), never in these tables.
 - Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `server.mode`, `server.daemonize`, `server.pid_file`, the TLS listener keys `ssl.enabled`, `ssl.cert`, `ssl.key` and `ssl.min_version`, a directory key, the database connection, `logging.audit_log.group` and `logging.audit_log.file`), which apply at the next start. `ssl.letsencrypt.*` reloads live.
 
+Duration and size units are case-insensitive. Durations accept whole numbers with
+`s`, `m` or `min`, `h`, `d`, `w`, `mo` or `month`, and `y`; `m` means minutes
+and `mo` means months. Sizes accept `B`, `KB` or `K`, `MB` or `M`, `GB` or
+`G`, and `TB` or `T`. A bare number uses the unit listed for that key.
+
 #### `server.*`: Server identity
 
 | Key | Default | Description |
@@ -261,7 +266,7 @@ flag has no `server.yml` setting and must be enabled per run.
 | `server.port` | `{random}` | Port the server listens on: one port, or `{http},{https}`; empty picks a free 64xxx port once and saves it; `0:{https}` or `none:{https}` serves HTTPS only |
 | `server.address` | `"[::]"` | IPv4 or IPv6 address the server listens on; `[::]` and `::` are accepted, quote bracketed IPv6 because bare `[::]` is a YAML list |
 | `server.mode` | `production` | `production`, `development` or `debug`; sets log detail and debugging behavior (PART 6) |
-| `server.api_version` | `v1` | Version segment of `/api/{api_version}/` routes; clients use the same |
+| `server.api_version` | `v1` | Lowercase path segment using only letters, numbers, `-`, and `_`; clients use the same `/api/{api_version}/` version |
 | `server.base_path` | `/` | Path the application is served under behind a proxy; empty or `/` is the root. `/robots.txt` and `/.well-known/**` are also answered at the origin root |
 | `server.operator_token` | (generated) | Secret that grants full operator access; generated at first run when empty, kept in `secrets.yml` |
 | `server.pid_file` | `true` | Write a PID file at start; ignored in containers and on Windows |

@@ -33,6 +33,7 @@ func (s *Server) Handler() http.Handler {
 	handler = s.responseCacheMiddleware(handler)
 	handler = s.geoIPMiddleware(handler)
 	handler = s.rateLimitMiddleware(handler)
+	handler = s.requestLimitsMiddleware(handler)
 	handler = s.ipBlockMiddleware(handler)
 	handler = s.privacySignalMiddleware(handler)
 	handler = corsMiddleware(s, router, handler)

@@ -304,11 +304,11 @@ func openRestoreAuditLogger(settings config.Values, logDirectory string) (*audit
 }
 
 func restoreArchiveLimits(settings config.Values) (backup.Limits, error) {
-	archiveSize, err := backup.SizeTarget(settings.String("restore.max_archive_size", "20GB"), 0)
+	archiveSize, err := backup.SizeTarget(settings.Text("restore.max_archive_size", "20GB"), 0)
 	if err != nil {
 		return backup.Limits{}, fmt.Errorf("restore.max_archive_size: %w", err)
 	}
-	expandedSize, err := backup.SizeTarget(settings.String("restore.max_expanded_size", "50GB"), 0)
+	expandedSize, err := backup.SizeTarget(settings.Text("restore.max_expanded_size", "50GB"), 0)
 	if err != nil {
 		return backup.Limits{}, fmt.Errorf("restore.max_expanded_size: %w", err)
 	}

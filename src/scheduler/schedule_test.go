@@ -48,9 +48,17 @@ func TestTaskLocationCanPinCronScheduleToUTC(t *testing.T) {
 }
 
 func TestParseScheduleRejectsInvalidExpressions(t *testing.T) {
-	for _, expression := range []string{"", "0 25 * * *", "*/0 * * * *", "@every 5s", "0 0 32 * *", "@yearly"} {
+	for _, expression := range []string{"", "0 25 * * *", "*/0 * * * *", "@every 5s", "@every 1.5m", "@every 1m30s", "@every 1d", "0 0 32 * *", "@yearly"} {
 		if _, err := ParseSchedule(expression); err == nil {
 			t.Errorf("ParseSchedule(%q) succeeded", expression)
+		}
+	}
+}
+
+func TestParseScheduleUsesSharedWholeDurationUnitsCaseInsensitively(t *testing.T) {
+	for _, expression := range []string{"@EVERY 10S", "@Every 2M", "@HOURLY"} {
+		if _, err := ParseSchedule(expression); err != nil {
+			t.Errorf("ParseSchedule(%q) failed: %v", expression, err)
 		}
 	}
 }

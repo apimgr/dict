@@ -599,7 +599,7 @@ func configuredBackupRetention(settings config.Values, volumeSize int64) backup.
 	weekly := retentionCount(settings.Int("backup.retention.weekly", 0), "weekly", 52, 8)
 	monthly := retentionCount(settings.Int("backup.retention.monthly", 0), "monthly", 12, 12)
 	yearly := retentionCount(settings.Int("backup.retention.yearly", 0), "yearly", 10, 2)
-	sizeSetting := settings.String("backup.retention.max_size", "10%")
+	sizeSetting := settings.Text("backup.retention.max_size", "10%")
 	maxSize, err := backup.SizeTarget(sizeSetting, volumeSize)
 	if err != nil {
 		log.Printf("WARN: max_total_size: %q invalid, using default 10%%", sizeSetting)

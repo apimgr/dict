@@ -209,6 +209,7 @@ func Defaults() Values {
 		panic(fmt.Sprintf("invalid embedded configuration reference defaults: %v", err))
 	}
 	setNested(referenceDefaults, "server.port", defaultHTTPPort())
+	setNested(referenceDefaults, "limit.max_active_requests", nil)
 	setNested(referenceDefaults, "i2p.enabled", pid.IsApplicationContainer())
 	setNested(referenceDefaults, "server.operator_token", "")
 	setNested(referenceDefaults, "builds.egress_proxy", "")
@@ -2762,6 +2763,10 @@ func emptyValueIsMeaningful(path string) bool {
 }
 
 func validConfigValue(path string, value any, defaults map[string]any) bool {
+	if strings.HasPrefix(path, "scheduler.") && strings.HasSuffix(path, ".schedule") {
+		text, ok := value.(string)
+		return ok && validSchedulerExpression(text)
+	}
 	switch path {
 	case "security.blocklists.enabled":
 		_, ok := value.(bool)
@@ -2794,8 +2799,19 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		count, ok := value.(int)
 		return ok && count >= 0 && count <= 10
 	case "backup.retention.max_size":
-		text, ok := value.(string)
-		return ok && regexp.MustCompile(`^(0|[0-9]+%|[0-9]+(b|kb|k|mb|m|gb|g|tb|t))$`).MatchString(strings.ToLower(strings.TrimSpace(text)))
+		text, ok := configValueText(value)
+		if !ok {
+			return false
+		}
+		text = strings.TrimSpace(text)
+		if text == "0" {
+			return true
+		}
+		if strings.HasSuffix(text, "%") {
+			return regexp.MustCompile(`^[0-9]+%$`).MatchString(text)
+		}
+		size, err := ParseSize(text, "MB")
+		return err == nil && size > 0
 	case "domains.max":
 		maximum, ok := value.(int)
 		return ok && maximum >= 0
@@ -2836,7 +2852,7 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		name, ok := value.(string)
 		return ok && validLogBasename(name)
 	case "logging.rotate", "logging.access_log.rotate", "logging.audit_log.rotate":
-		policy, ok := value.(string)
+		policy, ok := configValueText(value)
 		return ok && validLogRotation(policy)
 	case "logging.retention", "logging.audit_log.retention":
 		if retention, ok := value.(string); ok {
@@ -2927,8 +2943,49 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		port, ok := value.(int)
 		return ok && port >= 1 && port <= 65535
 	case "web.hsts.max_age":
-		text, ok := value.(string)
+		text, ok := configValueText(value)
 		return ok && validHSTSMaxAge(text)
+	case "limit.max_body_size", "restore.max_archive_size", "restore.max_expanded_size":
+		text, ok := configValueText(value)
+		if !ok {
+			return false
+		}
+		size, err := ParseSize(text, "MB")
+		return err == nil && size > 0
+	case "limit.max_active_requests":
+		maximum, ok := integerConfigValue(value)
+		return ok && maximum >= 1 && maximum <= 65536
+	case "db.cache.timeout":
+		text, ok := configValueText(value)
+		if !ok {
+			return false
+		}
+		duration, err := ParseDuration(text, "s")
+		return err == nil && duration > 0
+	case "token.cookie_expiry":
+		text, ok := configValueText(value)
+		if !ok {
+			return false
+		}
+		duration, err := ParseDuration(text, "d")
+		return err == nil && duration > 0
+	case "token.idle_retention":
+		if days, ok := integerConfigValue(value); ok {
+			return days >= 0 && int64(days) <= (int64(^uint64(0)>>1))/(24*60*60)
+		}
+		text, ok := value.(string)
+		if !ok {
+			return false
+		}
+		duration, err := ParseDuration(text, "d")
+		return err == nil && duration >= 0
+	case "limit.timeout.read", "limit.timeout.write":
+		text, ok := configValueText(value)
+		if !ok {
+			return false
+		}
+		duration, err := ParseDuration(text, "s")
+		return err == nil && duration > 0
 	case "web.headers.nel_max_age_seconds":
 		seconds, ok := value.(int)
 		return ok && seconds >= 0 && seconds <= 31536000
@@ -2940,14 +2997,21 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 			return days >= 1 && days <= 2_900_000
 		}
 		text, ok := value.(string)
-		if !ok || !strings.HasSuffix(text, "d") {
+		if !ok {
 			return false
 		}
-		days, err := strconv.Atoi(strings.TrimSuffix(text, "d"))
-		return err == nil && days >= 1 && days <= 2_900_000
+		duration, err := ParseDuration(text, "d")
+		return err == nil && duration > 0 && duration/(24*time.Hour) <= 2_900_000
 	case "update.defer":
-		days, ok := value.(int)
-		return ok && days >= 0 && days <= 365
+		if days, ok := integerConfigValue(value); ok {
+			return days >= 0 && days <= 365
+		}
+		text, ok := value.(string)
+		if !ok {
+			return false
+		}
+		duration, err := ParseDuration(text, "d")
+		return err == nil && duration >= 0 && duration <= 365*24*time.Hour
 	case "update.branch":
 		branch, ok := value.(string)
 		if !ok {
@@ -3020,6 +3084,9 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 		}
 		parsed, err := url.Parse(text)
 		return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil
+	case "server.api_version":
+		segment, ok := value.(string)
+		return ok && validPathSegment.MatchString(segment)
 	case "db.cache.pool_size":
 		poolSize, ok := value.(int)
 		return ok && poolSize >= 1 && poolSize <= 10000
@@ -3095,12 +3162,19 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 	case "db.pool.max_idle":
 		maxIdle, ok := value.(int)
 		return ok && maxIdle >= 0 && maxIdle <= 10000
-	case "db.pool.max_lifetime", "db.pool.max_idle_time", "db.cache.sync_interval", "db.cache.max_age":
-		text, ok := value.(string)
+	case "db.pool.max_lifetime", "db.pool.max_idle_time":
+		text, ok := configValueText(value)
 		if !ok {
 			return false
 		}
-		duration, err := time.ParseDuration(text)
+		duration, err := ParseDuration(text, "m")
+		return err == nil && duration > 0
+	case "db.cache.sync_interval", "db.cache.max_age":
+		text, ok := configValueText(value)
+		if !ok {
+			return false
+		}
+		duration, err := ParseDuration(text, "s")
 		return err == nil && duration > 0
 	case "db.cache.type":
 		cacheType, ok := value.(string)
@@ -3269,6 +3343,67 @@ func validConfigValue(path string, value any, defaults map[string]any) bool {
 	}
 }
 
+func validSchedulerExpression(expression string) bool {
+	expression = strings.TrimSpace(expression)
+	switch strings.ToLower(expression) {
+	case "@hourly", "@daily", "@midnight", "@weekly", "@monthly":
+		return true
+	}
+	if strings.HasPrefix(strings.ToLower(expression), "@every ") {
+		intervalText := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(expression), "@every "))
+		if !(strings.HasSuffix(intervalText, "s") || strings.HasSuffix(intervalText, "m") || strings.HasSuffix(intervalText, "h")) {
+			return false
+		}
+		interval, err := ParseDuration(intervalText, "")
+		return err == nil && interval >= 10*time.Second
+	}
+	fields := strings.Fields(expression)
+	if len(fields) != 5 {
+		return false
+	}
+	ranges := [][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
+	for index, value := range fields {
+		if !validSchedulerCronField(value, ranges[index][0], ranges[index][1]) {
+			return false
+		}
+	}
+	return true
+}
+
+func validSchedulerCronField(expression string, minimum, maximum int) bool {
+	for _, item := range strings.Split(expression, ",") {
+		base, stepText, stepped := strings.Cut(item, "/")
+		if item == "" || strings.Contains(stepText, "/") {
+			return false
+		}
+		if stepped {
+			parsed, err := strconv.Atoi(stepText)
+			if err != nil || parsed < 1 {
+				return false
+			}
+		}
+		start, end := minimum, maximum
+		if base != "*" {
+			left, right, rangeValue := strings.Cut(base, "-")
+			parsed, err := strconv.Atoi(left)
+			if err != nil {
+				return false
+			}
+			start, end = parsed, parsed
+			if rangeValue {
+				end, err = strconv.Atoi(right)
+				if err != nil {
+					return false
+				}
+			}
+		}
+		if start < minimum || end > maximum || start > end || stepped && base != "*" && !strings.Contains(base, "-") {
+			return false
+		}
+	}
+	return true
+}
+
 func validHSTSValues(values map[string]any) bool {
 	settings := Values(values)
 	if !settings.Bool("web.hsts.preload", false) {
@@ -3287,22 +3422,11 @@ func validHSTSMaxAge(value string) bool {
 }
 
 func hstsMaxAgeSeconds(value string) (int64, bool) {
-	if value == "0" {
-		return 0, true
-	}
-	match := regexp.MustCompile(`^([1-9][0-9]*)(s|min|m|h|d|w|mo|month|y)?$`).FindStringSubmatch(strings.ToLower(strings.TrimSpace(value)))
-	if len(match) != 3 {
+	duration, err := ParseDuration(value, "s")
+	if err != nil || duration%time.Second != 0 {
 		return 0, false
 	}
-	amount, err := strconv.ParseInt(match[1], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	secondsPerUnit := map[string]int64{"": 1, "s": 1, "m": 60, "min": 60, "h": 3600, "d": 86400, "w": 604800, "mo": 2592000, "month": 2592000, "y": 31536000}[match[2]]
-	if amount > int64(^uint64(0)>>1)/secondsPerUnit {
-		return 0, false
-	}
-	return amount * secondsPerUnit, true
+	return int64(duration / time.Second), true
 }
 
 func validGeoIPCountryCodes(value any) bool {
@@ -3611,7 +3735,8 @@ func validLogRotation(value string) bool {
 		}
 	}
 	validSize := func(size string) bool {
-		return regexp.MustCompile(`^[1-9][0-9]*(mb|gb)$`).MatchString(size)
+		parsed, err := ParseSize(size, "MB")
+		return err == nil && parsed > 0
 	}
 	if validSize(value) {
 		return true
@@ -3627,10 +3752,14 @@ func validLogRotation(value string) bool {
 
 func validLogRetention(value string) bool {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "none" || value == "forever" {
+	if value == "none" || value == "forever" || value == "0" {
 		return true
 	}
-	return regexp.MustCompile(`^[1-9][0-9]*(d|w|m)?$`).MatchString(value)
+	if count, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return count <= 1_000_000
+	}
+	duration, err := ParseDuration(value, "d")
+	return err == nil && duration > 0
 }
 
 func validSyslogAddress(value string) bool {
@@ -3775,6 +3904,16 @@ func integerConfigValue(value any) (int, bool) {
 	}
 }
 
+func configValueText(value any) (string, bool) {
+	if text, ok := value.(string); ok {
+		return text, true
+	}
+	if number, ok := integerConfigValue(value); ok {
+		return strconv.Itoa(number), true
+	}
+	return "", false
+}
+
 func rootDefaultsAt(defaults map[string]any, path string) (any, bool) {
 	const dnsCredentialsPrefix = "ssl.letsencrypt.dns.credentials."
 	if strings.HasPrefix(path, dnsCredentialsPrefix) {
@@ -3884,6 +4023,10 @@ func compatibleValue(value, expected any) bool {
 }
 
 func compatibleConfigValue(path string, value, expected any) bool {
+	if path == "limit.max_active_requests" {
+		_, ok := integerConfigValue(value)
+		return ok
+	}
 	if path == "ssl.enabled" {
 		switch value.(type) {
 		case bool, string:

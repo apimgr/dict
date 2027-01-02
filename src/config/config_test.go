@@ -143,7 +143,35 @@ func TestStructuredConfigurationValuesFollowSpecValidation(t *testing.T) {
 		{"backup.retention.max_size", "0", true},
 		{"backup.retention.max_size", "10%", true},
 		{"backup.retention.max_size", "500MB", true},
+		{"backup.retention.max_size", "500tb", true},
+		{"backup.retention.max_size", 10, true},
+		{"backup.retention.max_size", "500KiB", false},
 		{"backup.retention.max_size", "ten percent", false},
+		{"restore.max_archive_size", "20GB", true},
+		{"restore.max_archive_size", "20", true},
+		{"restore.max_archive_size", 20, true},
+		{"restore.max_archive_size", "20KiB", false},
+		{"restore.max_expanded_size", "50GB", true},
+		{"limit.max_body_size", "10MB", true},
+		{"limit.max_body_size", 10, true},
+		{"limit.max_body_size", "0", false},
+		{"limit.max_active_requests", 1, true},
+		{"limit.max_active_requests", 65536, true},
+		{"limit.max_active_requests", 0, false},
+		{"limit.max_active_requests", 65537, false},
+		{"limit.timeout.read", "30s", true},
+		{"limit.timeout.read", "2M", true},
+		{"limit.timeout.read", 30, true},
+		{"limit.timeout.write", "30s", true},
+		{"db.cache.timeout", "5s", true},
+		{"db.cache.timeout", "2M", true},
+		{"db.cache.timeout", 5, true},
+		{"token.cookie_expiry", "1y", true},
+		{"token.cookie_expiry", "2mo", true},
+		{"token.cookie_expiry", 365, true},
+		{"token.cookie_expiry", "0", false},
+		{"web.hsts.max_age", 0, true},
+		{"logging.rotate", 50, true},
 		{"maps.provider", "openstreetmap", true},
 		{"maps.provider", "custom", true},
 		{"maps.provider", "google", false},
@@ -1445,7 +1473,7 @@ func TestCORSAndProxyConfigurationDefaultsAndValidation(t *testing.T) {
 		path  string
 		value any
 		valid bool
-	}{{"security.reports.retention", "1d", true}, {"security.reports.retention", "365d", true}, {"security.reports.retention", "0d", false}, {"security.reports.retention", "-1d", false}, {"security.reports.retention", "2900001d", false}} {
+	}{{"security.reports.retention", "1d", true}, {"security.reports.retention", "365d", true}, {"security.reports.retention", "2mo", true}, {"security.reports.retention", "1Y", true}, {"security.reports.retention", "0d", false}, {"security.reports.retention", "-1d", false}, {"security.reports.retention", "2900001d", false}} {
 		if got := validConfigValue(test.path, test.value, map[string]any(defaults)); got != test.valid {
 			t.Errorf("validConfigValue(%q, %#v) = %t, want %t", test.path, test.value, got, test.valid)
 		}
@@ -1831,6 +1859,28 @@ func TestSchedulerConfigurationDefaultsMatchAI(t *testing.T) {
 		}
 	}
 }
+
+func TestSchedulerScheduleValidationUsesWholeSharedDurations(t *testing.T) {
+	for _, test := range []struct {
+		value string
+		valid bool
+	}{
+		{"0 2 * * *", true},
+		{"@HOURLY", true},
+		{"@EVERY 10S", true},
+		{"@every 2m", true},
+		{"@every 1.5m", false},
+		{"@every 1m30s", false},
+		{"@every 1d", false},
+		{"@every 5s", false},
+		{"0 25 * * *", false},
+	} {
+		if got := validConfigValue("scheduler.backup_daily.schedule", test.value, map[string]any(Defaults())); got != test.valid {
+			t.Errorf("validConfigValue(schedule, %q) = %t, want %t", test.value, got, test.valid)
+		}
+	}
+}
+
 func TestBrowserReportConfigurationDefaultsAndValidation(t *testing.T) {
 	values := Values(Defaults())
 	if values.String("web.security_txt.report_url", "") != "https://github.com/apimgr/dict/security/advisories/new" {
@@ -2263,6 +2313,11 @@ func TestConfigValueValidation(t *testing.T) {
 		{"security.encryption_key", "not-base64", false},
 		{"security.encryption_key_version", 1, true},
 		{"security.encryption_key_version", 0, false},
+		{"server.api_version", "v1", true},
+		{"server.api_version", "v_2-beta", true},
+		{"server.api_version", "v1/evil", false},
+		{"server.api_version", "../x", false},
+		{"server.api_version", "V1", false},
 		{"metric.prometheus.token", "mtr_0123456789abcdefghijklmnopqrstuv", true},
 		{"metric.grafana.token", "mtr_invalid", false},
 		{"metric.loki.status_token", "", true},
@@ -2295,6 +2350,34 @@ func TestConfigValueValidation(t *testing.T) {
 		if got := validConfigValue(test.path, test.value, defaults); got != test.valid {
 			t.Errorf("validConfigValue(%q, %#v) = %t, want %t", test.path, test.value, got, test.valid)
 		}
+	}
+}
+
+func TestInvalidServerAPIVersionFallsBackToDefault(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  api_version: v1/evil\n")
+	settings, err := LoadFiles(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.String("server.api_version", ""); got != "v1" {
+		t.Fatalf("invalid server.api_version = %q, want default v1", got)
+	}
+}
+
+func TestOptionalMaxActiveRequestsIsKnownAndValidated(t *testing.T) {
+	defaults := Defaults()
+	if value, exists := rootDefaultsAt(map[string]any(defaults), "limit.max_active_requests"); !exists || value != nil {
+		t.Fatalf("limit.max_active_requests default = %#v, exists %t; want an unset known key", value, exists)
+	}
+	directory := t.TempDir()
+	writeConfig(t, filepath.Join(directory, "server.yml"), "limit:\n  max_active_requests: 12\n")
+	values, err := LoadFiles(directory, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := values.Int("limit.max_active_requests", 0); got != 12 {
+		t.Fatalf("limit.max_active_requests = %d, want 12", got)
 	}
 }
 

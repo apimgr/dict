@@ -16,6 +16,7 @@ type Route struct {
 	PathParams  any
 	OperationID string
 	Summary     string
+	Class       string
 	Auth        string
 	Listed      bool
 	Internal    bool
@@ -83,6 +84,12 @@ func (registry *RouteRegistry) Add(router chi.Router, route Route) error {
 	}
 	if route.Method != http.MethodGet && route.Method != http.MethodPost && route.Method != http.MethodPut && route.Method != http.MethodPatch && route.Method != http.MethodDelete {
 		return fmt.Errorf("unsupported route method: %s", route.Method)
+	}
+	if route.Class == "" {
+		route.Class = "standard"
+	}
+	if route.Class != "standard" && route.Class != "upload" && route.Class != "download" && route.Class != "stream" && route.Class != "job" {
+		return fmt.Errorf("unsupported route class: %s", route.Class)
 	}
 	if err := validateRoutePathParams(route.Path, route.PathParams); err != nil {
 		return fmt.Errorf("invalid path parameters for %s: %w", route.Path, err)
@@ -232,4 +239,36 @@ func (registry *RouteRegistry) Find(method, path string) (Route, bool) {
 		}
 	}
 	return Route{}, false
+}
+
+func (registry *RouteRegistry) Match(method, path string) (Route, bool) {
+	if registry == nil {
+		return Route{}, false
+	}
+	for _, route := range registry.routes {
+		if strings.EqualFold(route.Method, method) && routePathMatches(route.Path, path) {
+			return route, true
+		}
+	}
+	return Route{}, false
+}
+
+func routePathMatches(pattern, path string) bool {
+	patternParts := strings.Split(strings.Trim(pattern, "/"), "/")
+	pathParts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(patternParts) != len(pathParts) {
+		return false
+	}
+	for index, patternPart := range patternParts {
+		if strings.HasPrefix(patternPart, "{") && strings.HasSuffix(patternPart, "}") {
+			if pathParts[index] == "" {
+				return false
+			}
+			continue
+		}
+		if patternPart != pathParts[index] {
+			return false
+		}
+	}
+	return true
 }

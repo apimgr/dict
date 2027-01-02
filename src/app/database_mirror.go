@@ -98,8 +98,8 @@ func databaseOptionsFromSettings(settings config.Values, databaseDirectory, proj
 		SSLKey:            settings.String("db.tls.key", ""),
 		MaxOpen:           settings.Int("db.pool.max_open", 25),
 		MaxIdle:           settings.Int("db.pool.max_idle", 5),
-		MaxLifetime:       databaseDuration(settings.String("db.pool.max_lifetime", "5m"), 5*time.Minute),
-		MaxIdleTime:       databaseDuration(settings.String("db.pool.max_idle_time", "1m"), time.Minute),
+		MaxLifetime:       databaseDuration(settings, "db.pool.max_lifetime", "m", 5*time.Minute),
+		MaxIdleTime:       databaseDuration(settings, "db.pool.max_idle_time", "m", time.Minute),
 		OnMirrorDegraded:  callbacks.degraded,
 		OnMirrorRecovered: callbacks.recovered,
 		OnMirrorConflict:  callbacks.conflict,
@@ -118,8 +118,8 @@ func databaseOptionsFromSettings(settings config.Values, databaseDirectory, proj
 	return options, nil
 }
 
-func databaseDuration(value string, fallback time.Duration) time.Duration {
-	parsed, err := time.ParseDuration(strings.TrimSpace(value))
+func databaseDuration(settings config.Values, path, bareUnit string, fallback time.Duration) time.Duration {
+	parsed, err := settings.Duration(path, bareUnit)
 	if err != nil || parsed <= 0 {
 		return fallback
 	}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/apimgr/dict/src/common/i18n"
+	"github.com/apimgr/dict/src/config"
 	"github.com/apimgr/dict/src/database"
 	"github.com/go-chi/chi/v5"
 )
@@ -27,25 +28,7 @@ const ownerTokenCookieName = "dict_owner_token_unmmmcrg"
 const ownerTokenViewCookieName = "dict_token_view"
 
 func ownerCookieMaxAgeSeconds(value string) (int, bool) {
-	value = strings.TrimSpace(strings.ToLower(value))
-	if value == "" {
-		return 0, false
-	}
-	if strings.HasSuffix(value, "y") {
-		amount, err := strconv.ParseInt(strings.TrimSuffix(value, "y"), 10, 32)
-		if err != nil || amount < 1 || amount > 20 {
-			return 0, false
-		}
-		return int(amount * 365 * 24 * 60 * 60), true
-	}
-	if strings.HasSuffix(value, "d") {
-		amount, err := strconv.ParseInt(strings.TrimSuffix(value, "d"), 10, 32)
-		if err != nil || amount < 1 || amount > 3650 {
-			return 0, false
-		}
-		return int(amount * 24 * 60 * 60), true
-	}
-	duration, err := time.ParseDuration(value)
+	duration, err := config.ParseDuration(value, "d")
 	if err != nil || duration < time.Minute || duration > 20*365*24*time.Hour {
 		return 0, false
 	}

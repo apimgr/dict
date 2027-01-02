@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/apimgr/dict/src/config"
 	"github.com/gofrs/flock"
 )
 
@@ -46,7 +47,6 @@ type rotationRule struct {
 type retentionRule struct {
 	count   int
 	age     time.Duration
-	months  int
 	forever bool
 }
 
@@ -393,8 +393,6 @@ func (logger *Logger) pruneArchives(now time.Time) error {
 		case logger.retention.forever:
 		case logger.retention.count > 0:
 			remove = index >= logger.retention.count
-		case logger.retention.months > 0:
-			remove = info.ModTime().Before(now.AddDate(0, -logger.retention.months, 0))
 		case logger.retention.age > 0:
 			remove = now.Sub(info.ModTime()) > logger.retention.age
 		default:
@@ -463,23 +461,11 @@ func parseRotation(value string) ([]rotationRule, error) {
 }
 
 func parseSize(value string) (int64, error) {
-	multiplier := int64(1)
-	switch {
-	case strings.HasSuffix(value, "kb"):
-		multiplier = 1024
-		value = strings.TrimSuffix(value, "kb")
-	case strings.HasSuffix(value, "mb"):
-		multiplier = 1024 * 1024
-		value = strings.TrimSuffix(value, "mb")
-	case strings.HasSuffix(value, "gb"):
-		multiplier = 1024 * 1024 * 1024
-		value = strings.TrimSuffix(value, "gb")
-	}
-	number, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || number < 1 || number > int64(^uint64(0)>>1)/multiplier {
+	size, err := config.ParseSize(value, "MB")
+	if err != nil || size < 1 {
 		return 0, errors.New("invalid rotation size")
 	}
-	return number * multiplier, nil
+	return size, nil
 }
 
 func parseRetention(value string) (retentionRule, error) {
@@ -490,26 +476,15 @@ func parseRetention(value string) (retentionRule, error) {
 	if value == "forever" {
 		return retentionRule{forever: true}, nil
 	}
-	unit := value[len(value)-1]
-	if unit == 'd' || unit == 'w' || unit == 'm' {
-		number, err := strconv.Atoi(value[:len(value)-1])
-		if err != nil || number < 1 {
-			return retentionRule{}, errors.New("invalid security log retention")
-		}
-		switch unit {
-		case 'd':
-			return retentionRule{age: time.Duration(number) * 24 * time.Hour}, nil
-		case 'w':
-			return retentionRule{age: time.Duration(number) * 7 * 24 * time.Hour}, nil
-		default:
-			return retentionRule{months: number}, nil
-		}
-	}
 	count, err := strconv.Atoi(value)
-	if err != nil || count < 1 {
+	if err == nil && count >= 0 {
+		return retentionRule{count: count}, nil
+	}
+	duration, err := config.ParseDuration(value, "d")
+	if err != nil || duration <= 0 {
 		return retentionRule{}, errors.New("invalid security log retention")
 	}
-	return retentionRule{count: count}, nil
+	return retentionRule{age: duration}, nil
 }
 
 func periodChanged(previous, current time.Time, period string) bool {

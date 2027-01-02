@@ -500,7 +500,7 @@ func TestCleanupTokenStateExpiresViewNoncesAndPurgesIdleOwners(t *testing.T) {
 	if err != nil || first.ExpiredViewNonces != 1 || first.ExpiredCaptchaChallenges != 1 || first.PurgedOwners != 0 {
 		t.Fatalf("cleanup with idle purge disabled = %+v, %v", first, err)
 	}
-	second, err := store.CleanupTokenState(ctx, 200000, 1)
+	second, err := store.CleanupTokenState(ctx, 200000, 24*60*60)
 	if err != nil || second.ExpiredViewNonces != 0 || second.ExpiredCaptchaChallenges != 0 || second.PurgedOwners != 1 {
 		t.Fatalf("cleanup with idle purge enabled = %+v, %v", second, err)
 	}
