@@ -1454,8 +1454,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   and their fields are checked against route contracts. GraphQL transport and
   Tor/I2P JSON errors now resolve translated request-language messages, use
   canonical API status/code mapping, and hide internal runtime details.
-  Remaining public JSON error paths and the broader API contract audit remain
-  unfinished. A
+  MCP unsupported-method and malformed-JSON paths now use localized canonical
+  API errors for requests that cannot be parsed as JSON-RPC. Remaining public
+  JSON error paths and the broader API contract audit remain unfinished. A
   browser-to-OpenAPI regression
   also checks each public GraphQL result object's fields against the
   corresponding OpenAPI `data` object, including list envelopes and

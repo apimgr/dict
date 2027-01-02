@@ -37,7 +37,7 @@ type mcpTool struct {
 
 func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "METHOD_NOT_ALLOWED", "message": "Method not allowed"})
+		apiError(w, r, http.StatusMethodNotAllowed, "error.method_not_allowed")
 		return
 	}
 	if !s.mcpOriginAllowed(r) {
@@ -51,7 +51,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := readMCPRequest(w, r)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": "BAD_REQUEST", "message": "Invalid MCP request"})
+		apiError(w, r, http.StatusBadRequest, "error.invalid_request")
 		return
 	}
 	if request.JSONRPC != "2.0" || request.Method == "" {

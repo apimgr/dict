@@ -54,6 +54,22 @@ func TestAPIErrorUnknownMessageFallsBackToLocalizedUnavailable(t *testing.T) {
 	assertCanonicalAPIError(t, response, http.StatusBadRequest, "BAD_REQUEST", "Le service est temporairement indisponible.")
 }
 
+func TestMCPUnparsedHTTPErrorsUseLocalizedCanonicalEnvelope(t *testing.T) {
+	server := &Server{}
+
+	methodRequest := httptest.NewRequest(http.MethodGet, "/api/v1/server/mcp?lang=fr", nil)
+	methodResponse := httptest.NewRecorder()
+	server.mcpHandler(methodResponse, methodRequest)
+	assertCanonicalAPIError(t, methodResponse, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Méthode non autorisée")
+
+	server.SetOperatorToken("adm_0123456789abcdefghijklmnopqrstuv", true)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/mcp?lang=fr", strings.NewReader("{"))
+	request.Header.Set("Authorization", "Bearer adm_0123456789abcdefghijklmnopqrstuv")
+	response := httptest.NewRecorder()
+	server.mcpHandler(response, request)
+	assertCanonicalAPIError(t, response, http.StatusBadRequest, "BAD_REQUEST", "La requête est invalide.")
+}
+
 func TestOpenAPIAddsCanonicalSchemasToUndocumentedErrorBodies(t *testing.T) {
 	graphResponse := map[string]interface{}{"schema": map[string]interface{}{"$ref": "#/components/schemas/GraphQLResponse"}}
 	document := map[string]interface{}{
