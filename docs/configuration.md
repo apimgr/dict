@@ -16,14 +16,15 @@ uses `/config/dict`. `--config` or `CONFIG_DIR` selects a different directory.
 | File | Purpose |
 |------|---------|
 | `{config_dir}/server.yml` | Base configuration, created on first run. Any setting may be placed here. |
-| `{config_dir}/server.d/*.yml` | Optional overrides, read in byte-wise filename order. |
+| `{config_dir}/server.d/*.yml` and `*.yaml` | Optional overrides, read in byte-wise filename order. |
 | `{config_dir}/secrets.yml` | Credentials, read after the base file and all drop-ins. |
 
 Fresh setup creates `server.yml` and `secrets.yml`; it does not create
-`server.d/`. Files with hidden names, backup suffixes (`.bak`, `~`, `.orig`),
-other extensions, or nested directories are ignored. A drop-in symlink is read
-through its link even when its target is outside `server.d/`; the target is
-left unchanged, and settings supplied by that drop-in cannot be written back.
+`server.d/`. Only files ending in `.yml` or `.yaml` are read. Files with hidden
+names, backup suffixes (`.bak`, `~`, `.orig`), other extensions, or nested
+directories are ignored. A drop-in symlink is followed for reading even when
+its target is outside `server.d/`; the target is unchanged, and settings from
+that drop-in cannot be written back.
 
 Configuration files use only the current names and key paths. Older setting
 names are unknown and removed from writable files with a byte-for-byte `.bak`
@@ -631,6 +632,17 @@ An option of one standard, such as a GDPR region allow-list, is not a template k
 | `domains.enabled` | `true` | | Accept any name whose DNS points at the server ("Custom Domains (DNS Only)") |
 | `domains.max` | `50` | | Most accepted names at once; `0` is unlimited |
 | `healthz.root_alias` | `false` | | Also answer health checks at `/healthz` |
+
+### DICT listener keys
+
+These project-defined keys are declared in IDEA.md because the DICT listener
+is this project's core raw protocol service. Changes require a restart.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `dictd.enabled` | `true` | Enable the DICT protocol listener. |
+| `dictd.address` | `"[::]"` | IP address the DICT listener binds to. |
+| `dictd.port` | `2628` | RFC 2229 DICT listener port; `DICT_PORT` overrides it at every start. |
 
 #### Recorded state (written by the server, not settings)
 

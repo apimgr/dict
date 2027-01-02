@@ -5705,8 +5705,8 @@ func pageSettings(values config.Values, dataDirectory string) server.PageSetting
 		DataSold:                         values.Bool("privacy.data.sold", false),
 		StoredOnServer:                   values.Bool("privacy.data.stored_on_server", true),
 		Retention:                        values.String("privacy.retention.period", ""),
-		Sharing:                          privacyEntries(values, "privacy.data.sharing", []string{"data", "when", "condition"}),
-		ThirdParty:                       privacyEntries(values, "privacy.third_party.services", []string{"name", "purpose", "data_sent", "policy_url"}),
+		Sharing:                          privacySharingEntries(values),
+		ThirdParty:                       privacyThirdPartyEntries(values),
 		ConsentShowUntilAcknowledged:     true,
 		ConsentMessage:                   values.String("privacy.consent.message", ""),
 		ConsentMessageIfSold:             values.String("privacy.consent.message_sold", ""),
@@ -5831,7 +5831,7 @@ func hstsMaxAgeSeconds(value string) int {
 	}
 }
 
-func privacyEntries(values config.Values, path string, fields []string) []string {
+func privacyRecords(values config.Values, path string) []map[string]string {
 	var current any = map[string]any(values)
 	for _, part := range strings.Split(path, ".") {
 		mapping, ok := current.(map[string]any)
@@ -5844,21 +5844,39 @@ func privacyEntries(values config.Values, path string, fields []string) []string
 	if !ok {
 		return nil
 	}
-	result := make([]string, 0, len(entries))
+	result := make([]map[string]string, 0, len(entries))
 	for _, entry := range entries {
 		mapping, ok := entry.(map[string]any)
 		if !ok {
 			continue
 		}
-		parts := make([]string, 0, len(fields))
-		for _, field := range fields {
-			if value, ok := mapping[field].(string); ok && strings.TrimSpace(value) != "" {
-				parts = append(parts, field+": "+value)
+		record := make(map[string]string, len(mapping))
+		for key, raw := range mapping {
+			if value, ok := raw.(string); ok {
+				record[key] = strings.TrimSpace(value)
 			}
 		}
-		if len(parts) > 0 {
-			result = append(result, strings.Join(parts, "; "))
-		}
+		result = append(result, record)
+	}
+	return result
+}
+
+func privacySharingEntries(values config.Values) []server.PrivacySharing {
+	records := privacyRecords(values, "privacy.data.sharing")
+	result := make([]server.PrivacySharing, 0, len(records))
+	for _, record := range records {
+		result = append(result, server.PrivacySharing{Condition: record["condition"], When: record["when"], Data: record["data"]})
+	}
+	return result
+}
+
+func privacyThirdPartyEntries(values config.Values) []server.PrivacyThirdPartyService {
+	records := privacyRecords(values, "privacy.third_party.services")
+	result := make([]server.PrivacyThirdPartyService, 0, len(records))
+	for _, record := range records {
+		result = append(result, server.PrivacyThirdPartyService{
+			Name: record["name"], Purpose: record["purpose"], DataSent: record["data_sent"], PolicyURL: record["policy_url"],
+		})
 	}
 	return result
 }

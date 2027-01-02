@@ -920,7 +920,11 @@ and the first test/lint/build gates are not listed as unfinished work.
 
 - [ ] Complete policy and contact behavior: the privacy page now renders the
   configured data-sharing, storage, cookie, third-party, sale, and retention
-  disclosures. Contact now has a localized type chooser and type-specific
+  disclosures. AI.md's sample claims visitors can export and delete
+  owner-created resources, while IDEA.md defines no owner-owned mutable
+  resources; reconcile those rights and retention claims with the product's
+  actual owner-token and browser-preference data before marking privacy
+  behavior complete. Contact now has a localized type chooser and type-specific
   forms, a JavaScript-free self-hosted CAPTCHA with database-backed single-use
   challenges, fresh signed form tokens, and a stateful API GET descriptor.
   CAPTCHA challenge cleanup runs in `token_cleanup`. HTML and API POST routes

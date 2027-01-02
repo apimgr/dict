@@ -933,6 +933,21 @@ type RobotsSettings struct {
 	Deny  []string
 }
 
+// PrivacySharing describes a configured condition under which data is shared.
+type PrivacySharing struct {
+	Condition string `json:"condition"`
+	When      string `json:"when"`
+	Data      string `json:"data"`
+}
+
+// PrivacyThirdPartyService describes an external service and the data it receives.
+type PrivacyThirdPartyService struct {
+	Name      string `json:"name"`
+	Purpose   string `json:"purpose"`
+	DataSent  string `json:"data_sent"`
+	PolicyURL string `json:"policy_url"`
+}
+
 type PageSettings struct {
 	SitemapMaxURLs                   int
 	SitemapIncludeImages             bool
@@ -997,8 +1012,8 @@ type PageSettings struct {
 	DataSold                         bool
 	StoredOnServer                   bool
 	Retention                        string
-	Sharing                          []string
-	ThirdParty                       []string
+	Sharing                          []PrivacySharing
+	ThirdParty                       []PrivacyThirdPartyService
 	ConsentShowUntilAcknowledged     bool
 	ConsentMessage                   string
 	ConsentMessageIfSold             string

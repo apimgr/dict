@@ -41,6 +41,14 @@ type Query {
 "Structured response data exposed by the read-only GraphQL API."
 type AboutPageResult {
   "A value within this GraphQL response object."
+  ccpa: AboutPageResultCcpa
+  "A value within this GraphQL response object."
+  content: AboutPageResultContent
+  "A value within this GraphQL response object."
+  cookies: AboutPageResultCookies
+  "A value within this GraphQL response object."
+  data: AboutPageResultData
+  "A value within this GraphQL response object."
   extension: String!
   "A value within this GraphQL response object."
   html: String
@@ -49,13 +57,103 @@ type AboutPageResult {
   "A value within this GraphQL response object."
   page: String!
   "A value within this GraphQL response object."
+  retention: AboutPageResultRetention
+  "A value within this GraphQL response object."
   sections: [AboutPageResultSectionsItem!]!
   "A value within this GraphQL response object."
   sources: [AboutPageResultSourcesItem!]!
   "A value within this GraphQL response object."
+  summary: AboutPageResultSummary
+  "A value within this GraphQL response object."
   text: String
   "A value within this GraphQL response object."
+  thirdParty: AboutPageResultThirdParty
+  "A value within this GraphQL response object."
   title: String!
+  "A value within this GraphQL response object."
+  tracking: AboutPageResultTracking
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultCcpa {
+  "A value within this GraphQL response object."
+  applicable: Boolean!
+  "A value within this GraphQL response object."
+  optOutUrl: String!
+  "A value within this GraphQL response object."
+  userOptedOut: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultContent {
+  "A value within this GraphQL response object."
+  consentMessage: String!
+  "A value within this GraphQL response object."
+  dataUsage: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultCookies {
+  "A value within this GraphQL response object."
+  analytics: AboutPageResultCookiesAnalytics!
+  "A value within this GraphQL response object."
+  essential: AboutPageResultCookiesEssential!
+  "A value within this GraphQL response object."
+  preferences: AboutPageResultCookiesPreferences!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultCookiesAnalytics {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultCookiesEssential {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultCookiesPreferences {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultData {
+  "A value within this GraphQL response object."
+  sharing: [AboutPageResultDataSharingItem!]!
+  "A value within this GraphQL response object."
+  sold: Boolean!
+  "A value within this GraphQL response object."
+  storedOnServer: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultDataSharingItem {
+  "A value within this GraphQL response object."
+  condition: String!
+  "A value within this GraphQL response object."
+  data: String!
+  "A value within this GraphQL response object."
+  when: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultRetention {
+  "A value within this GraphQL response object."
+  deletionAvailable: Boolean!
+  "A value within this GraphQL response object."
+  exportAvailable: Boolean!
+  "A value within this GraphQL response object."
+  period: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -100,6 +198,44 @@ type AboutPageResultSourcesItem {
   name: String!
   "A value within this GraphQL response object."
   url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultSummary {
+  "A value within this GraphQL response object."
+  dataSold: Boolean!
+  "A value within this GraphQL response object."
+  dataStoredOnServer: Boolean!
+  "A value within this GraphQL response object."
+  userControl: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultThirdParty {
+  "A value within this GraphQL response object."
+  services: [AboutPageResultThirdPartyServicesItem!]!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultThirdPartyServicesItem {
+  "A value within this GraphQL response object."
+  dataSent: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  policyUrl: String!
+  "A value within this GraphQL response object."
+  purpose: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type AboutPageResultTracking {
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  type: String!
+  "A value within this GraphQL response object."
+  typeName: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -409,6 +545,14 @@ type HealthResultStatsItem {
 "Structured response data exposed by the read-only GraphQL API."
 type HelpPageResult {
   "A value within this GraphQL response object."
+  ccpa: HelpPageResultCcpa
+  "A value within this GraphQL response object."
+  content: HelpPageResultContent
+  "A value within this GraphQL response object."
+  cookies: HelpPageResultCookies
+  "A value within this GraphQL response object."
+  data: HelpPageResultData
+  "A value within this GraphQL response object."
   extension: String!
   "A value within this GraphQL response object."
   html: String
@@ -417,13 +561,103 @@ type HelpPageResult {
   "A value within this GraphQL response object."
   page: String!
   "A value within this GraphQL response object."
+  retention: HelpPageResultRetention
+  "A value within this GraphQL response object."
   sections: [HelpPageResultSectionsItem!]!
   "A value within this GraphQL response object."
   sources: [HelpPageResultSourcesItem!]!
   "A value within this GraphQL response object."
+  summary: HelpPageResultSummary
+  "A value within this GraphQL response object."
   text: String
   "A value within this GraphQL response object."
+  thirdParty: HelpPageResultThirdParty
+  "A value within this GraphQL response object."
   title: String!
+  "A value within this GraphQL response object."
+  tracking: HelpPageResultTracking
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultCcpa {
+  "A value within this GraphQL response object."
+  applicable: Boolean!
+  "A value within this GraphQL response object."
+  optOutUrl: String!
+  "A value within this GraphQL response object."
+  userOptedOut: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultContent {
+  "A value within this GraphQL response object."
+  consentMessage: String!
+  "A value within this GraphQL response object."
+  dataUsage: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultCookies {
+  "A value within this GraphQL response object."
+  analytics: HelpPageResultCookiesAnalytics!
+  "A value within this GraphQL response object."
+  essential: HelpPageResultCookiesEssential!
+  "A value within this GraphQL response object."
+  preferences: HelpPageResultCookiesPreferences!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultCookiesAnalytics {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultCookiesEssential {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultCookiesPreferences {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultData {
+  "A value within this GraphQL response object."
+  sharing: [HelpPageResultDataSharingItem!]!
+  "A value within this GraphQL response object."
+  sold: Boolean!
+  "A value within this GraphQL response object."
+  storedOnServer: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultDataSharingItem {
+  "A value within this GraphQL response object."
+  condition: String!
+  "A value within this GraphQL response object."
+  data: String!
+  "A value within this GraphQL response object."
+  when: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultRetention {
+  "A value within this GraphQL response object."
+  deletionAvailable: Boolean!
+  "A value within this GraphQL response object."
+  exportAvailable: Boolean!
+  "A value within this GraphQL response object."
+  period: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -468,6 +702,44 @@ type HelpPageResultSourcesItem {
   name: String!
   "A value within this GraphQL response object."
   url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultSummary {
+  "A value within this GraphQL response object."
+  dataSold: Boolean!
+  "A value within this GraphQL response object."
+  dataStoredOnServer: Boolean!
+  "A value within this GraphQL response object."
+  userControl: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultThirdParty {
+  "A value within this GraphQL response object."
+  services: [HelpPageResultThirdPartyServicesItem!]!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultThirdPartyServicesItem {
+  "A value within this GraphQL response object."
+  dataSent: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  policyUrl: String!
+  "A value within this GraphQL response object."
+  purpose: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type HelpPageResultTracking {
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  type: String!
+  "A value within this GraphQL response object."
+  typeName: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -583,6 +855,14 @@ type McpHelpResultToolsItem {
 "Structured response data exposed by the read-only GraphQL API."
 type PrivacyPageResult {
   "A value within this GraphQL response object."
+  ccpa: PrivacyPageResultCcpa
+  "A value within this GraphQL response object."
+  content: PrivacyPageResultContent
+  "A value within this GraphQL response object."
+  cookies: PrivacyPageResultCookies
+  "A value within this GraphQL response object."
+  data: PrivacyPageResultData
+  "A value within this GraphQL response object."
   extension: String!
   "A value within this GraphQL response object."
   html: String
@@ -591,13 +871,103 @@ type PrivacyPageResult {
   "A value within this GraphQL response object."
   page: String!
   "A value within this GraphQL response object."
+  retention: PrivacyPageResultRetention
+  "A value within this GraphQL response object."
   sections: [PrivacyPageResultSectionsItem!]!
   "A value within this GraphQL response object."
   sources: [PrivacyPageResultSourcesItem!]!
   "A value within this GraphQL response object."
+  summary: PrivacyPageResultSummary
+  "A value within this GraphQL response object."
   text: String
   "A value within this GraphQL response object."
+  thirdParty: PrivacyPageResultThirdParty
+  "A value within this GraphQL response object."
   title: String!
+  "A value within this GraphQL response object."
+  tracking: PrivacyPageResultTracking
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultCcpa {
+  "A value within this GraphQL response object."
+  applicable: Boolean!
+  "A value within this GraphQL response object."
+  optOutUrl: String!
+  "A value within this GraphQL response object."
+  userOptedOut: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultContent {
+  "A value within this GraphQL response object."
+  consentMessage: String!
+  "A value within this GraphQL response object."
+  dataUsage: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultCookies {
+  "A value within this GraphQL response object."
+  analytics: PrivacyPageResultCookiesAnalytics!
+  "A value within this GraphQL response object."
+  essential: PrivacyPageResultCookiesEssential!
+  "A value within this GraphQL response object."
+  preferences: PrivacyPageResultCookiesPreferences!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultCookiesAnalytics {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultCookiesEssential {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultCookiesPreferences {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultData {
+  "A value within this GraphQL response object."
+  sharing: [PrivacyPageResultDataSharingItem!]!
+  "A value within this GraphQL response object."
+  sold: Boolean!
+  "A value within this GraphQL response object."
+  storedOnServer: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultDataSharingItem {
+  "A value within this GraphQL response object."
+  condition: String!
+  "A value within this GraphQL response object."
+  data: String!
+  "A value within this GraphQL response object."
+  when: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultRetention {
+  "A value within this GraphQL response object."
+  deletionAvailable: Boolean!
+  "A value within this GraphQL response object."
+  exportAvailable: Boolean!
+  "A value within this GraphQL response object."
+  period: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -642,6 +1012,44 @@ type PrivacyPageResultSourcesItem {
   name: String!
   "A value within this GraphQL response object."
   url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultSummary {
+  "A value within this GraphQL response object."
+  dataSold: Boolean!
+  "A value within this GraphQL response object."
+  dataStoredOnServer: Boolean!
+  "A value within this GraphQL response object."
+  userControl: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultThirdParty {
+  "A value within this GraphQL response object."
+  services: [PrivacyPageResultThirdPartyServicesItem!]!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultThirdPartyServicesItem {
+  "A value within this GraphQL response object."
+  dataSent: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  policyUrl: String!
+  "A value within this GraphQL response object."
+  purpose: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type PrivacyPageResultTracking {
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  type: String!
+  "A value within this GraphQL response object."
+  typeName: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -703,6 +1111,14 @@ type SecurityThanksResultEntriesItem {
 "Structured response data exposed by the read-only GraphQL API."
 type TermsPageResult {
   "A value within this GraphQL response object."
+  ccpa: TermsPageResultCcpa
+  "A value within this GraphQL response object."
+  content: TermsPageResultContent
+  "A value within this GraphQL response object."
+  cookies: TermsPageResultCookies
+  "A value within this GraphQL response object."
+  data: TermsPageResultData
+  "A value within this GraphQL response object."
   extension: String!
   "A value within this GraphQL response object."
   html: String
@@ -711,13 +1127,103 @@ type TermsPageResult {
   "A value within this GraphQL response object."
   page: String!
   "A value within this GraphQL response object."
+  retention: TermsPageResultRetention
+  "A value within this GraphQL response object."
   sections: [TermsPageResultSectionsItem!]!
   "A value within this GraphQL response object."
   sources: [TermsPageResultSourcesItem!]!
   "A value within this GraphQL response object."
+  summary: TermsPageResultSummary
+  "A value within this GraphQL response object."
   text: String
   "A value within this GraphQL response object."
+  thirdParty: TermsPageResultThirdParty
+  "A value within this GraphQL response object."
   title: String!
+  "A value within this GraphQL response object."
+  tracking: TermsPageResultTracking
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultCcpa {
+  "A value within this GraphQL response object."
+  applicable: Boolean!
+  "A value within this GraphQL response object."
+  optOutUrl: String!
+  "A value within this GraphQL response object."
+  userOptedOut: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultContent {
+  "A value within this GraphQL response object."
+  consentMessage: String!
+  "A value within this GraphQL response object."
+  dataUsage: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultCookies {
+  "A value within this GraphQL response object."
+  analytics: TermsPageResultCookiesAnalytics!
+  "A value within this GraphQL response object."
+  essential: TermsPageResultCookiesEssential!
+  "A value within this GraphQL response object."
+  preferences: TermsPageResultCookiesPreferences!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultCookiesAnalytics {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultCookiesEssential {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultCookiesPreferences {
+  "A value within this GraphQL response object."
+  description: String!
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultData {
+  "A value within this GraphQL response object."
+  sharing: [TermsPageResultDataSharingItem!]!
+  "A value within this GraphQL response object."
+  sold: Boolean!
+  "A value within this GraphQL response object."
+  storedOnServer: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultDataSharingItem {
+  "A value within this GraphQL response object."
+  condition: String!
+  "A value within this GraphQL response object."
+  data: String!
+  "A value within this GraphQL response object."
+  when: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultRetention {
+  "A value within this GraphQL response object."
+  deletionAvailable: Boolean!
+  "A value within this GraphQL response object."
+  exportAvailable: Boolean!
+  "A value within this GraphQL response object."
+  period: String!
 }
 
 "Structured response data exposed by the read-only GraphQL API."
@@ -762,6 +1268,44 @@ type TermsPageResultSourcesItem {
   name: String!
   "A value within this GraphQL response object."
   url: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultSummary {
+  "A value within this GraphQL response object."
+  dataSold: Boolean!
+  "A value within this GraphQL response object."
+  dataStoredOnServer: Boolean!
+  "A value within this GraphQL response object."
+  userControl: Boolean!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultThirdParty {
+  "A value within this GraphQL response object."
+  services: [TermsPageResultThirdPartyServicesItem!]!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultThirdPartyServicesItem {
+  "A value within this GraphQL response object."
+  dataSent: String!
+  "A value within this GraphQL response object."
+  name: String!
+  "A value within this GraphQL response object."
+  policyUrl: String!
+  "A value within this GraphQL response object."
+  purpose: String!
+}
+
+"Structured response data exposed by the read-only GraphQL API."
+type TermsPageResultTracking {
+  "A value within this GraphQL response object."
+  enabled: Boolean!
+  "A value within this GraphQL response object."
+  type: String!
+  "A value within this GraphQL response object."
+  typeName: String!
 }
 
 scalar UInt64

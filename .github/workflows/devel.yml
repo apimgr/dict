@@ -193,16 +193,92 @@ jobs:
 
       - name: Delete previous devel release
         run: |
-          gh release delete devel --yes 2>/dev/null || true
-          git push origin :refs/tags/devel 2>/dev/null || true
+          if gh release view devel >/dev/null 2>&1; then
+            gh release delete devel --yes
+          fi
+
+          tag_refs=$(git ls-remote --tags origin refs/tags/devel 'refs/tags/devel^{}')
+          if [ -n "$tag_refs" ]; then
+            git push origin :refs/tags/devel
+          fi
+
+          if gh release view devel >/dev/null 2>&1; then
+            echo "::error::the previous devel release still exists after deletion"
+            exit 1
+          fi
+          remaining_tag=$(git ls-remote --tags origin refs/tags/devel 'refs/tags/devel^{}')
+          if [ -n "$remaining_tag" ]; then
+            echo "::error::the previous devel tag still exists after deletion"
+            exit 1
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Create Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
-        with:
-          tag_name: devel
-          name: "Devel Build ${{ env.VERSION }}"
-          files: binaries/*
-          prerelease: true
-          body: "Devel build: ${{ env.VERSION }}"
+      - name: Create and upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for platform in linux darwin freebsd; do
+            for architecture in amd64 arm64; do
+              test -s "binaries/${PROJECT_NAME}-${platform}-${architecture}" || {
+                echo "::error::missing server artifact ${PROJECT_NAME}-${platform}-${architecture}"
+                exit 1
+              }
+              test -s "binaries/${PROJECT_NAME}-cli-${platform}-${architecture}" || {
+                echo "::error::missing CLI artifact ${PROJECT_NAME}-cli-${platform}-${architecture}"
+                exit 1
+              }
+            done
+          done
+          for architecture in amd64 arm64; do
+            test -s "binaries/${PROJECT_NAME}-windows-${architecture}.exe" || {
+              echo "::error::missing server artifact ${PROJECT_NAME}-windows-${architecture}.exe"
+              exit 1
+            }
+            test -s "binaries/${PROJECT_NAME}-cli-windows-${architecture}.exe" || {
+              echo "::error::missing CLI artifact ${PROJECT_NAME}-cli-windows-${architecture}.exe"
+              exit 1
+            }
+          done
+          for artifact in version.txt "${PROJECT_NAME}-${VERSION}-source.tar.gz" \
+            "${PROJECT_NAME}-${VERSION}-sbom.cdx.json" sha256.txt sha512.txt; do
+            test -s "binaries/${artifact}" || {
+              echo "::error::missing release metadata artifact ${artifact}"
+              exit 1
+            }
+          done
+
+          gh release create devel --prerelease \
+            --title "Devel Build ${VERSION}" \
+            --notes "Devel build: ${VERSION}" \
+            --target "$GITHUB_SHA"
+
+          upload_asset() {
+            asset="$1"
+            attempt=1
+            while [ "$attempt" -le 3 ]; do
+              if timeout -k 30 300 gh release upload devel "$asset" --clobber; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                sleep "$((attempt * 5))"
+              fi
+              attempt=$((attempt + 1))
+            done
+            echo "::error::failed to upload release asset ${asset} after 3 attempts"
+            return 1
+          }
+
+          for asset in binaries/*; do
+            upload_asset "$asset"
+          done
+
+          release_assets=$(gh release view devel --json assets \
+            --template '{{range .assets}}{{.name}}{{"\n"}}{{end}}')
+          for asset in binaries/*; do
+            asset_name=${asset#binaries/}
+            if ! printf '%s\n' "$release_assets" | grep -Fxq "$asset_name"; then
+              echo "::error::release is missing uploaded asset ${asset_name}"
+              exit 1
+            fi
+          done

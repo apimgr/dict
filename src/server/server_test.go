@@ -3795,15 +3795,17 @@ func TestSourcePageShowsEditionContributorAttribution(t *testing.T) {
 func TestPolicyAndContactPagesRenderConfiguredContentSafely(t *testing.T) {
 	app := testHandler(t)
 	app.SetPageSettings(PageSettings{
-		PrivacyContent: "<script>unsafe</script>",
-		TermsContent:   "<b>operator terms</b>",
-		ContactName:    "Dictionary Operator",
-		ContactEmail:   "operator@example.test",
-		DataSold:       true,
-		StoredOnServer: true,
-		Retention:      "30 days",
-		Sharing:        []string{"lookup terms: shared with host"},
-		ThirdParty:     []string{"name: Example; data_sent: request IP"},
+		PrivacyContent:  "<script>unsafe</script>",
+		TermsContent:    "<b>operator terms</b>",
+		ContactName:     "Dictionary Operator",
+		ContactEmail:    "operator@example.test",
+		ContactDPOEmail: "privacy@example.test",
+		ContactDPOName:  "Privacy Office",
+		DataSold:        true,
+		StoredOnServer:  true,
+		Retention:       "30 days",
+		Sharing:         []PrivacySharing{{Condition: "lookup terms", When: "shared with host"}},
+		ThirdParty:      []PrivacyThirdPartyService{{Name: "Example", Purpose: "Dictionary lookups", DataSent: "request IP"}},
 	})
 	handler := app.Handler()
 	for _, check := range []struct{ path, content string }{
@@ -3813,7 +3815,9 @@ func TestPolicyAndContactPagesRenderConfiguredContentSafely(t *testing.T) {
 		{"/server/privacy", "Personal data may be stored on this server."},
 		{"/server/privacy", "lookup terms: shared with host"},
 		{"/server/privacy", "Essential cookies"},
-		{"/server/privacy", "name: Example; data_sent: request IP"},
+		{"/server/privacy", "Example"},
+		{"/server/privacy", "request IP"},
+		{"/server/privacy", `mailto:privacy@example.test`},
 		{"/server/terms", "&lt;b&gt;operator terms&lt;/b&gt;"},
 		{"/server/contact", "This form is only for security reports"},
 		{"/server/contact", `mailto:operator@example.test`},
@@ -3842,7 +3846,7 @@ func TestPolicyAndContactPagesHaveUsefulDefaults(t *testing.T) {
 	app.AppName = "Lexical"
 	handler := app.Handler()
 	for _, check := range []struct{ path, content string }{
-		{"/server/privacy?lang=fr", "Traitement des recherches"},
+		{"/server/privacy?lang=fr", "Données collectées"},
 		{"/server/terms", "<h2>Acceptance</h2>"},
 		{"/server/terms", "Using Lexical means accepting these terms."},
 		{"/server/terms", "<h2>Acceptable use</h2>"},
@@ -4041,7 +4045,7 @@ func TestPublicPageAPIAndGraphQLShareLocalizedPageData(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("page API status = %d: %s", response.Code, response.Body.String())
 	}
-	for _, content := range []string{"\"page\":\"privacy\"", "Traitement des recherches", "Operator privacy text"} {
+	for _, content := range []string{"\"page\":\"privacy\"", "Données collectées", "Operator privacy text"} {
 		if !strings.Contains(response.Body.String(), content) {
 			t.Errorf("page API response is missing %q", content)
 		}

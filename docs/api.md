@@ -57,6 +57,7 @@ Additional server endpoints include:
 |---|---|---|---|
 | `GET` | `/api/v1/server/auth/check` | Bearer token | Validate an operator or owner token without returning it or updating its use time. |
 | `GET` | `/api/v1/server/dpo` | Public | Return the configured DPO name, contact address, and privacy URL. |
+| `GET` | `/api/v1/server/privacy` | Public | Return the localized privacy policy, structured disclosures, and conditional CCPA state. |
 | `GET` | `/api/v1/server/security` | Public | Return security reporting contacts, policy links, and PGP-key metadata. |
 | `GET` | `/api/v1/server/preferences` | Public | Read this request's effective browser preferences: `theme`, `lang`, and namespaced `prefs`. |
 | `GET` | `/api/v1/server/preferences/sync` | Public | Export preferences with a URL-safe `code` and an absolute `url` when the request origin resolves. |
@@ -81,6 +82,54 @@ Additional server endpoints include:
 | `GET` | `/api/v1/server/metrics[/{service}]` | Service-specific Bearer token by default | Return Prometheus, Grafana, or Loki endpoint data. |
 | `GET` | `/api/metrics[/{service}]` | Service-specific Bearer token by default | Unversioned alias for the current versioned metrics handlers. |
 | `GET` | `/metrics[/{service}]` | Service-specific Bearer token by default | Root alias, mounted when `metric.root_alias` is true (default true). |
+
+### Privacy page response
+
+`GET /api/v1/server/privacy` returns the public page envelope. Its `data`
+object always includes `summary`, `cookies`, `data`, `tracking`, `retention`,
+`third_party`, `ccpa`, and `content`, along with localized page `sections` and
+the sanitized operator `extension`:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "summary": {
+      "data_stored_on_server": true,
+      "data_sold": false,
+      "user_control": true
+    },
+    "cookies": {
+      "essential": {"enabled": true, "description": "..."},
+      "preferences": {"enabled": true, "description": "..."},
+      "analytics": {"enabled": false, "description": "..."}
+    },
+    "data": {
+      "sold": false,
+      "stored_on_server": true,
+      "sharing": [{"condition": "analytics", "when": "with consent", "data": "page views"}]
+    },
+    "tracking": {"enabled": false, "type": "", "type_name": ""},
+    "retention": {"period": "...", "export_available": true, "deletion_available": true},
+    "third_party": {"services": []},
+    "ccpa": {
+      "applicable": false,
+      "opt_out_url": "/server/privacy#ccpa-opt-out",
+      "user_opted_out": false
+    },
+    "content": {"consent_message": "...", "data_usage": "..."},
+    "extension": ""
+  }
+}
+```
+
+The `ccpa` object is always returned. `applicable` follows
+`privacy.data.sold`; when false the page includes a no-sale notice and no
+opt-out form, and when true it includes the CSRF-protected opt-out form.
+`user_opted_out` reflects the request's `ccpa_opt_out` cookie. Analytics
+tracking and its third-party disclosure are included only when configured.
+Configured third-party policy links are rendered only for HTTPS URLs. The
+GraphQL `privacyPage` field exposes the same data with camel-case field names.
 
 Token-management API routes accept Bearer credentials only; browser cookies
 do not authorize API requests. Owner primary tokens manage that owner's

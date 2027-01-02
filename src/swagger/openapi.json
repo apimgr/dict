@@ -908,8 +908,224 @@
         ],
         "type": "object"
       },
+      "PrivacyCCPA": {
+        "properties": {
+          "applicable": {
+            "type": "boolean"
+          },
+          "opt_out_url": {
+            "format": "uri-reference",
+            "type": "string"
+          },
+          "user_opted_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "applicable",
+          "opt_out_url",
+          "user_opted_out"
+        ],
+        "type": "object"
+      },
+      "PrivacyCookieCategory": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "description"
+        ],
+        "type": "object"
+      },
+      "PrivacyCookies": {
+        "properties": {
+          "analytics": {
+            "$ref": "#/components/schemas/PrivacyCookieCategory"
+          },
+          "essential": {
+            "$ref": "#/components/schemas/PrivacyCookieCategory"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/PrivacyCookieCategory"
+          }
+        },
+        "required": [
+          "essential",
+          "preferences",
+          "analytics"
+        ],
+        "type": "object"
+      },
+      "PrivacyData": {
+        "properties": {
+          "sharing": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacySharing"
+            },
+            "type": "array"
+          },
+          "sold": {
+            "type": "boolean"
+          },
+          "stored_on_server": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sold",
+          "stored_on_server",
+          "sharing"
+        ],
+        "type": "object"
+      },
+      "PrivacyPageContent": {
+        "properties": {
+          "consent_message": {
+            "type": "string"
+          },
+          "data_usage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_message",
+          "data_usage"
+        ],
+        "type": "object"
+      },
+      "PrivacyRetention": {
+        "properties": {
+          "deletion_available": {
+            "type": "boolean"
+          },
+          "export_available": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "export_available",
+          "deletion_available"
+        ],
+        "type": "object"
+      },
+      "PrivacySharing": {
+        "properties": {
+          "condition": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "condition",
+          "when",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PrivacySummary": {
+        "properties": {
+          "data_sold": {
+            "type": "boolean"
+          },
+          "data_stored_on_server": {
+            "type": "boolean"
+          },
+          "user_control": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data_stored_on_server",
+          "data_sold",
+          "user_control"
+        ],
+        "type": "object"
+      },
+      "PrivacyThirdParty": {
+        "properties": {
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyThirdPartyService"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "services"
+        ],
+        "type": "object"
+      },
+      "PrivacyThirdPartyService": {
+        "properties": {
+          "data_sent": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "policy_url": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "purpose",
+          "data_sent",
+          "policy_url"
+        ],
+        "type": "object"
+      },
+      "PrivacyTracking": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "type",
+          "type_name"
+        ],
+        "type": "object"
+      },
       "PublicPage": {
         "properties": {
+          "ccpa": {
+            "$ref": "#/components/schemas/PrivacyCCPA"
+          },
+          "content": {
+            "$ref": "#/components/schemas/PrivacyPageContent"
+          },
+          "cookies": {
+            "$ref": "#/components/schemas/PrivacyCookies"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PrivacyData"
+          },
           "extension": {
             "type": "string"
           },
@@ -928,6 +1144,9 @@
             ],
             "type": "string"
           },
+          "retention": {
+            "$ref": "#/components/schemas/PrivacyRetention"
+          },
           "sections": {
             "items": {
               "$ref": "#/components/schemas/PageSection"
@@ -940,11 +1159,20 @@
             },
             "type": "array"
           },
+          "summary": {
+            "$ref": "#/components/schemas/PrivacySummary"
+          },
           "text": {
             "type": "string"
           },
+          "third_party": {
+            "$ref": "#/components/schemas/PrivacyThirdParty"
+          },
           "title": {
             "type": "string"
+          },
+          "tracking": {
+            "$ref": "#/components/schemas/PrivacyTracking"
           }
         },
         "required": [
@@ -5577,6 +5805,145 @@
                   "properties": {
                     "data": {
                       "properties": {
+                        "ccpa": {
+                          "properties": {
+                            "applicable": {
+                              "type": "boolean"
+                            },
+                            "opt_out_url": {
+                              "type": "string"
+                            },
+                            "user_opted_out": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "applicable",
+                            "opt_out_url",
+                            "user_opted_out"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "content": {
+                          "properties": {
+                            "consent_message": {
+                              "type": "string"
+                            },
+                            "data_usage": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "consent_message",
+                            "data_usage"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "cookies": {
+                          "properties": {
+                            "analytics": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "essential": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "preferences": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "essential",
+                            "preferences",
+                            "analytics"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "data": {
+                          "properties": {
+                            "sharing": {
+                              "items": {
+                                "properties": {
+                                  "condition": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "type": "string"
+                                  },
+                                  "when": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "when",
+                                  "data"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "sold": {
+                              "type": "boolean"
+                            },
+                            "stored_on_server": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sold",
+                            "stored_on_server",
+                            "sharing"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "extension": {
                           "type": "string"
                         },
@@ -5588,6 +5955,28 @@
                         },
                         "page": {
                           "type": "string"
+                        },
+                        "retention": {
+                          "properties": {
+                            "deletion_available": {
+                              "type": "boolean"
+                            },
+                            "export_available": {
+                              "type": "boolean"
+                            },
+                            "period": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "period",
+                            "export_available",
+                            "deletion_available"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         },
                         "sections": {
                           "items": {
@@ -5683,11 +6072,92 @@
                           },
                           "type": "array"
                         },
+                        "summary": {
+                          "properties": {
+                            "data_sold": {
+                              "type": "boolean"
+                            },
+                            "data_stored_on_server": {
+                              "type": "boolean"
+                            },
+                            "user_control": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "data_stored_on_server",
+                            "data_sold",
+                            "user_control"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "text": {
                           "type": "string"
                         },
+                        "third_party": {
+                          "properties": {
+                            "services": {
+                              "items": {
+                                "properties": {
+                                  "data_sent": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "policy_url": {
+                                    "type": "string"
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "purpose",
+                                  "data_sent",
+                                  "policy_url"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "services"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "title": {
                           "type": "string"
+                        },
+                        "tracking": {
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "type": {
+                              "type": "string"
+                            },
+                            "type_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "type",
+                            "type_name"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -8064,6 +8534,145 @@
                   "properties": {
                     "data": {
                       "properties": {
+                        "ccpa": {
+                          "properties": {
+                            "applicable": {
+                              "type": "boolean"
+                            },
+                            "opt_out_url": {
+                              "type": "string"
+                            },
+                            "user_opted_out": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "applicable",
+                            "opt_out_url",
+                            "user_opted_out"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "content": {
+                          "properties": {
+                            "consent_message": {
+                              "type": "string"
+                            },
+                            "data_usage": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "consent_message",
+                            "data_usage"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "cookies": {
+                          "properties": {
+                            "analytics": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "essential": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "preferences": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "essential",
+                            "preferences",
+                            "analytics"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "data": {
+                          "properties": {
+                            "sharing": {
+                              "items": {
+                                "properties": {
+                                  "condition": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "type": "string"
+                                  },
+                                  "when": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "when",
+                                  "data"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "sold": {
+                              "type": "boolean"
+                            },
+                            "stored_on_server": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sold",
+                            "stored_on_server",
+                            "sharing"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "extension": {
                           "type": "string"
                         },
@@ -8075,6 +8684,28 @@
                         },
                         "page": {
                           "type": "string"
+                        },
+                        "retention": {
+                          "properties": {
+                            "deletion_available": {
+                              "type": "boolean"
+                            },
+                            "export_available": {
+                              "type": "boolean"
+                            },
+                            "period": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "period",
+                            "export_available",
+                            "deletion_available"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         },
                         "sections": {
                           "items": {
@@ -8170,11 +8801,92 @@
                           },
                           "type": "array"
                         },
+                        "summary": {
+                          "properties": {
+                            "data_sold": {
+                              "type": "boolean"
+                            },
+                            "data_stored_on_server": {
+                              "type": "boolean"
+                            },
+                            "user_control": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "data_stored_on_server",
+                            "data_sold",
+                            "user_control"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "text": {
                           "type": "string"
                         },
+                        "third_party": {
+                          "properties": {
+                            "services": {
+                              "items": {
+                                "properties": {
+                                  "data_sent": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "policy_url": {
+                                    "type": "string"
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "purpose",
+                                  "data_sent",
+                                  "policy_url"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "services"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "title": {
                           "type": "string"
+                        },
+                        "tracking": {
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "type": {
+                              "type": "string"
+                            },
+                            "type_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "type",
+                            "type_name"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -11346,6 +12058,145 @@
                   "properties": {
                     "data": {
                       "properties": {
+                        "ccpa": {
+                          "properties": {
+                            "applicable": {
+                              "type": "boolean"
+                            },
+                            "opt_out_url": {
+                              "type": "string"
+                            },
+                            "user_opted_out": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "applicable",
+                            "opt_out_url",
+                            "user_opted_out"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "content": {
+                          "properties": {
+                            "consent_message": {
+                              "type": "string"
+                            },
+                            "data_usage": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "consent_message",
+                            "data_usage"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "cookies": {
+                          "properties": {
+                            "analytics": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "essential": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "preferences": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "essential",
+                            "preferences",
+                            "analytics"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "data": {
+                          "properties": {
+                            "sharing": {
+                              "items": {
+                                "properties": {
+                                  "condition": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "type": "string"
+                                  },
+                                  "when": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "when",
+                                  "data"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "sold": {
+                              "type": "boolean"
+                            },
+                            "stored_on_server": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sold",
+                            "stored_on_server",
+                            "sharing"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "extension": {
                           "type": "string"
                         },
@@ -11357,6 +12208,28 @@
                         },
                         "page": {
                           "type": "string"
+                        },
+                        "retention": {
+                          "properties": {
+                            "deletion_available": {
+                              "type": "boolean"
+                            },
+                            "export_available": {
+                              "type": "boolean"
+                            },
+                            "period": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "period",
+                            "export_available",
+                            "deletion_available"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         },
                         "sections": {
                           "items": {
@@ -11452,11 +12325,92 @@
                           },
                           "type": "array"
                         },
+                        "summary": {
+                          "properties": {
+                            "data_sold": {
+                              "type": "boolean"
+                            },
+                            "data_stored_on_server": {
+                              "type": "boolean"
+                            },
+                            "user_control": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "data_stored_on_server",
+                            "data_sold",
+                            "user_control"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "text": {
                           "type": "string"
                         },
+                        "third_party": {
+                          "properties": {
+                            "services": {
+                              "items": {
+                                "properties": {
+                                  "data_sent": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "policy_url": {
+                                    "type": "string"
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "purpose",
+                                  "data_sent",
+                                  "policy_url"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "services"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "title": {
                           "type": "string"
+                        },
+                        "tracking": {
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "type": {
+                              "type": "string"
+                            },
+                            "type_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "type",
+                            "type_name"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -12686,6 +13640,145 @@
                   "properties": {
                     "data": {
                       "properties": {
+                        "ccpa": {
+                          "properties": {
+                            "applicable": {
+                              "type": "boolean"
+                            },
+                            "opt_out_url": {
+                              "type": "string"
+                            },
+                            "user_opted_out": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "applicable",
+                            "opt_out_url",
+                            "user_opted_out"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "content": {
+                          "properties": {
+                            "consent_message": {
+                              "type": "string"
+                            },
+                            "data_usage": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "consent_message",
+                            "data_usage"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "cookies": {
+                          "properties": {
+                            "analytics": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "essential": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            },
+                            "preferences": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "description"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "essential",
+                            "preferences",
+                            "analytics"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "data": {
+                          "properties": {
+                            "sharing": {
+                              "items": {
+                                "properties": {
+                                  "condition": {
+                                    "type": "string"
+                                  },
+                                  "data": {
+                                    "type": "string"
+                                  },
+                                  "when": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "when",
+                                  "data"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "sold": {
+                              "type": "boolean"
+                            },
+                            "stored_on_server": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sold",
+                            "stored_on_server",
+                            "sharing"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "extension": {
                           "type": "string"
                         },
@@ -12697,6 +13790,28 @@
                         },
                         "page": {
                           "type": "string"
+                        },
+                        "retention": {
+                          "properties": {
+                            "deletion_available": {
+                              "type": "boolean"
+                            },
+                            "export_available": {
+                              "type": "boolean"
+                            },
+                            "period": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "period",
+                            "export_available",
+                            "deletion_available"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         },
                         "sections": {
                           "items": {
@@ -12792,11 +13907,92 @@
                           },
                           "type": "array"
                         },
+                        "summary": {
+                          "properties": {
+                            "data_sold": {
+                              "type": "boolean"
+                            },
+                            "data_stored_on_server": {
+                              "type": "boolean"
+                            },
+                            "user_control": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "data_stored_on_server",
+                            "data_sold",
+                            "user_control"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "text": {
                           "type": "string"
                         },
+                        "third_party": {
+                          "properties": {
+                            "services": {
+                              "items": {
+                                "properties": {
+                                  "data_sent": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "policy_url": {
+                                    "type": "string"
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "purpose",
+                                  "data_sent",
+                                  "policy_url"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "services"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "title": {
                           "type": "string"
+                        },
+                        "tracking": {
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "type": {
+                              "type": "string"
+                            },
+                            "type_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "type",
+                            "type_name"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
                         }
                       },
                       "required": [

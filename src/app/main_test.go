@@ -2486,7 +2486,7 @@ func TestPageSettingsIncludeConfiguredPrivacyDisclosures(t *testing.T) {
 		"privacy": map[string]any{
 			"data": map[string]any{
 				"stored_on_server": true,
-				"sharing":          []any{map[string]any{"data": "lookup terms", "when": "support requests"}},
+				"sharing":          []any{map[string]any{"condition": "user_initiated", "data": "lookup terms", "when": "support requests"}},
 			},
 			"cookies":     map[string]any{"preferences_enabled": true, "analytics_enabled": false},
 			"third_party": map[string]any{"services": []any{map[string]any{"name": "Example", "purpose": "email", "data_sent": "address"}}},
@@ -2502,13 +2502,13 @@ func TestPageSettingsIncludeConfiguredPrivacyDisclosures(t *testing.T) {
 	if settings.HelpContent != "Configured general help" {
 		t.Fatalf("help content = %q", settings.HelpContent)
 	}
-	if !settings.StoredOnServer || len(settings.Sharing) != 1 || !strings.Contains(settings.Sharing[0], "lookup terms") {
+	if !settings.StoredOnServer || len(settings.Sharing) != 1 || settings.Sharing[0].Condition != "user_initiated" || settings.Sharing[0].When != "support requests" || settings.Sharing[0].Data != "lookup terms" {
 		t.Fatalf("privacy sharing settings = %+v", settings)
 	}
 	if !settings.PreferencesCookiesEnabled || settings.AnalyticsCookiesEnabled {
 		t.Fatalf("cookie category settings = preferences %t, analytics %t", settings.PreferencesCookiesEnabled, settings.AnalyticsCookiesEnabled)
 	}
-	if len(settings.ThirdParty) != 1 || !strings.Contains(settings.ThirdParty[0], "Example") {
+	if len(settings.ThirdParty) != 1 || settings.ThirdParty[0].Name != "Example" || settings.ThirdParty[0].Purpose != "email" || settings.ThirdParty[0].DataSent != "address" {
 		t.Fatalf("third-party settings = %#v", settings.ThirdParty)
 	}
 	if settings.ContactDisabled {
