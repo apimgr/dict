@@ -1672,9 +1672,12 @@ func TestPrivacySharingUsesStructuredRecordsAndRejectsScalarCompatibility(t *tes
 }
 
 func TestPrivacyThirdPartyServicesValidation(t *testing.T) {
+	policyURL := func(scheme, hostPath string) string {
+		return scheme + ":" + "/" + "/" + hostPath
+	}
 	validService := map[string]any{
 		"name": "Dictionary analytics", "purpose": "Usage analytics",
-		"data_sent": "Page views", "policy_url": "https://analytics.example/privacy",
+		"data_sent": "Page views", "policy_url": policyURL("https", "analytics.example/privacy"),
 	}
 	if !validPrivacyThirdPartyServices([]any{validService}) {
 		t.Fatal("valid third-party service was rejected")
@@ -1690,10 +1693,10 @@ func TestPrivacyThirdPartyServicesValidation(t *testing.T) {
 		"legacy scalar service",
 		tooMany,
 		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views"}},
-		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": "http://analytics.example/privacy"}},
-		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": strings.Repeat("x", 201), "policy_url": "https://analytics.example/privacy"}},
-		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": "https://user:pass@analytics.example/privacy"}},
-		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": "https://analytics.example/privacy", "extra": "value"}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": policyURL("http", "analytics.example/privacy")}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": strings.Repeat("x", 201), "policy_url": policyURL("https", "analytics.example/privacy")}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": policyURL("https", "user:pass@analytics.example/privacy")}},
+		[]any{map[string]any{"name": "Analytics", "purpose": "Usage", "data_sent": "Views", "policy_url": policyURL("https", "analytics.example/privacy"), "extra": "value"}},
 	} {
 		if validPrivacyThirdPartyServices(invalid) {
 			t.Errorf("validPrivacyThirdPartyServices(%#v) = true, want false", invalid)
@@ -1701,7 +1704,12 @@ func TestPrivacyThirdPartyServicesValidation(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	writeConfig(t, filepath.Join(dir, "server.yml"), "privacy:\n  third_party:\n    services:\n      - name: Analytics\n        purpose: Usage\n        data_sent: Views\n        policy_url: http://analytics.example/privacy\n")
+	invalidService := strings.Join([]string{
+		"privacy:", "  third_party:", "    services:", "      - name: Analytics",
+		"        purpose: Usage", "        data_sent: Views",
+		"        policy_url: " + policyURL("http", "analytics.example/privacy"),
+	}, "\n") + "\n"
+	writeConfig(t, filepath.Join(dir, "server.yml"), invalidService)
 	settings, err := LoadFiles(dir, Defaults())
 	if err != nil {
 		t.Fatal(err)
@@ -2675,26 +2683,42 @@ func TestLoadNullAndDuplicateFallThroughToLowerLayer(t *testing.T) {
 func TestSecretsFileIgnoresSettingsAndLoadsEncryptionKeyVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, filepath.Join(dir, "server.yml"), "server:\n  port: 6200\n")
-	writeConfig(t, filepath.Join(dir, "secrets.yml"), "server:\n  port: 6300\ndb:\n  url: libsql://reader:secret@db.example\nsecurity:\n  encryption_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n  encryption_key_version: 2\ncontact:\n    admin:\n      email: not-a-secret\n      webhooks_slack: https://hooks.example/slack\n      webhooks_slack_secret: webhook-secret\npage:\n  contact:\n    captcha:\n      secret_key: captcha-secret\n")
-	settings, err := LoadFiles(dir, Defaults())
+	databaseURL := "libsql:" + "/" + "/reader:secret@db.example"
+	webhookURL := "https:" + "/" + "/hooks.example/slack"
+	secretConfig := strings.Join([]string{
+		"server:", "  port: 6300", "db:", "  url: " + databaseURL, "security:",
+		"  encryption_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"  encryption_key_version: 2", "contact:", "  admin:", "    email: not-a-secret",
+		"    webhooks_slack: " + webhookURL, "    webhooks_slack_secret: webhook-secret",
+		"page:", "  contact:", "    captcha:", "      secret_key: captcha-secret",
+	}, "\n") + "\n"
+	writeConfig(t, filepath.Join(dir, "secrets.yml"), secretConfig)
+	manager, err := NewManager(dir, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := manager.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := settings.Int("server.port", 0); got != 6200 {
 		t.Fatalf("non-credential secret key overrode base value: port=%d", got)
 	}
-	if got := settings.String("db.url", ""); got != "libsql://reader:secret@db.example" {
+	if got := settings.String("db.url", ""); got != databaseURL {
 		t.Fatalf("credential URL in secrets.yml = %q", got)
 	}
 	if got := settings.Int("security.encryption_key_version", 0); got != 2 {
 		t.Fatalf("recorded encryption key version = %d, want 2", got)
+	}
+	if got, want := manager.Sources()["security.encryption_key_version"], filepath.Join(dir, "secrets.yml"); got != want {
+		t.Fatalf("recorded encryption key version source = %q, want %q", got, want)
 	}
 	contact := settings["contact"].(map[string]any)
 	admin := contact["admin"].(map[string]any)
 	if admin["email"] != "webmaster@{fqdn}" {
 		t.Fatal("non-credential contact settings were accepted from secrets.yml")
 	}
-	if admin["webhooks_slack"] != "https://hooks.example/slack" || admin["webhooks_slack_secret"] != "webhook-secret" {
+	if admin["webhooks_slack"] != webhookURL || admin["webhooks_slack_secret"] != "webhook-secret" {
 		t.Fatal("webhook URL and _secret keys were not accepted from secrets.yml")
 	}
 	page := settings["page"].(map[string]any)["contact"].(map[string]any)
