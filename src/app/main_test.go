@@ -196,6 +196,27 @@ func TestServerCLIHelpUsesSelectedLocaleAndConfiguredFlags(t *testing.T) {
 	}
 }
 
+func TestServerStatusHelpDoesNotClaimDICTProbe(t *testing.T) {
+	for _, language := range []string{"ar", "de", "en", "es", "fr", "it"} {
+		var output bytes.Buffer
+		printServerHelp(&output, language)
+		statusLine := ""
+		for _, line := range strings.Split(output.String(), "\n") {
+			if strings.Contains(line, "--status") {
+				statusLine = line
+				break
+			}
+		}
+		if statusLine == "" {
+			t.Errorf("%s server help omitted --status", language)
+			continue
+		}
+		if strings.Contains(strings.ToLower(statusLine), "dict") {
+			t.Errorf("%s server help claims --status probes DICT: %q", language, statusLine)
+		}
+	}
+}
+
 func TestMaintenanceHelpRequestedBeforeCommandExecution(t *testing.T) {
 	tests := []struct {
 		name      string
