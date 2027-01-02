@@ -70,7 +70,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   viewport matrix, plus native popover and modal states. Native modal opening,
   initial focus, Tab and Shift+Tab wrapping, Escape closure, return focus, and
   backdrop dismissal are covered. The gallery now includes the complete
-  catalog size/state matrix, with structural regression coverage for every row.
+  catalog size/state matrix, with structural regression coverage for every row
+  in each theme and direction preview.
   All current gallery text, help, labels, and accessible/title/loading
   attributes now use entries present in every locale; untranslated fixture
   values are limited to example identifiers, URLs, protocol/license names,

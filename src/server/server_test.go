@@ -7914,9 +7914,9 @@ func TestDebugComponentGalleryRendersEveryStateMatrixRow(t *testing.T) {
 		t.Fatalf("parse component gallery: %v", err)
 	}
 
-	coverage := map[string]map[string]bool{}
-	var collect func(*html.Node)
-	collect = func(node *html.Node) {
+	coverage := map[string]map[string]map[string]bool{}
+	var collect func(*html.Node, map[string]map[string]bool)
+	collect = func(node *html.Node, preview map[string]map[string]bool) {
 		if node.Type == html.ElementNode {
 			attributes := make(map[string]string, len(node.Attr))
 			for _, attribute := range node.Attr {
@@ -7925,19 +7925,44 @@ func TestDebugComponentGalleryRendersEveryStateMatrixRow(t *testing.T) {
 			component := attributes["data-component"]
 			if component != "" {
 				key := component + "/" + attributes["data-size"]
-				if coverage[key] == nil {
-					coverage[key] = make(map[string]bool)
+				if preview[key] == nil {
+					preview[key] = make(map[string]bool)
 				}
 				for _, state := range strings.Fields(attributes["data-state"]) {
-					coverage[key][state] = true
+					preview[key][state] = true
 				}
 			}
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			collect(child)
+			collect(child, preview)
 		}
 	}
-	collect(document)
+	var findPreviews func(*html.Node)
+	findPreviews = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			attributes := make(map[string]string, len(node.Attr))
+			for _, attribute := range node.Attr {
+				attributes[attribute.Key] = attribute.Val
+			}
+			if _, found := attributes["data-component-gallery-preview"]; found {
+				combination := attributes["data-theme"] + "/" + attributes["dir"]
+				if coverage[combination] != nil {
+					t.Errorf("duplicate component gallery preview %s", combination)
+				} else {
+					coverage[combination] = make(map[string]map[string]bool)
+					collect(node, coverage[combination])
+				}
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			findPreviews(child)
+		}
+	}
+	findPreviews(document)
+	wantPreviews := []string{"dark/ltr", "dark/rtl", "light/ltr", "light/rtl"}
+	if len(coverage) != len(wantPreviews) {
+		t.Fatalf("component gallery state previews = %v, want %v", coverage, wantPreviews)
+	}
 
 	matrix := map[string][]string{
 		"button/":         {"default", "hover", "active", "focus-visible", "disabled", "loading"},
@@ -7972,10 +7997,12 @@ func TestDebugComponentGalleryRendersEveryStateMatrixRow(t *testing.T) {
 		"progress/sm":     {"determinate", "indeterminate"},
 		"progress/lg":     {"determinate", "indeterminate"},
 	}
-	for key, states := range matrix {
-		for _, state := range states {
-			if !coverage[key][state] {
-				t.Errorf("component gallery is missing state %q for %s", state, key)
+	for _, combination := range wantPreviews {
+		for key, states := range matrix {
+			for _, state := range states {
+				if !coverage[combination][key][state] {
+					t.Errorf("component gallery %s is missing state %q for %s", combination, state, key)
+				}
 			}
 		}
 	}
