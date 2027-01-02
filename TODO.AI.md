@@ -398,7 +398,13 @@ and the first test/lint/build gates are not listed as unfinished work.
   and prevent writes to the shadowed key. Unknown and former key paths are
   removed from writable files with an exact
   `.bak` copy; operators reconfigure under current keys. File-backed validation,
-  and Windows runtime verification remain open. `Manager.Set` routes live
+  and Windows runtime verification remain open. Symlinked drop-in privacy is
+  blocked by a current AI.md conflict: one rule requires read-only link access,
+  another requires mode repair or startup failure for an accessible drop-in,
+  and PART 8 applies repair to symlink targets. This conflict is recorded in
+  `~/Projects/github/claudemgr/TODO.TEMPLATES.md`; no conflicting behavior was
+  changed. There are no shipped migration steps or legacy migration files;
+  the AI.md-required empty list, runner, and fixture test remain. `Manager.Set` routes live
   setting mutations to their winning source file, credential writes to
   `secrets.yml`, and default-only values to `server.yml`; its source selection
   is covered by regression tests. Reset, first-run, and credential-relocation
