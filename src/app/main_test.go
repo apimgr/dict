@@ -731,6 +731,7 @@ func TestConfigShadowedKeysTrackOnlyValidEffectiveOverrides(t *testing.T) {
 	for _, name := range []string{"CACHE_DIR", "LOG_DIR", "BACKUP_DIR"} {
 		t.Setenv(name, "")
 	}
+	t.Setenv("DICT_PORT", "2629")
 	t.Setenv("PORT", "8081,8444")
 	t.Setenv("LISTEN", "127.0.0.1")
 	t.Setenv("MODE", "development")
@@ -739,12 +740,13 @@ func TestConfigShadowedKeysTrackOnlyValidEffectiveOverrides(t *testing.T) {
 	t.Setenv("DATA_DIR", filepath.Join(t.TempDir(), "data"))
 	cfg := config.ServerConfig{Visited: map[string]bool{}}
 	got := configShadowedKeys(cfg)
-	want := []string{"data.dir", "server.address", "server.mode", "server.port", "terminal.color", "terminal.emoji"}
+	want := []string{"data.dir", "dictd.port", "server.address", "server.mode", "server.port", "terminal.color", "terminal.emoji"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("environment-shadowed keys = %#v, want %#v", got, want)
 	}
 
 	t.Setenv("PORT", "invalid")
+	t.Setenv("DICT_PORT", "invalid")
 	t.Setenv("LISTEN", "not-an-address")
 	t.Setenv("MODE", "invalid")
 	t.Setenv("DICT_OUTPUT_COLOR", "invalid")
@@ -757,7 +759,7 @@ func TestConfigShadowedKeysTrackOnlyValidEffectiveOverrides(t *testing.T) {
 }
 
 func TestConfigShadowedKeysIncludeValidCommandLineOverrides(t *testing.T) {
-	for _, name := range []string{"PORT", "LISTEN", "MODE", "DICT_OUTPUT_COLOR", "DICT_OUTPUT_EMOJI", "DATA_DIR", "CACHE_DIR", "LOG_DIR", "BACKUP_DIR"} {
+	for _, name := range []string{"DICT_PORT", "PORT", "LISTEN", "MODE", "DICT_OUTPUT_COLOR", "DICT_OUTPUT_EMOJI", "DATA_DIR", "CACHE_DIR", "LOG_DIR", "BACKUP_DIR"} {
 		t.Setenv(name, "")
 	}
 	cfg := config.ServerConfig{
@@ -779,6 +781,7 @@ func TestConfigShadowedKeysIncludeValidCommandLineOverrides(t *testing.T) {
 }
 
 func TestConfigShowReportsDictListenerFlagSources(t *testing.T) {
+	t.Setenv("DICT_PORT", "")
 	dir := t.TempDir()
 	manager, err := config.NewManager(dir, config.Defaults())
 	if err != nil {
@@ -857,7 +860,8 @@ func TestConfigShowReportsEveryStartEnvironmentSources(t *testing.T) {
 	for name, value := range map[string]string{
 		"CONFIG_DIR": dir, "DATA_DIR": paths.Data, "CACHE_DIR": paths.Cache,
 		"LOG_DIR": paths.Log, "BACKUP_DIR": paths.Backup, "DATABASE_DIR": databaseDir,
-		"PORT": "6401,6402", "LISTEN": "127.0.0.1", "MODE": "development",
+		"DICT_PORT": "2629",
+		"PORT":      "6401,6402", "LISTEN": "127.0.0.1", "MODE": "development",
 		"DOMAIN": "dict.example", "HOSTNAME": "dict-host", "TZ": "UTC",
 		"NO_COLOR": "1", "TERM": "dumb", "DICT_OUTPUT_COLOR": "off",
 		"DICT_OUTPUT_EMOJI": "true", "LC_ALL": "fr_FR.UTF-8", "LANG": "de_DE.UTF-8",
@@ -879,6 +883,7 @@ func TestConfigShowReportsEveryStartEnvironmentSources(t *testing.T) {
 	for _, expected := range []string{
 		"server.port\t6401,6402\tPORT",
 		"server.address\t\"127.0.0.1\"\tLISTEN",
+		"dictd.port\t2629\tDICT_PORT",
 		"server.mode\t\"development\"\tMODE",
 		"i18n.default_language\t\"fr\"\tLC_ALL",
 		"data.dir\t\"" + paths.Data + "\"\tDATA_DIR",
@@ -2346,18 +2351,23 @@ func TestProjectNameFromExecutableHandlesWindowsSuffix(t *testing.T) {
 	}
 }
 
-func TestUnlistedProjectEnvironmentDoesNotOverrideDictListenerDefaults(t *testing.T) {
+func TestDictPortEnvironmentOverridesDefaultAndIgnoresUnlistedVariables(t *testing.T) {
 	t.Setenv("DICT_ADDRESS", "127.0.0.1")
 	t.Setenv("DICT_PORT", "1234")
-	t.Setenv("DICTD_PORT", "1234")
+	t.Setenv("DICTD_PORT", "5678")
 	settings := config.Values{"dictd": map[string]any{"address": "[::]", "port": 2628}}
 	address, port := dictListenerDefaults(settings, "", 0, false, false)
-	if address != "[::]" || port != 2628 {
-		t.Fatalf("DICT listener values = %q:%d, want [::]:2628", address, port)
+	if address != "[::]" || port != 1234 {
+		t.Fatalf("DICT listener values = %q:%d, want [::]:1234", address, port)
 	}
 	_, port = dictListenerDefaults(settings, "127.0.0.1", 2528, true, true)
 	if port != 2528 {
 		t.Fatalf("DICT listener port with explicit --dict-port input = %d, want 2528", port)
+	}
+	t.Setenv("DICT_PORT", "invalid")
+	_, port = dictListenerDefaults(settings, "", 0, false, false)
+	if port != 2628 {
+		t.Fatalf("invalid DICT_PORT fallback = %d, want configured port 2628", port)
 	}
 }
 

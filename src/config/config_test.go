@@ -455,12 +455,12 @@ func TestLoadIgnoresUnknownConfigurationKeys(t *testing.T) {
 
 func TestLoadSkipsValidationForShadowedFileValues(t *testing.T) {
 	directory := t.TempDir()
-	writeConfig(t, filepath.Join(directory, "server.yml"), "server:\n  port: 0\n  port: 1\n")
+	writeConfig(t, filepath.Join(directory, "server.yml"), "server:\n  port: 0\n  port: 1\ndictd:\n  port: 0\n  port: 1\n")
 	manager, err := NewManager(directory, Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager.SetShadowedKeys("server.port")
+	manager.SetShadowedKeys("server.port", "dictd.port")
 	previousOutput := log.Writer()
 	var output bytes.Buffer
 	log.SetOutput(&output)
@@ -472,11 +472,20 @@ func TestLoadSkipsValidationForShadowedFileValues(t *testing.T) {
 	if got, want := settings.String("server.port", ""), Defaults().String("server.port", ""); got != want {
 		t.Fatalf("shadowed server.port = %q, want lower-layer default %q", got, want)
 	}
+	if got, want := settings.Int("dictd.port", 0), Defaults().Int("dictd.port", 0); got != want {
+		t.Fatalf("shadowed dictd.port = %d, want lower-layer default %d", got, want)
+	}
 	if strings.Contains(output.String(), "invalid configuration value server.port") {
 		t.Fatalf("shadowed server.port emitted a validation warning: %s", output.String())
 	}
+	if strings.Contains(output.String(), "invalid configuration value dictd.port") || strings.Contains(output.String(), "duplicate configuration key dictd.port") {
+		t.Fatalf("shadowed dictd.port emitted a validation warning: %s", output.String())
+	}
 	if err := manager.Set("server.port", "8081"); err == nil || !strings.Contains(err.Error(), "overridden by a per-start value") {
 		t.Fatalf("setting shadowed server.port returned %v", err)
+	}
+	if err := manager.Set("dictd.port", 8081); err == nil || !strings.Contains(err.Error(), "overridden by a per-start value") {
+		t.Fatalf("setting shadowed dictd.port returned %v", err)
 	}
 }
 

@@ -439,9 +439,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   removed as unknown with an exact `.bak` backup. The `--status` command reads the
   versioned local health API and returns an error for degraded, unhealthy, or
   unreachable health state; its exit result does not probe the DICT listener.
-  DICT listener ports now follow only the AI.md `--dict-port` flag and
-  `dictd.port` setting; an undocumented `DICTD_PORT` override was removed and
-  a regression verifies configuration and explicit flag precedence.
+  DICT listener ports now follow the AI.md `--dict-port` flag, `DICT_PORT`
+  every-start override, and `dictd.port` setting in precedence order; the
+  unsupported `DICTD_PORT` name remains ignored. Tests cover environment,
+  invalid-value fallback, explicit flag precedence, shadowed file validation,
+  and configuration source reporting.
   Service-manager install definitions and dispatch are now present for
   systemd, OpenRC, SysVinit, runit, s6, BSD rc.d, macOS launchd, and Windows
   SCM. User installs dispatch to systemd --user, a launchd LaunchAgent, or a

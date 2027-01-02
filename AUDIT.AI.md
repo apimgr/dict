@@ -175,10 +175,11 @@ Started: 2026-12-22
 - [x] Pass 2 false positive cleared: `http.Error` appears only in the
   `localizedHTTPError` wrapper, whose inspected callers use translated
   `error.*` keys; no hardcoded HTTP error response finding remains.
-- [x] Pass 5 environment-variable contract: removed the unlisted
-  `DICTD_PORT` listener override, which contradicted PART 4's closed env list.
-  `dictd.port` and `--dict-port` remain the only listener-port inputs; a
-  regression checks that `DICTD_PORT` cannot override either.
+- [x] Pass 5 environment-variable contract: the AI.md-required `DICT_PORT`
+  override now applies at every start, with `--dict-port` taking precedence
+  over it and `dictd.port` as the file fallback. The unlisted `DICTD_PORT`
+  name remains ignored; regressions cover environment override, invalid-value
+  fallback, shadowed file validation, and flag precedence.
 - [ ] Not completed in this audit pass; the exhaustive input/data-flow and
   cross-cutting security review remains outstanding.
 

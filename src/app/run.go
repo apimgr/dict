@@ -631,6 +631,13 @@ func run(parent context.Context, cfg config.ServerConfig, httpListener, dictList
 	}
 	if !visited["dict-port"] {
 		*dictPort = peek.DICTPort
+		if strings.TrimSpace(os.Getenv("DICT_PORT")) != "" {
+			if environmentPort, ok := dictPortFromEnvironment(); ok {
+				*dictPort = environmentPort
+			} else {
+				log.Printf("WARN: invalid DICT_PORT value; using the configured port")
+			}
+		}
 	}
 	var earlyHTTPListener, earlyDICTListener, preboundHTTPSListener net.Listener
 	defer func() {
@@ -5436,6 +5443,9 @@ func runConfigShow(output io.Writer, manager *config.Manager, settings config.Va
 			if visited["dict-port"] && validPort(dictPort) {
 				entry.Value = strconv.Itoa(dictPort)
 				entry.Source = "flag"
+			} else if port, ok := dictPortFromEnvironment(); ok {
+				entry.Value = strconv.Itoa(port)
+				entry.Source = "DICT_PORT"
 			}
 		case "data.dir":
 			entry.Value = strconv.Quote(paths.Data)
@@ -6161,6 +6171,8 @@ func configShadowedKeys(cfg config.ServerConfig) []string {
 	}
 	if cfg.Visited["dict-port"] && validPort(cfg.DICTPort) {
 		add("dictd.port")
+	} else if _, ok := dictPortFromEnvironment(); ok {
+		add("dictd.port")
 	}
 	if cfg.Visited["mode"] {
 		if _, err := mode.Parse(cfg.Mode); err == nil {
@@ -6230,9 +6242,22 @@ func dictListenerDefaults(settings config.Values, address string, port int, addr
 		address = settings.String("dictd.address", "[::]")
 	}
 	if !portSet {
-		port = settings.Int("dictd.port", 2628)
+		if environmentPort, ok := dictPortFromEnvironment(); ok {
+			port = environmentPort
+		} else {
+			port = settings.Int("dictd.port", 2628)
+		}
 	}
 	return address, port
+}
+
+func dictPortFromEnvironment() (int, bool) {
+	value := strings.TrimSpace(os.Getenv("DICT_PORT"))
+	if value == "" {
+		return 0, false
+	}
+	port, err := strconv.Atoi(value)
+	return port, err == nil && validPort(port)
 }
 
 func checkStatus(httpPort, dictPort int, stdout io.Writer, languages ...string) error {

@@ -71,9 +71,10 @@ from its configuration directory. On first run it creates an operator token in
 configured tokens are preserved and fail operator authentication closed.
 
 The HTTP listener accepts the `LISTEN` and `PORT` environment overrides. Set
-the DICT listener with `--dict-address`, `--dict-port`, or `dictd.address` and
-`dictd.port`. The full implemented settings and precedence rules are in the
-[configuration guide](docs/configuration.md).
+the DICT listener with `DICT_PORT`, `--dict-address`, `--dict-port`, or
+`dictd.address` and `dictd.port`; the flag takes precedence over the
+environment variable. The full implemented settings and precedence rules are
+in the [configuration guide](docs/configuration.md).
 
 This build enables the reset override recorded in `SPEC.md`, with effective
 cutoff `202701010828` UTC. An existing database holding application tables, or

@@ -170,6 +170,7 @@ file:
 | `PID_FILE` | Select the PID file path. |
 | `DOMAIN` | Override public host names. Comma-separated entries are normalized by removing `http://` or `https://`, path, query, fragment, port, and trailing dot, then lowercasing and collapsing duplicates. Production accepts only non-IP host names with an ICANN public suffix and rejects development-only suffixes; development also accepts dotted development names and `localhost`. IP addresses, single-label names other than development `localhost`, overlay-network suffixes, other schemes, and user information are ignored with a warning. |
 | `LISTEN`, `PORT` | Override the bind address and web listener ports. `PORT` accepts one port or an `HTTP,HTTPS` pair, for example `8080,8443`. |
+| `DICT_PORT` | Override `dictd.port` at every start; `--dict-port` takes precedence, and the environment value is never saved to a file. |
 | `MODE`, `DEBUG` | Select application mode and debug behavior. |
 | `NO_COLOR`, `TERM` | Control terminal color and terminal capabilities. |
 | `DICT_OUTPUT_COLOR`, `DICT_OUTPUT_EMOJI` | Set shared terminal color and emoji preferences for this binary; a non-empty `NO_COLOR` disables both. |
