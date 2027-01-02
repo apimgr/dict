@@ -31,7 +31,7 @@ project-scoped temporary directory:
 project_tmp="${TMPDIR:-$HOME/.local/tmp}/apimgr/dict"
 mkdir -p "$project_tmp/runs"
 candidate_dir="$(mktemp -d "$project_tmp/runs/api-snapshot-XXXXXX")"
-docker run --rm --name "dict-api-snapshot-$(date +%s)" \
+docker run --rm --name "dict-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" \
   -v "$PWD:/app:ro" -v "$project_tmp:$project_tmp" -w /app \
   -e PROJECT_TMP_DIR="$project_tmp" \
   -e DICT_API_SNAPSHOT_DIR="$candidate_dir" \

@@ -359,12 +359,12 @@ timeout -k 30 "${TEST_TIMEOUT:-1200}" docker run --rm --no-healthcheck \
     done
     contact_status=$(curl --silent --show-error --max-time 10 --output /tmp/dict-contact-invalid.json --write-out "%{http_code}" \
       --header "Content-Type: application/json" --data "{}" http://127.0.0.1:64580/api/v1/server/contact)
-    [ "$contact_status" = 400 ] || __fail "contact POST invalid request status: $contact_status"
+    [ "$contact_status" = 422 ] || __fail "contact POST invalid request status: $contact_status"
     for accept in application/json text/plain; do
       contact_status=$(curl --silent --show-error --max-time 10 --output /tmp/dict-contact-invalid.json --write-out "%{http_code}" \
         --header "Accept: $accept" --header "Content-Type: application/json" \
         --data "{}" http://127.0.0.1:64580/api/v1/server/contact)
-      [ "$contact_status" = 400 ] || __fail "contact POST status for Accept $accept: $contact_status"
+      [ "$contact_status" = 422 ] || __fail "contact POST status for Accept $accept: $contact_status"
     done
     page_contact_status=$(curl --silent --show-error --max-time 10 --output /tmp/dict-contact-page-invalid --write-out "%{http_code}" \
       --header "Content-Type: application/x-www-form-urlencoded" --data "type=privacy" \

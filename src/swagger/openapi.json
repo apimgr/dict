@@ -7129,7 +7129,7 @@
                 }
               }
             },
-            "description": "Invalid report or review confirmation"
+            "description": "Malformed JSON or invalid JSON field types"
           },
           "405": {
             "content": {
@@ -7141,15 +7141,35 @@
             },
             "description": "Method not allowed"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request body exceeds the 256 KiB contact submission limit"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
-            "description": "Request validation failed"
+            "description": "Missing, invalid, or unknown fields, invalid form or review token, or unconfirmed review"
           },
           "429": {
             "content": {

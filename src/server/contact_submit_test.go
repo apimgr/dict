@@ -111,6 +111,84 @@ func TestContactAPISubmitReturnsReviewWithoutDelivering(t *testing.T) {
 	}
 }
 
+func TestContactAPIHoneypotKeepsNormalReviewAndDropsDelivery(t *testing.T) {
+	app := contactTestHandler(t)
+	mailCapture := &contactMailCapture{}
+	app.SetContactMailSender(mailCapture)
+	values := map[string]any{
+		"type": "abuse", "step": "submit", "form_token": "form-token", "website": "automated submission",
+		"captcha_id": "captcha-id", "captcha_answer": "answer", "name": "Reporter",
+		"email": "reporter@example.test", "reported_url": "https://dict.example.test/server/about",
+		"reason": "other", "subject": "Report", "message": "A report body",
+	}
+	body, err := json.Marshal(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	var review contactSubmitResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &review); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !review.OK || review.Data.ReviewToken == "" || review.Data.Review.Email != values["email"] {
+		t.Fatalf("honeypot submit response = %d %#v: %s", response.Code, review, response.Body.String())
+	}
+	time.Sleep(contactReviewMinimum + 100*time.Millisecond)
+	values["step"] = "confirm"
+	values["review_token"] = review.Data.ReviewToken
+	values["confirmed"] = true
+	delete(values, "captcha_id")
+	delete(values, "captcha_answer")
+	body, err = json.Marshal(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	var result contactSubmitResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !result.OK || !result.Data.Success || len(mailCapture.messages) != 0 {
+		t.Fatalf("honeypot confirm response = %d %#v, deliveries=%d: %s", response.Code, result, len(mailCapture.messages), response.Body.String())
+	}
+}
+
+func TestContactAPIUnconfirmedReviewReturnsValidationStatus(t *testing.T) {
+	app := contactTestHandler(t)
+	values := map[string]string{
+		"type": "abuse", "step": "confirm", "form_token": "form-token", "name": "Reporter",
+		"email": "reporter@example.test", "reported_url": "https://dict.example.test/server/about",
+		"reason": "other", "subject": "Report", "message": "A report body",
+	}
+	token, err := app.issueContactReviewToken(values, false, time.Now().Add(-contactReviewMinimum-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"type": values["type"], "step": values["step"], "form_token": values["form_token"], "name": values["name"],
+		"email": values["email"], "reported_url": values["reported_url"],
+		"reason": values["reason"], "subject": values["subject"], "message": values["message"],
+		"confirmed": false, "review_token": token,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"error":"VALIDATION_FAILED"`) {
+		t.Fatalf("unconfirmed contact review = %d: %s", response.Code, response.Body.String())
+	}
+}
+
 func TestSecurityContactConfirmStoresEncryptedReportAndReturnsTrackingID(t *testing.T) {
 	app := contactTestHandler(t)
 	store := app.rateLimiter.store

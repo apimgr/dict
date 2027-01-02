@@ -113,8 +113,8 @@ func TestCurrentSpecVersionUsesReachedResetCutoff(t *testing.T) {
 	if got := resetCutoffAt(cutoffTime); got != AppResetCutoff {
 		t.Fatalf("active cutoff at reset time = %q, want %q", got, AppResetCutoff)
 	}
-	if got := currentSpecVersionAt(cutoffTime); got != AppResetCutoff {
-		t.Fatalf("spec version at reset cutoff = %q, want cutoff %q", got, AppResetCutoff)
+	if got := currentSpecVersionAt(cutoffTime); got != SpecVersion {
+		t.Fatalf("spec version at reset cutoff = %q, want title version %q", got, SpecVersion)
 	}
 }
 

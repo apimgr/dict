@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -153,17 +154,16 @@ func (s *Server) contactSubmitAPI(w http.ResponseWriter, r *http.Request) {
 	var payload map[string]json.RawMessage
 	if err := decoder.Decode(&payload); err != nil {
 		s.contactLogBlocked(r, "shape", "")
-		apiError(w, r, http.StatusBadRequest, "error.invalid_request")
+		s.contactAPIRequestError(w, r, err)
 		return
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		s.contactLogBlocked(r, "shape", "")
-		apiError(w, r, http.StatusBadRequest, "error.invalid_request")
-		return
-	}
-	if _, exists := payload["website"]; exists {
-		s.contactLogBlocked(r, "shape", "")
-		apiError(w, r, http.StatusBadRequest, "error.invalid_request")
+		if err == nil {
+			apiError(w, r, http.StatusBadRequest, "error.invalid_request")
+		} else {
+			s.contactAPIRequestError(w, r, err)
+		}
 		return
 	}
 	values := make(map[string]string, len(payload))
@@ -192,7 +192,7 @@ func (s *Server) contactSubmitAPI(w http.ResponseWriter, r *http.Request) {
 	formType := s.contactSubmissionType(r, values["type"], values)
 	if formType == "" {
 		s.contactLogBlocked(r, "shape", "")
-		apiError(w, r, http.StatusBadRequest, "error.invalid_request")
+		s.contactAPIValidationError(w, r, "abuse", "type", "error.invalid_request")
 		return
 	}
 	s.processContactSubmission(w, r, formType, values, true)
@@ -203,9 +203,17 @@ func (s *Server) processContactSubmission(w http.ResponseWriter, r *http.Request
 	if step == "" {
 		step = "submit"
 	}
-	if !contactFieldsValid(formType, values, step) || !contactTextSafe(values) {
+	field := contactFieldValidationFailure(formType, values, step)
+	if field == "" {
+		field = contactTextUnsafeField(values)
+	}
+	if field != "" {
 		s.contactLogBlocked(r, "shape", "")
-		s.contactSubmissionError(w, r, formType, values, api, http.StatusBadRequest, "error.invalid_request")
+		if api {
+			s.contactAPIValidationError(w, r, formType, field, "error.invalid_request")
+		} else {
+			s.contactSubmissionError(w, r, formType, values, false, http.StatusUnprocessableEntity, "error.invalid_request")
+		}
 		return
 	}
 	if step == "edit" {
@@ -292,13 +300,21 @@ func (s *Server) processContactSubmission(w http.ResponseWriter, r *http.Request
 	}
 	if step != "confirm" {
 		s.contactLogBlocked(r, "shape", "")
-		s.contactSubmissionError(w, r, formType, values, api, http.StatusBadRequest, "error.invalid_request")
+		if api {
+			s.contactAPIValidationError(w, r, formType, "step", "error.invalid_request")
+		} else {
+			s.contactSubmissionError(w, r, formType, values, false, http.StatusUnprocessableEntity, "error.invalid_request")
+		}
 		return
 	}
 	if values["confirmed"] != "true" {
 		if _, valid := s.validateContactReviewToken(values["review_token"], values, time.Now()); !valid {
 			s.contactLogBlocked(r, "review", "")
-			s.contactSubmissionError(w, r, formType, values, api, http.StatusBadRequest, "contact.error.confirm")
+			if api {
+				s.contactAPIReviewValidationError(w, r, formType, values, "review_token")
+			} else {
+				s.contactSubmissionError(w, r, formType, values, false, http.StatusUnprocessableEntity, "contact.error.confirm")
+			}
 			return
 		}
 		freshToken, err := s.issueContactReviewToken(values, values["website"] != "", time.Now())
@@ -307,10 +323,7 @@ func (s *Server) processContactSubmission(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if api {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"ok": false, "error": "VALIDATION_FAILED", "message": i18nText(r, "contact.error.confirm"),
-				"details": map[string]any{"field": "confirmed", "review": contactSummary(formType, values), "review_token": freshToken, "confirm_after_seconds": int(contactReviewMinimum / time.Second)},
-			})
+			s.contactAPIReviewValidationErrorWithToken(w, r, formType, values, "confirmed", freshToken)
 			return
 		}
 		s.renderContactReview(w, r, formType, values, freshToken, values["website"] != "")
@@ -319,7 +332,11 @@ func (s *Server) processContactSubmission(w http.ResponseWriter, r *http.Request
 	flagged, ok := s.consumeContactReviewToken(values["review_token"], values, time.Now())
 	if !ok {
 		s.contactLogBlocked(r, "review", "")
-		s.contactSubmissionError(w, r, formType, values, api, http.StatusBadRequest, "contact.error.confirm")
+		if api {
+			s.contactAPIReviewValidationError(w, r, formType, values, "review_token")
+		} else {
+			s.contactSubmissionError(w, r, formType, values, false, http.StatusUnprocessableEntity, "contact.error.confirm")
+		}
 		return
 	}
 	if flagged || values["website"] != "" {
@@ -454,6 +471,34 @@ func (s *Server) contactRateLimited(w http.ResponseWriter, r *http.Request, reas
 	localizedHTTPError(w, r, "error.rate_limited", http.StatusTooManyRequests)
 }
 
+func (s *Server) contactAPIReviewValidationError(w http.ResponseWriter, r *http.Request, formType string, values map[string]string, field string) {
+	token, err := s.issueContactReviewToken(values, values["website"] != "", time.Now())
+	if err != nil {
+		apiError(w, r, http.StatusServiceUnavailable, "error.unavailable")
+		return
+	}
+	s.contactAPIReviewValidationErrorWithToken(w, r, formType, values, field, token)
+}
+
+func (s *Server) contactAPIReviewValidationErrorWithToken(w http.ResponseWriter, r *http.Request, formType string, values map[string]string, field, token string) {
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+		"ok": false, "error": "VALIDATION_FAILED", "message": i18nText(r, "contact.error.confirm"),
+		"details": map[string]any{
+			"field": field, "review": contactSummary(formType, values), "review_token": token,
+			"confirm_after_seconds": int(contactReviewMinimum / time.Second),
+		},
+	})
+}
+
+func (s *Server) contactAPIRequestError(w http.ResponseWriter, r *http.Request, requestErr error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(requestErr, &tooLarge) {
+		apiError(w, r, http.StatusRequestEntityTooLarge, "error.content_too_large")
+		return
+	}
+	apiError(w, r, http.StatusBadRequest, "error.invalid_request")
+}
+
 func (s *Server) contactSubmissionError(w http.ResponseWriter, r *http.Request, formType string, values map[string]string, api bool, status int, messageKey string) {
 	if api {
 		apiError(w, r, status, "error.invalid_request")
@@ -539,6 +584,10 @@ func contactSummary(formType string, values map[string]string) contactReviewSumm
 }
 
 func contactFieldsValid(formType string, values map[string]string, step string) bool {
+	return contactFieldValidationFailure(formType, values, step) == ""
+}
+
+func contactFieldValidationFailure(formType string, values map[string]string, step string) string {
 	allowed := map[string]int{
 		"type": 10, "step": 10, "form_token": 128, "review_token": 300,
 		"captcha_id": 32, "captcha_answer": 32, "captcha_response": 8192,
@@ -558,14 +607,17 @@ func contactFieldsValid(formType string, values map[string]string, step string) 
 				}
 			}
 			if !validOption {
-				return false
+				return field.Name
 			}
 		}
 	}
 	for name, value := range values {
 		maximum, ok := allowed[name]
-		if !ok || (maximum > 0 && utf8.RuneCountInString(value) > maximum) || !utf8.ValidString(value) {
-			return false
+		if !ok {
+			return "request"
+		}
+		if maximum > 0 && utf8.RuneCountInString(value) > maximum || !utf8.ValidString(value) {
+			return name
 		}
 		for _, rule := range fields {
 			if rule.Name != name {
@@ -573,12 +625,12 @@ func contactFieldsValid(formType string, values map[string]string, step string) 
 			}
 			for _, conditional := range rule.MaxLengthWhen {
 				if strings.HasPrefix(value, conditional.Prefix) && conditional.MaxLength > 0 && utf8.RuneCountInString(value) > conditional.MaxLength {
-					return false
+					return name
 				}
 			}
 		}
 		if step != "submit" && (name == "captcha_id" || name == "captcha_answer" || name == "captcha_response" || name == "g-recaptcha-response" || name == "h-captcha-response") {
-			return false
+			return "captcha"
 		}
 	}
 	requiredFields := []string{"type", "form_token", "name", "email", "subject", "message"}
@@ -589,54 +641,76 @@ func contactFieldsValid(formType string, values map[string]string, step string) 
 		hasSimpleProof := values["captcha_id"] != "" && values["captcha_answer"] != ""
 		hasProviderProof := values["captcha_response"] != "" || values["g-recaptcha-response"] != "" || values["h-captcha-response"] != ""
 		if values["captcha_id"] != "" && values["captcha_answer"] == "" || values["captcha_id"] == "" && values["captcha_answer"] != "" || !hasSimpleProof && !hasProviderProof {
-			return false
+			return "captcha"
 		}
 	}
 	for _, required := range requiredFields {
 		if values[required] == "" {
-			return false
+			return required
 		}
 	}
 	if formType == "abuse" || formType == "dmca" {
 		if values["reported_url"] == "" {
-			return false
+			return "reported_url"
 		}
 	}
-	if formType == "abuse" && values["reason"] == "" || formType == "dmca" && (values["copyrighted_work"] == "" || values["good_faith"] != "on" || values["accuracy"] != "on" || values["signature"] == "") || formType == "privacy" && values["request_kind"] == "" {
-		return false
+	if formType == "abuse" && values["reason"] == "" {
+		return "reason"
 	}
-	if formType == "security" && (values["coordinated_disclosure"] != "on" || values["component"] == "other" && values["component_other"] == "" || values["credit_preference"] == "handle" && values["credit_handle"] == "") {
-		return false
+	if formType == "dmca" {
+		for _, required := range []string{"copyrighted_work", "good_faith", "accuracy", "signature"} {
+			if values[required] == "" || (required == "good_faith" || required == "accuracy") && values[required] != "on" {
+				return required
+			}
+		}
+	}
+	if formType == "privacy" && values["request_kind"] == "" {
+		return "request_kind"
+	}
+	if formType == "security" {
+		if values["coordinated_disclosure"] != "on" {
+			return "coordinated_disclosure"
+		}
+		if values["component"] == "other" && values["component_other"] == "" {
+			return "component_other"
+		}
+		if values["credit_preference"] == "handle" && values["credit_handle"] == "" {
+			return "credit_handle"
+		}
 	}
 	parsed, err := mail.ParseAddress(values["email"])
 	if err != nil || parsed.Address != values["email"] || strings.ContainsAny(values["email"], ",;<>\r\n") {
-		return false
+		return "email"
 	}
 	if formType == "abuse" || formType == "dmca" {
 		parsedURL, err := url.ParseRequestURI(values["reported_url"])
 		if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-			return false
+			return "reported_url"
 		}
 	}
-	return true
+	return ""
 }
 
 func contactTextSafe(values map[string]string) bool {
+	return contactTextUnsafeField(values) == ""
+}
+
+func contactTextUnsafeField(values map[string]string) string {
 	for _, key := range []string{"name", "email", "subject"} {
 		for _, character := range values[key] {
 			if unicode.IsControl(character) {
-				return false
+				return key
 			}
 		}
 	}
-	for _, value := range values {
+	for key, value := range values {
 		for _, r := range value {
 			if r >= '\u200b' && r <= '\u200f' || r == '\u2060' || r == '\ufeff' || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
-				return false
+				return key
 			}
 		}
 	}
-	return true
+	return ""
 }
 
 func (s *Server) contactContentFailure(r *http.Request, formType string, values map[string]string) string {

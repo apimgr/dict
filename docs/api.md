@@ -49,7 +49,11 @@ descriptor and single-use challenge. Contact submissions use
 `POST /api/v1/server/contact`; the API first returns a review step, then
 requires a signed review token and `confirmed=true` for confirmation. The
 security reporting fields are selected by a valid current or recently issued
-`security_id`.
+`security_id`. Malformed JSON and invalid JSON field types return 400. Bodies
+over 256 KiB return 413. Missing, invalid, or unknown report fields, invalid
+form tokens, and an unconfirmed review return 422; an invalid review token
+returns a fresh review token with the same status. Automated submissions receive
+the ordinary review and success responses but are not delivered.
 
 Additional server endpoints include:
 

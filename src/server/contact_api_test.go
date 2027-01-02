@@ -179,6 +179,20 @@ func TestContactOpenAPIRetryAfterMatchesHTTPHeaderWireType(t *testing.T) {
 	}
 }
 
+func TestContactOpenAPISeparatesShapeAndValidationErrors(t *testing.T) {
+	document := testHandler(t).openapiDocument()
+	paths := document["paths"].(map[string]interface{})
+	operation := paths["/api/v1/server/contact"].(map[string]interface{})["post"].(map[string]interface{})
+	responses := operation["responses"].(map[string]interface{})
+	if responses["400"] == nil || responses["413"] == nil || responses["422"] == nil {
+		t.Fatalf("contact POST error statuses = %#v, want 400, 413, and 422", responses)
+	}
+	validation := responses["422"].(map[string]interface{})
+	if !strings.Contains(validation["description"].(string), "unconfirmed review") {
+		t.Fatalf("contact 422 response description = %#v", validation["description"])
+	}
+}
+
 func TestContactPageShowsSecurityFieldsOnlyForValidSecurityID(t *testing.T) {
 	app := contactTestHandler(t)
 	securityID := app.securityID(time.Now())
@@ -252,7 +266,7 @@ func TestContactAPIInvalidFormTokenReturnsFreshDescriptor(t *testing.T) {
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
-	if response.Code != http.StatusBadRequest {
+	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid contact token status = %d: %s", response.Code, response.Body.String())
 	}
 	var envelope struct {
@@ -269,5 +283,79 @@ func TestContactAPIInvalidFormTokenReturnsFreshDescriptor(t *testing.T) {
 	}
 	if envelope.OK || envelope.Message != "Veuillez patienter un instant avant de réessayer." || envelope.Details.Field != "form_token" || envelope.Details.FormToken == "" || envelope.Details.Captcha.CaptchaID == "" {
 		t.Fatalf("invalid contact token response omitted replacement values: %#v", envelope)
+	}
+}
+
+func TestContactAPIMissingRequiredFieldReturns422AndFreshDescriptor(t *testing.T) {
+	app := contactTestHandler(t)
+	payload := map[string]string{
+		"type": "abuse", "step": "submit", "form_token": "form-token",
+		"captcha_id": "captcha-id", "captcha_answer": "answer", "email": "reporter@example.test",
+		"reported_url": "https://dict.example.test/server/about", "reason": "other",
+		"subject": "Report", "message": "Please review this page.",
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	var envelope struct {
+		Error   string `json:"error"`
+		Details struct {
+			Field     string `json:"field"`
+			FormToken string `json:"form_token"`
+		} `json:"details"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusUnprocessableEntity || envelope.Error != "VALIDATION_FAILED" || envelope.Details.Field != "name" || envelope.Details.FormToken == "" {
+		t.Fatalf("missing-name contact response = %d %#v: %s", response.Code, envelope, response.Body.String())
+	}
+}
+
+func TestContactAPIInvalidReviewTokenReturnsFreshReviewToken(t *testing.T) {
+	app := contactTestHandler(t)
+	payload := map[string]any{
+		"type": "abuse", "step": "confirm", "form_token": "form-token", "name": "Reporter",
+		"email": "reporter@example.test", "reported_url": "https://dict.example.test/server/about",
+		"reason": "other", "subject": "Report", "message": "A report body",
+		"confirmed": true, "review_token": "invalid-token",
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	var envelope struct {
+		Error   string `json:"error"`
+		Details struct {
+			Field       string `json:"field"`
+			ReviewToken string `json:"review_token"`
+		} `json:"details"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusUnprocessableEntity || envelope.Error != "VALIDATION_FAILED" || envelope.Details.Field != "review_token" || envelope.Details.ReviewToken == "" || envelope.Details.ReviewToken == "invalid-token" {
+		t.Fatalf("invalid-review-token contact response = %d %#v: %s", response.Code, envelope, response.Body.String())
+	}
+}
+
+func TestContactAPIOversizedBodyReturnsContentTooLarge(t *testing.T) {
+	app := contactTestHandler(t)
+	body := "{" + strings.Repeat(" ", contactRequestLimit)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"error":"CONTENT_TOO_LARGE"`) {
+		t.Fatalf("oversized contact body = %d: %s", response.Code, response.Body.String())
 	}
 }

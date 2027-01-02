@@ -1460,7 +1460,14 @@ and the first test/lint/build gates are not listed as unfinished work.
   errors; protocol errors after parsing remain JSON-RPC errors. Remaining
   API middleware errors now use that same envelope for `/api/**` and explicit
   JSON page requests. Remaining public JSON error paths and the broader API
-  contract audit remain unfinished. A
+  contract audit remain unfinished. Contact API validation failures now return
+  HTTP 422 as required by the contact antispam contract, including field
+  validation, invalid form/review tokens, and an unconfirmed review. Oversized
+  JSON requests return 413; honeypot submissions are silently dropped. The
+  OpenAPI response map and API guide describe the separate 400 shape and 422
+  validation statuses. AI.md's standard
+  `VALIDATION_FAILED` message conflicts with the contact-specific message
+  requirements; that spec contradiction is recorded in the template issue log. A
   browser-to-OpenAPI regression
   also checks each public GraphQL result object's fields against the
   corresponding OpenAPI `data` object, including list envelopes and

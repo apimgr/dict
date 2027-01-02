@@ -124,7 +124,7 @@ func (s *Server) contactAPIValidationError(w http.ResponseWriter, r *http.Reques
 		apiError(w, r, http.StatusServiceUnavailable, "error.unavailable")
 		return
 	}
-	writeJSON(w, http.StatusBadRequest, map[string]any{
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 		"ok": false, "error": "VALIDATION_FAILED", "message": i18nText(r, messageKey),
 		"details": map[string]any{"field": field, "form_token": descriptor.FormToken, "captcha": descriptor.Captcha},
 	})
