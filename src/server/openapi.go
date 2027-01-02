@@ -834,7 +834,81 @@ func (s *Server) openapiDocument(languages ...string) map[string]interface{} {
 			operation["x-description"] = xDescription
 		}
 	}
+	normalizeOpenAPIGraphQLFields(document)
 	return document
+}
+
+func graphQLFieldFromOperationID(operationID string) string {
+	field := operationID
+	for _, prefix := range []string{"get", "list", "read", "fetch"} {
+		if strings.HasPrefix(field, prefix) && len(field) > len(prefix) && field[len(prefix)] >= 'A' && field[len(prefix)] <= 'Z' {
+			field = field[len(prefix):]
+			break
+		}
+	}
+	if field == "" {
+		field = operationID
+	}
+	return lowerCamelGraphQLName(field)
+}
+
+func lowerCamelGraphQLName(field string) string {
+	runes := []rune(field)
+	uppercase := 0
+	for uppercase < len(runes) && runes[uppercase] >= 'A' && runes[uppercase] <= 'Z' {
+		uppercase++
+	}
+	if uppercase > 1 && uppercase < len(runes) {
+		uppercase--
+	}
+	for index := 0; index < uppercase; index++ {
+		runes[index] += 'a' - 'A'
+	}
+	if uppercase == 0 && len(runes) > 0 && runes[0] >= 'A' && runes[0] <= 'Z' {
+		runes[0] += 'a' - 'A'
+	}
+	return string(runes)
+}
+
+func normalizeOpenAPIGraphQLFields(document map[string]interface{}) {
+	paths, _ := document["paths"].(map[string]interface{})
+	counts := make(map[string]int)
+	for routePath, rawPath := range paths {
+		operations, _ := rawPath.(map[string]interface{})
+		operation, _ := operations["get"].(map[string]interface{})
+		field, _ := operation["x-graphql-field"].(string)
+		if field == "" || field == "-" || isGraphQLHealthRoute(routePath) {
+			continue
+		}
+		operationID, _ := operation["operationId"].(string)
+		counts[graphQLFieldFromOperationID(operationID)]++
+	}
+	for routePath, rawPath := range paths {
+		operations, _ := rawPath.(map[string]interface{})
+		operation, _ := operations["get"].(map[string]interface{})
+		field, _ := operation["x-graphql-field"].(string)
+		if field == "" || field == "-" {
+			continue
+		}
+		if isGraphQLHealthRoute(routePath) {
+			operation["x-graphql-field"] = "health"
+			continue
+		}
+		operationID, _ := operation["operationId"].(string)
+		field = graphQLFieldFromOperationID(operationID)
+		if counts[field] > 1 {
+			field = lowerCamelGraphQLName(operationID)
+		}
+		operation["x-graphql-field"] = field
+	}
+}
+
+func isGraphQLHealthRoute(routePath string) bool {
+	if routePath == "/api/healthz" {
+		return true
+	}
+	parts := strings.Split(strings.Trim(routePath, "/"), "/")
+	return len(parts) == 4 && parts[0] == "api" && parts[1] != "" && parts[2] == "server" && parts[3] == "healthz"
 }
 
 func openAPIQueryParameters(model interface{}, existing []map[string]interface{}) []map[string]interface{} {

@@ -19,7 +19,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   The shared API error path now has French JSON and text regression coverage,
   including a localized fallback for an unknown message key; endpoint-specific
   error localization parity remains open. Remaining schema, OpenAPI, and
-  GraphQL parity work stays open.
+  GraphQL parity work stays open. GraphQL field metadata is now derived from
+  each eligible OpenAPI `operationId` using the required lowerCamelCase and
+  collision rules, with acronym and health-exception regression coverage.
   Tests validate every declared page/action and paired API route against the router,
   and every declared API route against the router and OpenAPI. The complete
   AI.md methoded-table parser now validates optional paths and method lists and
@@ -396,7 +398,11 @@ and the first test/lint/build gates are not listed as unfinished work.
   and prevent writes to the shadowed key. Unknown and former key paths are
   removed from writable files with an exact
   `.bak` copy; operators reconfigure under current keys. File-backed validation,
-  source-aware writes, and Windows runtime verification remain open. Privacy
+  and Windows runtime verification remain open. `Manager.Set` routes live
+  setting mutations to their winning source file, credential writes to
+  `secrets.yml`, and default-only values to `server.yml`; its source selection
+  is covered by regression tests. Reset, first-run, and credential-relocation
+  writers use their explicit file-placement contracts. Privacy
   third-party service entries now enforce the 50-entry, required-field,
   200-character, and HTTPS policy URL contract. `security.encryption_key_version`
   is accepted from `secrets.yml` as recorded state and cannot be changed through

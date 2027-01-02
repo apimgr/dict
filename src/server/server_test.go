@@ -2893,6 +2893,36 @@ func TestGraphQLAndOpenAPIAgreeOnPublicFields(t *testing.T) {
 	}
 }
 
+func TestGraphQLFieldNamesFollowOperationIDsAndCollisionRules(t *testing.T) {
+	for operationID, want := range map[string]string{
+		"getHealth":   "health",
+		"listItems":   "items",
+		"readEntry":   "entry",
+		"fetchSource": "source",
+		"getMCPHelp":  "mcpHelp",
+		"get":         "get",
+		"lookupEntry": "lookupEntry",
+	} {
+		if got := graphQLFieldFromOperationID(operationID); got != want {
+			t.Errorf("GraphQL field for operationId %q = %q, want %q", operationID, got, want)
+		}
+	}
+	document := map[string]interface{}{"paths": map[string]interface{}{
+		"/first":                 map[string]interface{}{"get": map[string]interface{}{"operationId": "getEntry", "x-graphql-field": "entry"}},
+		"/second":                map[string]interface{}{"get": map[string]interface{}{"operationId": "entry", "x-graphql-field": "entry"}},
+		"/api/v1/server/healthz": map[string]interface{}{"get": map[string]interface{}{"operationId": "getHealthAlias", "x-graphql-field": "healthAlias"}},
+		"/excluded":              map[string]interface{}{"get": map[string]interface{}{"operationId": "getExcluded", "x-graphql-field": "-"}},
+	}}
+	normalizeOpenAPIGraphQLFields(document)
+	paths := document["paths"].(map[string]interface{})
+	for path, want := range map[string]string{"/first": "getEntry", "/second": "entry", "/api/v1/server/healthz": "health", "/excluded": "-"} {
+		operation := paths[path].(map[string]interface{})["get"].(map[string]interface{})
+		if got := operation["x-graphql-field"]; got != want {
+			t.Errorf("%s GraphQL field = %v, want %q", path, got, want)
+		}
+	}
+}
+
 func TestGraphQLFieldInventoryMatchesOpenAPI(t *testing.T) {
 	for input, want := range map[string]string{"lang": "lang", "content_type": "contentType", "contentType": "contentType", "security_id": "securityId"} {
 		if got := graphQLArgumentName(input); got != want {
@@ -2910,6 +2940,22 @@ func TestGraphQLFieldInventoryMatchesOpenAPI(t *testing.T) {
 	if err := json.Unmarshal(openAPI, &document); err != nil {
 		t.Fatal(err)
 	}
+	fieldCounts := make(map[string]int)
+	for path, methods := range document.Paths {
+		operation, exists := methods["get"]
+		if !exists {
+			continue
+		}
+		field, ok := operation["x-graphql-field"].(string)
+		if !ok || field == "" {
+			t.Errorf("OpenAPI GET %s has no GraphQL field or exclusion marker", path)
+			continue
+		}
+		if field != "-" && !isGraphQLHealthRoute(path) {
+			operationID, _ := operation["operationId"].(string)
+			fieldCounts[graphQLFieldFromOperationID(operationID)]++
+		}
+	}
 	schema, err := server.graphqlSchema("en")
 	if err != nil {
 		t.Fatal(err)
@@ -2923,6 +2969,16 @@ func TestGraphQLFieldInventoryMatchesOpenAPI(t *testing.T) {
 			field, ok := operation["x-graphql-field"].(string)
 			if !ok || field == "" || field == "-" {
 				continue
+			}
+			operationID, _ := operation["operationId"].(string)
+			wantField := graphQLFieldFromOperationID(operationID)
+			if isGraphQLHealthRoute(path) {
+				wantField = "health"
+			} else if fieldCounts[wantField] > 1 {
+				wantField = lowerCamelGraphQLName(operationID)
+			}
+			if field != wantField {
+				t.Errorf("OpenAPI GET %s GraphQL field = %q, want operationId-derived field %q", path, field, wantField)
 			}
 			if _, exists := schema.QueryType().Fields()[field]; !exists {
 				t.Errorf("OpenAPI GET %s declares missing GraphQL field %q", path, field)
