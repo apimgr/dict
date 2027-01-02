@@ -23,7 +23,8 @@ and the first test/lint/build gates are not listed as unfinished work.
   each eligible OpenAPI `operationId` using the required lowerCamelCase and
   collision rules, with acronym and health-exception regression coverage.
   Tests validate every declared page/action and paired API route against the router,
-  and every declared API route against the router and OpenAPI. The complete
+  every declared API route against the router and OpenAPI, and each API GET's
+  IDEA.md GraphQL field against its OpenAPI field contract. The complete
   AI.md methoded-table parser now validates optional paths and method lists and
   rejects `{base}` paths because this API template defines no Scoped Agents
   inventory. Registered API

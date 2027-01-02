@@ -4788,7 +4788,7 @@ func TestIDEAAPIRouteInventoryMatchesRouterAndOpenAPI(t *testing.T) {
 	for index, name := range header {
 		columns[strings.ToLower(strings.TrimSpace(name))] = index
 	}
-	for _, name := range []string{"method", "path", "auth", "purpose", "request / response summary"} {
+	for _, name := range []string{"method", "path", "auth", "purpose", "graphql field", "request / response summary"} {
 		if _, ok := columns[name]; !ok {
 			t.Fatalf("IDEA.md API route table is missing required column %q", name)
 		}
@@ -4832,6 +4832,26 @@ func TestIDEAAPIRouteInventoryMatchesRouterAndOpenAPI(t *testing.T) {
 				}
 				if _, ok := pathItem[strings.ToLower(method)]; !ok {
 					t.Errorf("IDEA.md API route %s %s is missing its OpenAPI operation", method, expandedPath)
+					continue
+				}
+				if method == http.MethodGet {
+					operation, ok := pathItem[strings.ToLower(method)].(map[string]interface{})
+					if !ok {
+						t.Errorf("OpenAPI GET %s is not an operation object", expandedPath)
+						continue
+					}
+					declaredField := strings.Fields(cell("graphql field"))
+					if len(declaredField) > 0 {
+						declaredField[0] = strings.Trim(declaredField[0], "`")
+					}
+					openAPIField, _ := operation["x-graphql-field"].(string)
+					if len(declaredField) == 0 || declaredField[0] != openAPIField {
+						got := ""
+						if len(declaredField) > 0 {
+							got = declaredField[0]
+						}
+						t.Errorf("IDEA.md GET %s GraphQL field = %q, want OpenAPI field %q", expandedPath, got, openAPIField)
+					}
 				}
 			}
 		}
