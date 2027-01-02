@@ -29,6 +29,31 @@ func TestOversizedOwnerTokenRequestUsesCanonicalContentTooLargeError(t *testing.
 	assertCanonicalAPIError(t, response, http.StatusRequestEntityTooLarge, "CONTENT_TOO_LARGE", "Request body exceeds the maximum allowed size")
 }
 
+func TestAPIErrorMessagesUseRequestedLanguageInJSONAndText(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/server/search?lang=fr", nil)
+	response := httptest.NewRecorder()
+	apiError(response, request, http.StatusBadRequest, "error.invalid_request")
+	assertCanonicalAPIError(t, response, http.StatusBadRequest, "BAD_REQUEST", "La requête est invalide.")
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/server/search?lang=fr", nil)
+	request.Header.Set("Accept", "text/plain")
+	response = httptest.NewRecorder()
+	apiError(response, request, http.StatusBadRequest, "error.invalid_request")
+	if response.Code != http.StatusBadRequest || response.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatalf("localized text error = %d %q %q", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+	}
+	if got := response.Body.String(); got != "ERROR: BAD_REQUEST: La requête est invalide.\n" {
+		t.Fatalf("localized text error body = %q", got)
+	}
+}
+
+func TestAPIErrorUnknownMessageFallsBackToLocalizedUnavailable(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/server/search?lang=fr", nil)
+	response := httptest.NewRecorder()
+	apiError(response, request, http.StatusBadRequest, "error.not_in_catalog")
+	assertCanonicalAPIError(t, response, http.StatusBadRequest, "BAD_REQUEST", "Le service est temporairement indisponible.")
+}
+
 func TestOpenAPIAddsCanonicalSchemasToUndocumentedErrorBodies(t *testing.T) {
 	graphResponse := map[string]interface{}{"schema": map[string]interface{}{"$ref": "#/components/schemas/GraphQLResponse"}}
 	document := map[string]interface{}{

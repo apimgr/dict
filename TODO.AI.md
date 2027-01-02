@@ -16,7 +16,10 @@ and the first test/lint/build gates are not listed as unfinished work.
   GraphQL GET requests now reject empty, null, and non-object `variables`
   values with the documented 400 error while accepting omitted variables and
   JSON objects.
-  Remaining schema, localized error, OpenAPI, and GraphQL parity work stays open.
+  The shared API error path now has French JSON and text regression coverage,
+  including a localized fallback for an unknown message key; endpoint-specific
+  error localization parity remains open. Remaining schema, OpenAPI, and
+  GraphQL parity work stays open.
   Tests validate every declared page/action and paired API route against the router,
   and every declared API route against the router and OpenAPI. The complete
   AI.md methoded-table parser now validates optional paths and method lists and

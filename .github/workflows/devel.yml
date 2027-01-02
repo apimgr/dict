@@ -193,20 +193,45 @@ jobs:
 
       - name: Delete previous devel release
         run: |
+          api_response_file=$(mktemp "${RUNNER_TEMP}/dict-release-api.XXXXXX")
+          trap 'rm -- "$api_response_file"' EXIT
+
           lookup_api() {
-            api_response=""
-            api_status=0
-            if api_response=$(gh api -i "$1" 2>&1); then
-              api_status=0
+            if api_http_status=$(curl --silent --show-error --output "$api_response_file" \
+              --write-out '%{http_code}' \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/$1"); then
+              :
             else
-              api_status=$?
+              return 2
             fi
-            api_http_status=$(printf '%s\n' "$api_response" | sed -n '1s#^HTTP/[0-9.]* \([0-9][0-9][0-9]\).*#\1#p')
             case "$api_http_status" in
               2??) return 0 ;;
               404) return 1 ;;
               *)
-                printf '%s\n' "$api_response" >&2
+                cat "$api_response_file" >&2
+                return 2
+                ;;
+            esac
+          }
+
+          delete_api() {
+            if api_http_status=$(curl --silent --show-error --output "$api_response_file" \
+              --write-out '%{http_code}' --request DELETE \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/$1"); then
+              :
+            else
+              return 2
+            fi
+            case "$api_http_status" in
+              2??) return 0 ;;
+              *)
+                cat "$api_response_file" >&2
                 return 2
                 ;;
             esac
@@ -215,8 +240,8 @@ jobs:
           release_endpoint="repos/${GITHUB_REPOSITORY}/releases/tags/devel"
           lookup_status=0
           if lookup_api "$release_endpoint"; then
-            release_id=$(printf '%s\n' "$api_response" | sed -n '/^{/,$p' | jq -er '.id | select(type == "number")')
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}"
+            release_id=$(jq -er '.id | select(type == "number")' "$api_response_file")
+            delete_api "repos/${GITHUB_REPOSITORY}/releases/${release_id}"
           else
             lookup_status=$?
             if [ "$lookup_status" -ne 1 ]; then
@@ -227,7 +252,7 @@ jobs:
           tag_endpoint="repos/${GITHUB_REPOSITORY}/git/ref/tags/devel"
           lookup_status=0
           if lookup_api "$tag_endpoint"; then
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/devel"
+            delete_api "repos/${GITHUB_REPOSITORY}/git/refs/tags/devel"
           else
             lookup_status=$?
             if [ "$lookup_status" -ne 1 ]; then
@@ -293,17 +318,53 @@ jobs:
             }
           done
 
-          gh release create devel --prerelease \
-            --title "Devel Build ${VERSION}" \
-            --notes "Devel build: ${VERSION}" \
-            --target "$GITHUB_SHA"
+          api_response_file=$(mktemp "${RUNNER_TEMP}/dict-release-assets.XXXXXX")
+          trap 'rm -- "$api_response_file"' EXIT
+          release_payload=$(jq -n \
+            --arg tag_name devel \
+            --arg target_commitish "$GITHUB_SHA" \
+            --arg name "Devel Build ${VERSION}" \
+            --arg body "Devel build: ${VERSION}" \
+            '{tag_name: $tag_name, target_commitish: $target_commitish, name: $name, body: $body, draft: false, prerelease: true}')
+          if api_http_status=$(curl --silent --show-error --output "$api_response_file" \
+            --write-out '%{http_code}' --request POST \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --header "Content-Type: application/json" \
+            --data "$release_payload" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases"); then
+            if [ "$api_http_status" != 201 ]; then
+              cat "$api_response_file" >&2
+              echo "::error::GitHub release creation returned HTTP ${api_http_status}"
+              exit 1
+            fi
+          else
+            exit 1
+          fi
+          release_id=$(jq -er '.id | select(type == "number")' "$api_response_file")
+          upload_url=$(jq -er '.upload_url | split("{")[0]' "$api_response_file")
 
           upload_asset() {
             asset="$1"
+            asset_name=${asset#binaries/}
+            asset_query=$(jq -rn --arg name "$asset_name" '$name | @uri')
             attempt=1
             while [ "$attempt" -le 3 ]; do
-              if timeout -k 30 300 gh release upload devel "$asset" --clobber; then
-                return 0
+              if api_http_status=$(timeout -k 30 300 curl --silent --show-error \
+                --connect-timeout 30 --max-time 300 --output "$api_response_file" \
+                --write-out '%{http_code}' --request POST \
+                --header "Accept: application/vnd.github+json" \
+                --header "Authorization: Bearer ${GH_TOKEN}" \
+                --header "X-GitHub-Api-Version: 2022-11-28" \
+                --header "Content-Type: application/octet-stream" \
+                --data-binary "@${asset}" "${upload_url}?name=${asset_query}"); then
+                case "$api_http_status" in
+                  200|201) return 0 ;;
+                esac
+                printf 'release asset %s upload attempt %s returned HTTP %s\n' "$asset_name" "$attempt" "$api_http_status" >&2
+              else
+                printf 'release asset %s upload attempt %s failed\n' "$asset_name" "$attempt" >&2
               fi
               if [ "$attempt" -lt 3 ]; then
                 sleep "$((attempt * 5))"
@@ -318,11 +379,23 @@ jobs:
             upload_asset "$asset"
           done
 
-          release_assets=$(gh release view devel --json assets \
-            --template '{{range .assets}}{{.name}}{{"\n"}}{{end}}')
+          if api_http_status=$(curl --silent --show-error --output "$api_response_file" \
+            --write-out '%{http_code}' \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/${release_id}"); then
+            if [ "$api_http_status" != 200 ]; then
+              cat "$api_response_file" >&2
+              echo "::error::GitHub release verification returned HTTP ${api_http_status}"
+              exit 1
+            fi
+          else
+            exit 1
+          fi
           for asset in binaries/*; do
             asset_name=${asset#binaries/}
-            if ! printf '%s\n' "$release_assets" | grep -Fxq "$asset_name"; then
+            if ! jq -e --arg name "$asset_name" '.assets | any(.name == $name)' "$api_response_file" >/dev/null; then
               echo "::error::release is missing uploaded asset ${asset_name}"
               exit 1
             fi
