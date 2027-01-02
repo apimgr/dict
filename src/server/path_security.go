@@ -9,6 +9,10 @@ import (
 )
 
 func localizedHTTPError(w http.ResponseWriter, r *http.Request, key string, status int) {
+	if isAPIPath(r.URL.Path) || acceptsExplicit(r.Header.Get("Accept"), "application/json") {
+		apiError(w, r, status, key)
+		return
+	}
 	if server := serverFromRequest(r); server != nil && !isAPIPath(r.URL.Path) {
 		server.renderFrontendError(w, r, key, status)
 		return

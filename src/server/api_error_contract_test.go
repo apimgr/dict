@@ -47,6 +47,21 @@ func TestAPIErrorMessagesUseRequestedLanguageInJSONAndText(t *testing.T) {
 	}
 }
 
+func TestLocalizedHTTPErrorUsesCanonicalEnvelopeForJSONRoutes(t *testing.T) {
+	for _, target := range []string{
+		"/api/v1/dictionaries?lang=fr",
+		"/server/help?lang=fr",
+	} {
+		request := httptest.NewRequest(http.MethodGet, target, nil)
+		if strings.HasPrefix(target, "/server/") {
+			request.Header.Set("Accept", "application/json")
+		}
+		response := httptest.NewRecorder()
+		localizedHTTPError(response, request, "error.invalid_request", http.StatusBadRequest)
+		assertCanonicalAPIError(t, response, http.StatusBadRequest, "BAD_REQUEST", "La requête est invalide.")
+	}
+}
+
 func TestAPIErrorUnknownMessageFallsBackToLocalizedUnavailable(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/server/search?lang=fr", nil)
 	response := httptest.NewRecorder()

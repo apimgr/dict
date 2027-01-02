@@ -1457,7 +1457,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   MCP pre-parse HTTP errors for unsupported methods, disallowed origins,
   missing credentials and malformed JSON now use localized canonical API
   errors; protocol errors after parsing remain JSON-RPC errors. Remaining
-  public JSON error paths and the broader API contract audit remain unfinished. A
+  API middleware errors now use that same envelope for `/api/**` and explicit
+  JSON page requests. Remaining public JSON error paths and the broader API
+  contract audit remain unfinished. A
   browser-to-OpenAPI regression
   also checks each public GraphQL result object's fields against the
   corresponding OpenAPI `data` object, including list envelopes and
