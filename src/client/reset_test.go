@@ -36,14 +36,14 @@ func TestClientResetPolicyMatchesCurrentSpec(t *testing.T) {
 }
 
 func TestCurrentClientSpecVersionUsesReachedResetCutoff(t *testing.T) {
-	before := time.Date(2027, time.January, 1, 8, 27, 59, 0, time.UTC)
+	before := time.Date(2027, time.January, 2, 1, 32, 59, 0, time.UTC)
 	if got := clientResetCutoffAt(before); got != clientAppResetBaselineCutoff {
 		t.Fatalf("client active cutoff before reset cutoff = %q, want baseline %q", got, clientAppResetBaselineCutoff)
 	}
 	if got := currentClientSpecVersionAt(before); got != clientSpecVersion {
 		t.Fatalf("client spec version before reset cutoff = %q, want title version %q", got, clientSpecVersion)
 	}
-	cutoffTime := time.Date(2027, time.January, 1, 8, 28, 0, 0, time.UTC)
+	cutoffTime := time.Date(2027, time.January, 2, 1, 33, 0, 0, time.UTC)
 	if got := clientResetCutoffAt(cutoffTime); got != clientAppResetCutoff {
 		t.Fatalf("client active cutoff at reset time = %q, want %q", got, clientAppResetCutoff)
 	}

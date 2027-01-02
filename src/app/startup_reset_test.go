@@ -94,7 +94,7 @@ func TestVersionIsBeforeCutoff(t *testing.T) {
 	for _, test := range []struct {
 		version string
 		want    bool
-	}{{"", true}, {"0", true}, {"202701010827", true}, {AppResetCutoff, false}, {"202701010829", false}} {
+	}{{"", true}, {"0", true}, {"202701020132", true}, {AppResetCutoff, false}, {"202701020134", false}} {
 		if got := versionIsBeforeCutoff(test.version); got != test.want {
 			t.Errorf("versionIsBeforeCutoff(%q) = %t, want %t", test.version, got, test.want)
 		}
@@ -102,14 +102,14 @@ func TestVersionIsBeforeCutoff(t *testing.T) {
 }
 
 func TestCurrentSpecVersionUsesReachedResetCutoff(t *testing.T) {
-	before := time.Date(2027, time.January, 1, 8, 27, 59, 0, time.UTC)
+	before := time.Date(2027, time.January, 2, 1, 32, 59, 0, time.UTC)
 	if got := resetCutoffAt(before); got != AppResetBaselineCutoff {
 		t.Fatalf("active cutoff before reset cutoff = %q, want baseline %q", got, AppResetBaselineCutoff)
 	}
 	if got := currentSpecVersionAt(before); got != SpecVersion {
 		t.Fatalf("spec version before reset cutoff = %q, want title version %q", got, SpecVersion)
 	}
-	cutoffTime := time.Date(2027, time.January, 1, 8, 28, 0, 0, time.UTC)
+	cutoffTime := time.Date(2027, time.January, 2, 1, 33, 0, 0, time.UTC)
 	if got := resetCutoffAt(cutoffTime); got != AppResetCutoff {
 		t.Fatalf("active cutoff at reset time = %q, want %q", got, AppResetCutoff)
 	}

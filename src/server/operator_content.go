@@ -51,10 +51,6 @@ func (s *Server) operatorSource(r *http.Request, name string) (body, format stri
 	content, exists := settings.OperatorContent[name]
 	if !exists || strings.TrimSpace(content.Body) == "" && len(content.BodyByLanguage) == 0 {
 		switch name {
-		case "privacy":
-			content = OperatorContent{Format: "txt", Body: settings.PrivacyContent}
-		case "terms":
-			content = OperatorContent{Format: "txt", Body: settings.TermsContent}
 		case "footer":
 			content = OperatorContent{Format: settings.FooterFormat, Body: settings.FooterContent, BodyByLanguage: settings.FooterContentByLanguage}
 		default:

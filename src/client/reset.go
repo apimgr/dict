@@ -22,7 +22,7 @@ var (
 
 var (
 	clientAppResetEnabled        = true
-	clientAppResetCutoff         = "202701010828"
+	clientAppResetCutoff         = "202701020133"
 	clientAppResetFloor          = ""
 	clientAppResetBaselineCutoff = "202612311211"
 	clientSpecVersion            = "202701010244"

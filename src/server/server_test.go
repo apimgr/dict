@@ -1471,7 +1471,7 @@ func TestAPIResponseCacheStoresOnlyPublicVariants(t *testing.T) {
 		t.Fatal("health response was stored")
 	}
 	beforeReload := responseCacheKey("test:", request, app.responseCacheGeneration.Load())
-	app.SetPageSettings(PageSettings{PrivacyContent: "updated"})
+	app.SetPageSettings(PageSettings{OperatorContent: map[string]OperatorContent{"privacy": {Format: "txt", Body: "updated"}}})
 	if responseCacheKey("test:", request, app.responseCacheGeneration.Load()) == beforeReload {
 		t.Fatal("configuration reload did not invalidate cached API responses")
 	}
@@ -3795,8 +3795,10 @@ func TestSourcePageShowsEditionContributorAttribution(t *testing.T) {
 func TestPolicyAndContactPagesRenderConfiguredContentSafely(t *testing.T) {
 	app := testHandler(t)
 	app.SetPageSettings(PageSettings{
-		PrivacyContent:  "<script>unsafe</script>",
-		TermsContent:    "<b>operator terms</b>",
+		OperatorContent: map[string]OperatorContent{
+			"privacy": {Format: "txt", Body: "<script>unsafe</script>"},
+			"terms":   {Format: "txt", Body: "<b>operator terms</b>"},
+		},
 		ContactName:     "Dictionary Operator",
 		ContactEmail:    "operator@example.test",
 		ContactDPOEmail: "privacy@example.test",
@@ -3832,7 +3834,7 @@ func TestPolicyAndContactPagesRenderConfiguredContentSafely(t *testing.T) {
 			t.Errorf("%s response does not contain %q", check.path, check.content)
 		}
 	}
-	app.SetPageSettings(PageSettings{TermsContent: "updated operator terms"})
+	app.SetPageSettings(PageSettings{OperatorContent: map[string]OperatorContent{"terms": {Format: "txt", Body: "updated operator terms"}}})
 	request := httptest.NewRequest("GET", "/server/terms", nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -4026,9 +4028,9 @@ func TestContactChooserPublishesOnlyTheAbuseOrGeneralEmail(t *testing.T) {
 func TestPublicPageAPIAndGraphQLShareLocalizedPageData(t *testing.T) {
 	app := testHandler(t)
 	app.SetPageSettings(PageSettings{
-		PrivacyContent: "Operator privacy text",
-		ContactName:    "Dictionary Operator",
-		ContactEmail:   "operator@example.test",
+		OperatorContent: map[string]OperatorContent{"privacy": {Format: "txt", Body: "Operator privacy text"}},
+		ContactName:     "Dictionary Operator",
+		ContactEmail:    "operator@example.test",
 	})
 	handler := app.Handler()
 	for _, name := range []string{"about", "help", "privacy", "terms"} {

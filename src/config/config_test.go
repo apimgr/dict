@@ -1624,6 +1624,38 @@ func TestPrivacyConsentDefaultsAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivacySharingUsesStructuredRecordsAndRejectsScalarCompatibility(t *testing.T) {
+	defaults := Defaults()
+	sharing, ok := defaults.value("privacy.data.sharing")
+	if !ok || !validPrivacySharing(sharing) {
+		t.Fatalf("privacy.data.sharing default = %#v, want valid structured records", sharing)
+	}
+	if entries := sharing.([]any); len(entries) != 3 {
+		t.Fatalf("privacy.data.sharing default has %d records, want 3", len(entries))
+	}
+	for _, invalid := range []any{
+		"legacy scalar sharing text",
+		[]any{map[string]any{"condition": "analytics", "when": "consent", "data": strings.Repeat("x", 501)}},
+		[]any{map[string]any{"condition": "analytics", "when": "consent", "data": "page views", "legacy": "value"}},
+	} {
+		if validPrivacySharing(invalid) {
+			t.Errorf("validPrivacySharing(%#v) = true, want false", invalid)
+		}
+	}
+
+	dir := t.TempDir()
+	writeConfig(t, filepath.Join(dir, "server.yml"), "privacy:\n  data:\n    sharing: legacy scalar sharing text\n")
+	settings, err := LoadFiles(dir, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := settings.value("privacy.data.sharing")
+	if !ok || !reflect.DeepEqual(got, sharing) {
+		t.Fatalf("invalid scalar privacy.data.sharing = %#v, want default %#v", got, sharing)
+	}
+}
+
 func TestAnalyticsDefaultsAndLeafValidation(t *testing.T) {
 	values := Values(Defaults())
 	if values.String("analytics.provider", "missing") != "" || values.String("analytics.id", "missing") != "" || values.String("analytics.url", "missing") != "" {

@@ -1024,9 +1024,9 @@ and the first test/lint/build gates are not listed as unfinished work.
   HTTP and GraphQL page APIs. Markdown sanitization now preserves the documented
   definition-list and sup/sub elements. Focused server tests cover rendering,
   fallback, sanitization, and the API fields. Legacy scalar privacy/terms
-  settings remain as plain-text compatibility fallbacks. Other configured
-  branding and help content, plus the remaining preference and consent
-  workflows, remain unfinished.
+  fallbacks were removed in favor of `branding.content.{privacy,terms}`.
+  Other configured branding and help content, plus the remaining preference
+  and consent workflows, remain unfinished.
   Contact
   pages retain `noindex,nofollow` metadata and
   response headers, and shared page and health footers no longer link to the

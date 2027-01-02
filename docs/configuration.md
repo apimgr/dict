@@ -33,7 +33,7 @@ alone. Reconfigure `server.d/` drop-ins and settings manually using the keys
 in the current configuration reference.
 
 This build has `app_reset: true` under `## App reset` in `SPEC.md`; its
-effective cutoff is `202701010828` UTC. On normal server startup, an existing
+effective cutoff is `202701020133` UTC. On normal server startup, an existing
 database that holds application tables, or an existing node, is stale when its
 version record is missing or older than the cutoff. A hand-written
 configuration for its first start, with no application database tables or
@@ -570,7 +570,7 @@ Only tasks an operator may turn off have `enabled`; every other task always runs
 |-----|---------|-------------|
 | `privacy.data.sold` | `false` | User data is sold; changes the notices and adds an opt-out |
 | `privacy.data.stored_on_server` | `true` | The privacy page says data stays on this server |
-| `privacy.data.sharing` | the three conditions of "Privacy & Consent" | Sharing conditions listed on the privacy page |
+| `privacy.data.sharing` | Three `{condition, when, data}` records | Sharing conditions listed on the privacy page; each text value is limited to 500 characters and the list to 20 records. |
 | `privacy.retention.period` | the retention text of "Privacy & Consent" | Privacy page text on how long data is kept; it deletes nothing |
 | `privacy.consent.message` | the banner text of "Privacy & Consent" | Cookie banner text |
 | `privacy.consent.message_sold` | the sale banner text of "Privacy & Consent" | Banner text used when data is sold |

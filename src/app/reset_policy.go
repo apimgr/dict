@@ -5,7 +5,7 @@ import "time"
 // AppReset is enabled by the current project specification's temporary override.
 const AppReset = true
 
-const AppResetCutoff = "202701010828"
+const AppResetCutoff = "202701020133"
 const AppResetFloor = ""
 const AppResetBaselineCutoff = "202612311211"
 

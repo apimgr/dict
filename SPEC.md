@@ -6,7 +6,7 @@ define. It does not waive or weaken any `AI.md` requirement.
 ## App reset
 
 app_reset: true
-reset_cutoff: 202701010828
+reset_cutoff: 202701020133
 set_by: specification
 
 ## RFC 2229 DICT service

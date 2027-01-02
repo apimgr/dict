@@ -998,8 +998,6 @@ type PageSettings struct {
 	ToastWarning                     int
 	ToastDurationConfigured          bool
 	ToastWarningConfigured           bool
-	PrivacyContent                   string
-	TermsContent                     string
 	ContactName                      string
 	ContactEmail                     string
 	ContactAbuseEmail                string

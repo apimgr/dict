@@ -5687,8 +5687,6 @@ func pageSettings(values config.Values, dataDirectory string) server.PageSetting
 		Accent:                           values.String("branding.accent", ""),
 		ToastDuration:                    3,
 		ToastWarning:                     5,
-		PrivacyContent:                   values.String("branding.content.privacy.body", ""),
-		TermsContent:                     values.String("branding.content.terms.body", ""),
 		FooterContent:                    values.String("branding.content.footer.body", ""),
 		FooterContentByLanguage:          footerByLanguage,
 		FooterFormat:                     values.String("branding.content.footer.format", "html"),

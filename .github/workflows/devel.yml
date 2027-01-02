@@ -193,23 +193,68 @@ jobs:
 
       - name: Delete previous devel release
         run: |
-          if gh release view devel >/dev/null 2>&1; then
-            gh release delete devel --yes
+          lookup_api() {
+            api_response=""
+            api_status=0
+            if api_response=$(gh api -i "$1" 2>&1); then
+              api_status=0
+            else
+              api_status=$?
+            fi
+            api_http_status=$(printf '%s\n' "$api_response" | sed -n '1s#^HTTP/[0-9.]* \([0-9][0-9][0-9]\).*#\1#p')
+            case "$api_http_status" in
+              2??) return 0 ;;
+              404) return 1 ;;
+              *)
+                printf '%s\n' "$api_response" >&2
+                return 2
+                ;;
+            esac
+          }
+
+          release_endpoint="repos/${GITHUB_REPOSITORY}/releases/tags/devel"
+          lookup_status=0
+          if lookup_api "$release_endpoint"; then
+            release_id=$(printf '%s\n' "$api_response" | sed -n '/^{/,$p' | jq -er '.id | select(type == "number")')
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}"
+          else
+            lookup_status=$?
+            if [ "$lookup_status" -ne 1 ]; then
+              exit "$lookup_status"
+            fi
           fi
 
-          tag_refs=$(git ls-remote --tags origin refs/tags/devel 'refs/tags/devel^{}')
-          if [ -n "$tag_refs" ]; then
-            git push origin :refs/tags/devel
+          tag_endpoint="repos/${GITHUB_REPOSITORY}/git/ref/tags/devel"
+          lookup_status=0
+          if lookup_api "$tag_endpoint"; then
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/devel"
+          else
+            lookup_status=$?
+            if [ "$lookup_status" -ne 1 ]; then
+              exit "$lookup_status"
+            fi
           fi
 
-          if gh release view devel >/dev/null 2>&1; then
+          lookup_status=0
+          if lookup_api "$release_endpoint"; then
             echo "::error::the previous devel release still exists after deletion"
             exit 1
+          else
+            lookup_status=$?
+            if [ "$lookup_status" -ne 1 ]; then
+              exit "$lookup_status"
+            fi
           fi
-          remaining_tag=$(git ls-remote --tags origin refs/tags/devel 'refs/tags/devel^{}')
-          if [ -n "$remaining_tag" ]; then
+
+          lookup_status=0
+          if lookup_api "$tag_endpoint"; then
             echo "::error::the previous devel tag still exists after deletion"
             exit 1
+          else
+            lookup_status=$?
+            if [ "$lookup_status" -ne 1 ]; then
+              exit "$lookup_status"
+            fi
           fi
         env:
           GH_TOKEN: ${{ github.token }}
